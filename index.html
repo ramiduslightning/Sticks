@@ -1004,7 +1004,7 @@
 
       <div class="headerBlock">
         <div class="title">
-          <div>STICKS <span class="badge">v4.30</span></div>
+          <div>STICKS <span class="badge">v4.32</span></div>
           <div class="titleBtns">
             <button id="btnSkipLevel" class="btn-mini" aria-label="Skip to Level" title="Skip to Level" style="background:linear-gradient(180deg,#3aa7ff,#2d8ccc); color:#fff;">Level</button>
             <button class="btn-info btn-mini" id="btnInfo" title="How to Play">Info</button>
@@ -1389,6 +1389,28 @@
     targetX: 0, targetY: 0
   };
   const DEMON_WARNING_TIME = 180; // 3 seconds to escape
+  // v4.31: fairer demon (Fire Stick is an early level). Like the snowman it waits while the dice roll and gives
+  // a short grace after you run out of moves; it never enters the hole; and after it hits you it backs off
+  // 4 squares and cools down for 4 seconds instead of starting a new countdown right next to you.
+  const DEMON_GRACE = 150, DEMON_RETREAT_STEPS = 4, DEMON_COOLDOWN = 240;
+  function demonShouldWait(){
+    if (game.inputLocked || game.pendingMonster || (typeof levelIntro !== "undefined" && levelIntro.active)
+        || (typeof talk !== "undefined" && talk.cut)){ fireDemon.grace = DEMON_GRACE; return true; }
+    if (game.actions > 0){ fireDemon.grace = DEMON_GRACE; return false; }
+    if (fireDemon.grace === undefined) fireDemon.grace = DEMON_GRACE;
+    if (fireDemon.grace > 0){ fireDemon.grace--; return true; }
+    return false;
+  }
+  function demonFree(x, y){ return x >= 0 && y >= 0 && x < GRID_W && y < GRID_H && !(x === game.holeX && y === game.holeY); }
+  function demonStep(toward){
+    const dx = game.playerX - fireDemon.x, dy = game.playerY - fireDemon.y, sg = toward ? 1 : -1;
+    const ax = { x: fireDemon.x + sg * (dx > 0 ? 1 : dx < 0 ? -1 : (Math.random() < 0.5 ? 1 : -1)), y: fireDemon.y };
+    const ay = { x: fireDemon.x, y: fireDemon.y + sg * (dy > 0 ? 1 : dy < 0 ? -1 : (Math.random() < 0.5 ? 1 : -1)) };
+    let opts = Math.abs(dx) > Math.abs(dy) ? [ax, ay] : [ay, ax];
+    if (toward && dx === 0) opts = [ay, ax]; if (toward && dy === 0) opts = [ax, ay];   // straight line first; sidestep around the hole
+    for (const o of opts) if (demonFree(o.x, o.y)){ fireDemon.x = o.x; fireDemon.y = o.y; return true; }
+    return false;
+  }
   
   // Sun Stick - Roaming sun character
   let sunCharacter = { x: 0, y: 0, active: false, moveTimer: 0 };
@@ -3303,6 +3325,7 @@
     fireDemon.attacking = false;
     fireDemon.attackTimer = 0;
     fireDemon.attackPhase = 'none';
+    fireDemon.retreat = 0; fireDemon.cooldown = 0; fireDemon.grace = DEMON_GRACE;
   }
   
   let fireCrackleInterval = null;
@@ -3376,8 +3399,13 @@
     // Update demon
     if(fireDemon.active){
       // Freeze demon during stick-monster battles
-      if (game.pendingMonster || game.inputLocked){
-        // do nothing while battle UI is up
+      if (demonShouldWait()){
+        // v4.31: frozen while the dice roll, battles, talk zoom-ins, and the short grace after a zero roll
+      } else if (fireDemon.retreat > 0 || fireDemon.cooldown > 0){
+        // v4.31: backing off after an attack, then cooling down before the chase resumes
+        if (fireDemon.retreat > 0){
+          if (++fireDemon.moveTimer >= 18){ fireDemon.moveTimer = 0; if (!demonStep(false)) fireDemon.retreat = 1; fireDemon.retreat--; }
+        } else if (--fireDemon.cooldown <= 0){ fireDemon.cooldown = 0; fireDemon.moveTimer = 0; }
       } else {
 
       // Check if player escaped attack
@@ -3420,6 +3448,7 @@
             fireDemon.attacking = false;
             fireDemon.attackPhase = 'none';
             fireDemon.attackTimer = 0;
+            fireDemon.retreat = DEMON_RETREAT_STEPS; fireDemon.cooldown = DEMON_COOLDOWN; fireDemon.moveTimer = 0;   // v4.31
           }
         }
       } else {
@@ -3428,14 +3457,7 @@
         if(fireDemon.moveTimer >= 120){ // Move every 2 seconds
           fireDemon.moveTimer = 0;
           
-          const dx = game.playerX - fireDemon.x;
-          const dy = game.playerY - fireDemon.y;
-          
-          if(Math.abs(dx) > Math.abs(dy)){
-            fireDemon.x = clamp(fireDemon.x + (dx > 0 ? 1 : -1), 0, GRID_W - 1);
-          } else if(dy !== 0){
-            fireDemon.y = clamp(fireDemon.y + (dy > 0 ? 1 : -1), 0, GRID_H - 1);
-          }
+          if (game.playerX !== fireDemon.x || game.playerY !== fireDemon.y) demonStep(true);   // v4.31: never into the hole
         }
         
         // Check if within 1 square of player - start attack warning
@@ -12369,6 +12391,77 @@ function updateSpiderWebs(){
     }
   }
   
+  // v4.31 DIVER GLOW-UP: side-on scuba diver, facing +x, back up. ~44px long in local units (caller scales).
+  // t = swim phase. Returns the regulator's local position so bubbles can come from the mouth.
+  function drawScubaDiverArt(t){
+    const P = ctx, kick = Math.sin(t * 2.2), suit = "#15171f", suitHi = "#2a2e3b", stripe = "#1fb3a6";
+    const limb = (pts, w0, w1, col) => {               // tapered limb along a polyline
+      P.fillStyle = col; P.beginPath();
+      const L = [], R = [];
+      for (let i = 0; i < pts.length; i++){
+        const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
+        const ang = Math.atan2(b[1] - a[1], b[0] - a[0]) + Math.PI / 2, w = (w0 + (w1 - w0) * i / (pts.length - 1)) / 2;
+        L.push([pts[i][0] + Math.cos(ang) * w, pts[i][1] + Math.sin(ang) * w]); R.push([pts[i][0] - Math.cos(ang) * w, pts[i][1] - Math.sin(ang) * w]);
+      }
+      P.moveTo(L[0][0], L[0][1]); for (const q of L) P.lineTo(q[0], q[1]);
+      for (let i = R.length - 1; i >= 0; i--) P.lineTo(R[i][0], R[i][1]); P.closePath(); P.fill();
+    };
+    const leg = (ph, far) => {                          // hip -> knee -> ankle, flutter kick from the hip
+      const s = Math.sin(t * 2.2 + ph), o = far ? -1.6 : 0.6, hip = [-7, 1.5 + o], knee = [-13.8, 2.2 + o + s * 3.2], ank = [-19.6, 1.8 + o + s * 6.2 + Math.max(0, s) * 1.6];
+      const col = far ? "#0d0f15" : suit;
+      limb([hip, knee], 5.2, 4.2, col); limb([knee, ank], 4.2, 3, col);
+      if (!far){ P.strokeStyle = stripe; P.lineWidth = 0.8; P.beginPath(); P.moveTo(hip[0], hip[1] - 1.6); P.lineTo(knee[0], knee[1] - 1.4); P.lineTo(ank[0], ank[1] - 1); P.stroke(); }
+      // fin: long blade off the ankle, bends against the kick
+      const fa = Math.atan2(ank[1] - knee[1], ank[0] - knee[0]), bend = -s * 0.35;
+      P.save(); P.translate(ank[0], ank[1]); P.rotate(fa);
+      P.fillStyle = far ? "#b53a22" : "#ff5a36";
+      P.beginPath(); P.moveTo(-0.5, -1.8); P.quadraticCurveTo(6, -2.6 + bend * 6, 12, -3.2 + bend * 10); P.lineTo(12.6, 2.6 + bend * 10);
+      P.quadraticCurveTo(6, 2.4 + bend * 5, -0.5, 1.8); P.closePath(); P.fill();
+      P.strokeStyle = far ? "rgba(0,0,0,.25)" : "rgba(255,210,190,.45)"; P.lineWidth = 0.5;
+      P.beginPath(); P.moveTo(1, 0); P.quadraticCurveTo(6, 0 + bend * 5, 12, -0.3 + bend * 10); P.stroke();
+      P.fillStyle = far ? "#1b1b1b" : "#2b2b2b"; P.fillRect(-1.2, -2, 2.6, 4);   // foot pocket
+      P.restore();
+    };
+    leg(Math.PI, true);                                  // far leg (behind)
+    // tank (behind torso, on the back)
+    const tg = P.createLinearGradient(0, -8.5, 0, -2.5); tg.addColorStop(0, "#ffe27a"); tg.addColorStop(0.45, "#f2b81c"); tg.addColorStop(1, "#a87806");
+    P.fillStyle = tg; P.beginPath(); P.roundRect(-8, -8.4, 17, 5.6, 2.8); P.fill();
+    P.fillStyle = "#8d8f96"; P.fillRect(9, -7.4, 2.2, 3.4); P.fillStyle = "#c9ccd2"; P.fillRect(10.6, -8.2, 1.4, 1.2);   // valve
+    // torso
+    const bg = P.createLinearGradient(0, -4, 0, 6); bg.addColorStop(0, suitHi); bg.addColorStop(1, suit);
+    P.fillStyle = bg; P.beginPath(); P.ellipse(1.5, 1.2, 10, 4.6, 0, 0, Math.PI * 2); P.fill();
+    P.strokeStyle = stripe; P.lineWidth = 0.9; P.beginPath(); P.moveTo(-7, -0.6); P.quadraticCurveTo(2, -1.6, 10, -0.4); P.stroke();
+    // harness straps + weight belt
+    P.strokeStyle = "#3b3f4a"; P.lineWidth = 1.3;
+    P.beginPath(); P.moveTo(6, -3.4); P.lineTo(4.5, 4.8); P.moveTo(-3, -3.6); P.lineTo(-4, 4.6); P.stroke();
+    P.fillStyle = "#555a66"; P.fillRect(-7.2, -0.4, 2.2, 5.4); P.fillStyle = "#9aa0ab"; P.fillRect(-6.8, 1.6, 1.4, 1.4);
+    leg(0, false);                                       // near leg
+    // gauge console dangling on its hose
+    const gx = 0 + Math.sin(t * 1.3) * 1, gy = 8 + Math.cos(t * 1.1) * 0.6;
+    P.strokeStyle = "#20232b"; P.lineWidth = 0.8; P.beginPath(); P.moveTo(9, -4); P.quadraticCurveTo(6, 6, gx, gy); P.stroke();
+    P.fillStyle = "#2a2d35"; P.beginPath(); P.arc(gx, gy, 1.9, 0, Math.PI * 2); P.fill();
+    P.fillStyle = "#dfe8ea"; P.beginPath(); P.arc(gx, gy, 1.2, 0, Math.PI * 2); P.fill();
+    P.strokeStyle = "#d33"; P.lineWidth = 0.4; P.beginPath(); P.moveTo(gx, gy); P.lineTo(gx + 0.8, gy - 0.5); P.stroke();
+    // near arm: shoulder -> elbow -> hand, slow sweep, mostly tucked
+    const sw = Math.sin(t * 1.1), sh = [7, -0.5], el = [11 + sw * 1.2, 3.8], hd = [15.5 + sw * 2.2, 3.2 - sw * 0.6];
+    limb([sh, el], 3.6, 3, suit); limb([el, hd], 3, 2.4, suit);
+    P.fillStyle = "#1c1c22"; P.beginPath(); P.arc(hd[0], hd[1], 1.5, 0, Math.PI * 2); P.fill();    // glove
+    // head: hood, face, mask, regulator
+    const hx = 14.5, hy = -2.6;
+    P.fillStyle = suit; P.beginPath(); P.ellipse(hx, hy, 4.4, 4, -0.15, 0, Math.PI * 2); P.fill();
+    P.fillStyle = "#c58c62"; P.beginPath(); P.ellipse(hx + 2.4, hy + 0.6, 2.2, 2.8, 0, 0, Math.PI * 2); P.fill();   // face opening
+    P.strokeStyle = "#1a1a1a"; P.lineWidth = 0.9; P.beginPath(); P.moveTo(hx - 3.6, hy - 1.6); P.lineTo(hx + 1.6, hy - 1.4); P.stroke();  // mask strap
+    P.fillStyle = "#111"; P.beginPath(); P.roundRect(hx + 1.6, hy - 2.6, 3.6, 3.2, 1.1); P.fill();                    // mask skirt
+    const mg = P.createLinearGradient(hx + 2, hy - 2, hx + 5, hy + 0.5); mg.addColorStop(0, "#9fe6ff"); mg.addColorStop(1, "#1d6d93");
+    P.fillStyle = mg; P.beginPath(); P.roundRect(hx + 2.2, hy - 2.1, 2.7, 2.2, 0.8); P.fill();
+    P.fillStyle = "rgba(255,255,255,.75)"; P.fillRect(hx + 2.7, hy - 1.8, 0.8, 0.5);                                    // glint
+    const rx = hx + 4.4, ry = hy + 2.2;
+    P.fillStyle = "#2b2b2b"; P.beginPath(); P.arc(rx, ry, 1.3, 0, Math.PI * 2); P.fill();                             // second stage
+    P.fillStyle = "#4a4a4a"; P.fillRect(rx - 0.4, ry + 0.6, 1.4, 1.2);                                                  // exhaust tee
+    P.strokeStyle = "#20232b"; P.lineWidth = 0.9; P.beginPath(); P.moveTo(10.8, -6.2); P.bezierCurveTo(16, -9, 19, -2, rx, ry); P.stroke();   // hose
+    return { x: rx, y: ry };
+  }
+
   function drawSharks(){
     ctx.save();
     
@@ -12454,74 +12547,13 @@ function updateSpiderWebs(){
       ctx.save();
       ctx.globalAlpha *= seaHoleDive(dx, dy);   // v4.01: the diver ducks under the hole too
       ctx.translate(dx, dy + swimBob);
-      ctx.scale(1.5, 1.5);   // v2.91: the diver was small next to the bigger sticks
+      const DS = 0.95;   // v4.31: new side-on diver art (~2 squares long)
+      ctx.scale(DS, DS);
       if(scubaDiver.flipX) ctx.scale(-1, 1);
-      
-      // Body (wetsuit - dark blue/black)
-      ctx.fillStyle = '#1a1a2e';
-      ctx.beginPath();
-      ctx.ellipse(0, 0, 6, 9, 0, 0, Math.PI * 2);
-      ctx.fill();
-      
-      // Tank on back (gray)
-      ctx.fillStyle = '#4a4a5a';
-      ctx.fillRect(-2, -4, 2, 6);
-      
-      // Head/mask (tan skin with blue mask)
-      ctx.fillStyle = '#ffdbac';
-      ctx.beginPath();
-      ctx.arc(0, -8, 4, 0, Math.PI * 2);
-      ctx.fill();
-      
-      // Diving mask (cyan blue)
-      ctx.fillStyle = '#00bfff';
-      ctx.beginPath();
-      ctx.arc(0, -8, 3, 0, Math.PI * 2);
-      ctx.fill();
-      
-      // Mask glass shine
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.4)';
-      ctx.beginPath();
-      ctx.arc(-1, -9, 1.5, 0, Math.PI * 2);
-      ctx.fill();
-      
-      // Fins (bright orange/red)
-      ctx.fillStyle = '#ff6347';
-      const finAngle = Math.sin(scubaDiver.swimAngle * 2) * 0.3;
-      
-      // Left fin
-      ctx.save();
-      ctx.translate(-4, 8);
-      ctx.rotate(finAngle);
-      ctx.fillRect(-2, 0, 4, 6);
-      ctx.restore();
-      
-      // Right fin
-      ctx.save();
-      ctx.translate(4, 8);
-      ctx.rotate(-finAngle);
-      ctx.fillRect(-2, 0, 4, 6);
-      ctx.restore();
-      
-      // Arms (swimming motion)
-      ctx.strokeStyle = '#1a1a2e';
-      ctx.lineWidth = 2;
-      const armSwing = Math.sin(scubaDiver.swimAngle * 2) * 0.5;
-      ctx.beginPath();
-      ctx.moveTo(-6, 0);
-      ctx.lineTo(-10, 2 + armSwing * 3);
-      ctx.moveTo(6, 0);
-      ctx.lineTo(10, 2 - armSwing * 3);
-      ctx.stroke();
-      
-      // Bubbles from tank
-      if(Math.random() < 0.1){
-        bubbles.push({
-          x: dx - 2,
-          y: dy - 4,
-          size: 1 + Math.random(),
-          speed: 0.5 + Math.random() * 0.3
-        });
+      const reg = drawScubaDiverArt(scubaDiver.swimAngle * 3);
+      // Bubbles from the regulator (mouth), not the tank
+      if(Math.random() < 0.08){
+        bubbles.push({ x: dx + (scubaDiver.flipX ? -1 : 1) * reg.x * DS, y: dy + swimBob + reg.y * DS, size: 0.8 + Math.random() * 1.2, speed: 0.45 + Math.random() * 0.3 });
       }
       
       ctx.restore();
@@ -18899,6 +18931,12 @@ function sfxMonsterVictoryStreak(){
             const I = seaPreviewIsland, S = 3.1; I.cx = 0; I.cy = 0;
             X.save(); X.translate(150, 470); X.scale(S, S); drawOneIsland(I, t, false); X.restore(); } catch(_){} finally { ctx = mc; } }
         hole(470, 400, 60, '#00bfff', p > 4.2 ? Math.max(0, 1 - (p - 4.2) * 2) : 0.2);
+        // v4.32: the new scuba diver glides across the top, right to left, bubbles rising from the regulator
+        { const mc = ctx; ctx = X; const DSc = 2.6, dvx = 700 - (p / SLIDE) * 820, dvy = 105 + Math.sin(t * 1.1) * 4;
+          try { X.save(); X.translate(dvx, dvy); X.scale(-DSc, DSc); const rg = drawScubaDiverArt(t * 1.4); X.restore();
+            for (let k = 0; k < 5; k++){ const bt = (t * 0.9 + k * 0.37) % 1.6, bx = dvx - rg.x * DSc + Math.sin(bt * 6 + k) * 3, by = dvy + rg.y * DSc - bt * 60;
+              X.strokeStyle = 'rgba(200,230,255,' + (0.6 * (1 - bt / 1.6)) + ')'; X.lineWidth = 1.2; X.beginPath(); X.arc(bx, by, 2 + k % 3, 0, TAU); X.stroke(); }
+          } catch(_){ X.restore(); } finally { ctx = mc; } }
         // sharks: blue-grey bodies just under the water, fins cutting the surface
         [[320, 300, 150, 0.9, 0], [320, 300, 220, -0.6, 2], [200, 470, 90, 1.3, 4]].forEach(sh => {
           const a = t * sh[3] + sh[4], sx = sh[0] + Math.cos(a) * sh[2], sy = sh[1] + Math.sin(a) * sh[2] * 0.55, dir = Math.sign(sh[3]) * (Math.sin(a) > 0 ? -1 : 1);
