@@ -1003,7 +1003,7 @@
 
       <div class="headerBlock">
         <div class="title">
-          <div>STICKS <span class="badge">v4.07</span></div>
+          <div>STICKS <span class="badge">v4.19</span></div>
           <div class="titleBtns">
             <button id="btnSkipLevel" class="btn-mini" aria-label="Skip to Level" title="Skip to Level" style="background:linear-gradient(180deg,#3aa7ff,#2d8ccc); color:#fff;">Level</button>
             <button class="btn-info btn-mini" id="btnInfo" title="How to Play">Info</button>
@@ -3206,7 +3206,7 @@
       ctx.textBaseline = "middle";
       
       // White skull with red outline for danger
-      ctx.fillStyle = "#d9b07a";
+      ctx.fillStyle = "#f3efe6";
       ctx.strokeStyle = "#ff0000";
       ctx.lineWidth = 2;
       ctx.fillText("💀", 0, 0);
@@ -9778,24 +9778,55 @@ function initWildHorse(){
   
   function updateSnowman(){
     if (!snowman || game.pendingMonster) return;
-    snowman.bobTimer = (snowman.bobTimer + 0.1) % (Math.PI * 2);
-    snowman.moveTimer--;
-    if (snowman.moveTimer <= 0){
-      snowman.moveTimer = 90;
-      const dx = game.playerX - snowman.x;
-      const dy = game.playerY - snowman.y;
-      if (Math.abs(dx) > Math.abs(dy)){
-        snowman.x = clamp(snowman.x + Math.sign(dx), 0, GRID_W - 1);
-      } else {
-        snowman.y = clamp(snowman.y + Math.sign(dy), 0, GRID_H - 1);
+    snowman.bobTimer = (snowman.bobTimer + (snowman.waiting ? 0.04 : 0.1 + 0.12 * snowmanUrgency())) % (Math.PI * 2);   // v4.14: bobs faster as he speeds up
+    // v4.10: melted by the Heat Stick: he's a puddle for a while, then a new snowman builds up far from you
+    if (snowman.melt){
+      if (++snowman.melt.t > 60 * 22){
+        let best = null, bd = -1;
+        for (let i = 0; i < 40; i++){ const p = randomEmptyTile(), d = Math.abs(p.x - game.playerX) + Math.abs(p.y - game.playerY); if (d > bd){ bd = d; best = p; } }
+        snowman = { x: best.x, y: best.y, moveTimer: 150, bobTimer: 0, grow: 0 };
+        logEvent("warn", "⛄ Someone built a new snowman... and he looks annoyed.");
       }
+      return;
     }
+    if (snowman.grow !== undefined && snowman.grow < 1){ snowman.grow = Math.min(1, snowman.grow + 0.02); }
+    // v4.14: he only closes in while you can move (backing off is fine any time)
+    snowman.waiting = !(snowman.retreat > 0) && snowmanShouldWait();
+    if (!snowman.waiting) snowman.moveTimer--;
+    if (snowman.moveTimer <= 0){
+      const away = snowman.retreat > 0;
+      snowman.moveTimer = away ? 34 : snowmanStepFrames();
+      const dx = game.playerX - snowman.x, dy = game.playerY - snowman.y, dir = away ? -1 : 1;
+      // try the main axis first, then the other; never step into the hole (v4.10: the hole is sacred)
+      const opts = Math.abs(dx) > Math.abs(dy) ? [[Math.sign(dx) * dir, 0], [0, Math.sign(dy || 1) * dir]] : [[0, Math.sign(dy) * dir], [Math.sign(dx || 1) * dir, 0]];
+      for (const [mx, my] of opts){
+        if (!mx && !my) continue;
+        const nx = clamp(snowman.x + mx, 0, GRID_W - 1), ny = clamp(snowman.y + my, 0, GRID_H - 1);
+        if ((nx === game.holeX && ny === game.holeY) || (nx === snowman.x && ny === snowman.y) ) continue;
+        snowman.x = nx; snowman.y = ny; break;
+      }
+      if (away && --snowman.retreat <= 0){ snowman.retreat = 0; snowman.moveTimer = Math.max(120, snowmanStepFrames()); }   // catches his breath, then back to the chase
+    }
+    if (snowman.retreat > 0) return;   // backing off: he can't get you
     if (snowman.x === game.playerX && snowman.y === game.playerY && !(game.playerX === game.holeX && game.playerY === game.holeY)){
+      const ei = game.carry.findIndex(c => c && c.ember);
+      if (ei >= 0){
+        // v4.13: the Heat Stick melts him
+        game.carry.splice(ei, 1);
+        snowman.melt = { t: 0 };
+        game.score += ICE_MELT_BONUS;
+        logEvent("bonus", `🔥 The Heat Stick melted the snowman! +${ICE_MELT_BONUS} points. He'll be a puddle for a while.`);
+        setHud("🔥 SNOWMAN MELTED!");
+        try { [523, 659, 784, 1046].forEach((f, k) => setTimeout(() => beep(f, 0.12, "triangle", 0.06), k * 90)); } catch(_){}
+        spawnSparks(game.playerX, game.playerY, 30, false);
+        updateUI();
+        return;
+      }
+      const backOff = () => { snowman.retreat = 5; snowman.moveTimer = 25; };
       if (activeShield > 0){
-        logEvent("info", "Shield melted snowman!");
+        logEvent("info", "Shield blocked the snowman! He's backing off.");
         setHud("SHIELD!");
-        snowman = null;
-        initSnowman();
+        backOff();
       } else if (game.carry.length > 0){
         const stolen = game.carry.length;
         game.carry = [];
@@ -9804,179 +9835,339 @@ function initWildHorse(){
         beep(300, 0.12, "sine", 0.08);
         spawnSparks(game.playerX, game.playerY, 18, true);
         updateUI();
-        snowman = null;
-        initSnowman();
+        backOff();
       } else {
         game.lives--;
         logEvent("bad", "Frozen by snowman! -1 life");
-        setHud("SNOWMAN!");
-        
+        setHud("❄️ FROZEN!");
         // Dramatic frozen death sound - descending doom
-        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-        const osc = audioCtx.createOscillator();
-        const gain = audioCtx.createGain();
-        osc.connect(gain);
-        gain.connect(audioCtx.destination);
-        osc.type = "triangle";
-        osc.frequency.setValueAtTime(300, audioCtx.currentTime);
-        osc.frequency.exponentialRampToValueAtTime(80, audioCtx.currentTime + 0.6);
-        gain.gain.setValueAtTime(0.25, audioCtx.currentTime);
-        gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.6);
-        osc.start(audioCtx.currentTime);
-        osc.stop(audioCtx.currentTime + 0.6);
-        
+        try {
+          const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+          const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+          osc.connect(gain); gain.connect(audioCtx.destination);
+          osc.type = "triangle";
+          osc.frequency.setValueAtTime(300, audioCtx.currentTime);
+          osc.frequency.exponentialRampToValueAtTime(80, audioCtx.currentTime + 0.6);
+          gain.gain.setValueAtTime(0.25, audioCtx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.6);
+          osc.start(audioCtx.currentTime); osc.stop(audioCtx.currentTime + 0.6);
+        } catch(_){}
         spawnSparks(game.playerX, game.playerY, 30, true);
+        backOff();
         if (game.lives <= 0) gameOver();
-        else updateUI();
-        snowman = null;
-        initSnowman();
+        else {
+          updateUI();
+          // v4.10: your stick freezes solid in a block of ice, and you get a zoom-in with your stick's own line
+          iceEncase = { t0: performance.now() };
+          setTimeout(() => { try { if (talk.cut || talkOverlayOpen() || levelIntro.active) return;
+            talkStartCut("frozen"); if (talk.cut) talk.cut.label = "FROZEN BY THE SNOWMAN!"; } catch(_){} }, 650);
+        }
       }
     }
   }
-  
+
   function drawSnowman(){
+    // v4.08b glow-up: a proper snowman with real snow shading, a snow pile at his base, coal pieces with a
+    // glint, a ridged carrot, a striped knit scarf with fringe that flutters, a top hat with a red band and a
+    // holly sprig, twig arms that wave, and mischievous coal brows (he IS chasing you)
     if (!snowman) return;
     const x = snowman.x * TILE + TILE / 2;
     const y = snowman.y * TILE + TILE / 2;
-    const bob = Math.sin(snowman.bobTimer) * 2;
+    const bob = Math.sin(snowman.bobTimer) * 2, t = Date.now() * 0.001;
+    const wave = Math.sin(t * 3.1), flap = Math.sin(t * 5.3);
     ctx.save();
     ctx.translate(x, y + bob);
-    
-    // Scale up snowman to be more menacing (1.5x larger)
-    const scale = 1.5;
+    const scale = 1.5;   // bigger and more menacing
     ctx.scale(scale, scale);
-    
-    // Shadow
-    ctx.globalAlpha = 0.25;
-    ctx.fillStyle = "#001f3f";
-    ctx.beginPath();
-    ctx.ellipse(0, 18, 12, 4, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.globalAlpha = 1;
-    
-    // Body - three snowballs
-    ctx.fillStyle = "#d9b07a";
-    ctx.strokeStyle = "#b0d0e8";
-    ctx.lineWidth = 1.5;
-    
-    // Bottom ball (largest)
-    ctx.beginPath();
-    ctx.arc(0, 8, 10, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    
-    // Middle ball
-    ctx.beginPath();
-    ctx.arc(0, -4, 8, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    
-    // Head (smallest)
-    ctx.beginPath();
-    ctx.arc(0, -14, 6, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    
-    // Top hat
-    ctx.fillStyle = "#1a1a1a";
-    ctx.strokeStyle = "#000000";
-    ctx.lineWidth = 1;
-    // Hat brim
-    ctx.beginPath();
-    ctx.ellipse(0, -19, 7, 2, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    // Hat top
-    ctx.fillRect(-4, -28, 8, 9);
-    ctx.strokeRect(-4, -28, 8, 9);
-    
-    // Scarf
-    ctx.fillStyle = "#cc2222";
-    ctx.strokeStyle = "#991111";
-    ctx.lineWidth = 1;
-    // Scarf wrap around neck
-    ctx.beginPath();
-    ctx.ellipse(0, -8, 7, 2.5, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    // Scarf tail hanging down
-    ctx.beginPath();
-    ctx.moveTo(5, -8);
-    ctx.quadraticCurveTo(9, -4, 8, 2);
-    ctx.lineTo(6, 2);
-    ctx.quadraticCurveTo(7, -3, 4, -7);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    
-    // Coal eyes
-    ctx.fillStyle = "#1a1a1a";
-    ctx.beginPath();
-    ctx.arc(-2.5, -15, 1.3, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(2.5, -15, 1.3, 0, Math.PI * 2);
-    ctx.fill();
-    
-    // Carrot nose
-    ctx.fillStyle = "#ff6b35";
-    ctx.strokeStyle = "#cc5020";
-    ctx.lineWidth = 0.5;
-    ctx.beginPath();
-    ctx.moveTo(0, -14);
-    ctx.lineTo(6, -13);
-    ctx.lineTo(0, -12);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    
-    // Coal smile
-    ctx.fillStyle = "#1a1a1a";
-    ctx.beginPath();
-    ctx.arc(-3, -10, 0.8, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(-1.5, -9.3, 0.8, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(0, -9, 0.8, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(1.5, -9.3, 0.8, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(3, -10, 0.8, 0, Math.PI * 2);
-    ctx.fill();
-    
-    // Coal buttons on middle ball
-    ctx.beginPath();
-    ctx.arc(0, -6, 1, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(0, -2, 1, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(0, 2, 1, 0, Math.PI * 2);
-    ctx.fill();
-    
-    // Stick arms
-    ctx.strokeStyle = "#5a3d2b";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(-7, -3);
-    ctx.lineTo(-14, -7);
-    ctx.lineTo(-16, -9);
-    ctx.moveTo(-14, -7);
-    ctx.lineTo(-15, -4);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(7, -3);
-    ctx.lineTo(14, -7);
-    ctx.lineTo(16, -9);
-    ctx.moveTo(14, -7);
-    ctx.lineTo(15, -4);
-    ctx.stroke();
-    
+    ctx.lineCap = "round"; ctx.lineJoin = "round";
+    if (snowman.melt){ drawSnowmanPuddle(snowman.melt.t, t); ctx.restore(); return; }
+    if (snowman.grow !== undefined && snowman.grow < 1){ ctx.translate(0, 18); ctx.scale(1, 0.25 + 0.75 * snowman.grow); ctx.translate(0, -18); }
+    if (snowman.retreat > 0){ ctx.globalAlpha = 0.85; }
+    // shadow and a lumpy snow pile at the base
+    ctx.globalAlpha = 0.28; ctx.fillStyle = "#001f3f";
+    ctx.beginPath(); ctx.ellipse(0, 18, 13, 4, 0, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1;
+    const pile = ctx.createLinearGradient(0, 13, 0, 20); pile.addColorStop(0, "#ffffff"); pile.addColorStop(1, "#bcd3ea");
+    ctx.fillStyle = pile;   // a lumpy mound: a few soft heaps of snow
+    for (const [px, py, rx, ry] of [[-8.5, 17.2, 5, 2.6], [8, 17.4, 5.4, 2.4], [-2, 17.8, 7, 2.4], [3.5, 18.2, 5.5, 2]]){
+      ctx.beginPath(); ctx.ellipse(px, py, rx, ry, 0, 0, Math.PI * 2); ctx.fill(); }
+    // the three snowballs: bright white, lit from the upper left, cool blue in the shadows
+    const ball = (by, r) => {
+      const g = ctx.createRadialGradient(-r * 0.35, by - r * 0.4, r * 0.15, 0, by, r * 1.05);
+      g.addColorStop(0, "#ffffff"); g.addColorStop(0.55, "#eef4fa"); g.addColorStop(1, "#bfd5ea");
+      ctx.fillStyle = g; ctx.strokeStyle = "#9fbfdc"; ctx.lineWidth = 0.9;
+      ctx.beginPath(); ctx.arc(0, by, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = "rgba(150,185,215,0.35)";                     // packed-snow texture
+      for (let i = 0; i < 6; i++){ const a = i * 2.4 + r, rr = r * (0.35 + (i % 3) * 0.2);
+        ctx.beginPath(); ctx.arc(Math.cos(a) * rr, by + Math.sin(a) * rr, 0.45, 0, Math.PI * 2); ctx.fill(); }
+      ctx.fillStyle = "rgba(255,255,255,0.95)";                     // glint of light
+      ctx.beginPath(); ctx.ellipse(-r * 0.42, by - r * 0.45, r * 0.2, r * 0.1, -0.6, 0, Math.PI * 2); ctx.fill();
+    };
+    // twig arms go behind the middle ball, waving a little
+    const arm = (sd) => {
+      const ex = sd * 15, ey = -8 - (sd > 0 ? wave : -wave) * 1.6;
+      ctx.strokeStyle = "#5a3d2b"; ctx.lineWidth = 1.8;
+      ctx.beginPath(); ctx.moveTo(sd * 6, -3); ctx.quadraticCurveTo(sd * 10, -4.5, ex, ey); ctx.stroke();
+      ctx.lineWidth = 1.1;                                          // twig fingers
+      ctx.beginPath(); ctx.moveTo(ex, ey); ctx.lineTo(ex + sd * 2.6, ey - 2.2); ctx.moveTo(ex, ey); ctx.lineTo(ex + sd * 3, ey + 0.6);
+      ctx.moveTo(ex - sd * 1.2, ey + 0.5); ctx.lineTo(ex + sd * 0.2, ey - 2.6); ctx.stroke();
+      ctx.lineWidth = 0.9; ctx.beginPath(); ctx.moveTo(sd * 10.5, -4.6); ctx.lineTo(sd * 11.5, -1.6); ctx.stroke();   // side twig
+      ctx.fillStyle = "#ffffff"; ctx.beginPath(); ctx.ellipse(sd * 11, -5.2, 1.6, 0.6, sd * -0.25, 0, Math.PI * 2); ctx.fill();   // snow on the arm
+    };
+    arm(-1); arm(1);
+    ball(8, 10);
+    ctx.fillStyle = "rgba(120,160,200,0.35)"; ctx.beginPath(); ctx.ellipse(0, 3.2, 7, 1.6, 0, 0, Math.PI * 2); ctx.fill();   // contact shadow
+    ball(-4, 8);
+    ctx.fillStyle = "rgba(120,160,200,0.35)"; ctx.beginPath(); ctx.ellipse(0, -9.2, 5, 1.2, 0, 0, Math.PI * 2); ctx.fill();
+    ball(-14, 6);
+    // coal (a lump with a little shine)
+    const coal = (cx, cy, r) => { ctx.fillStyle = "#1b1b1f"; ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "rgba(255,255,255,0.45)"; ctx.beginPath(); ctx.arc(cx - r * 0.35, cy - r * 0.35, r * 0.3, 0, Math.PI * 2); ctx.fill(); };
+    [[0, -5.5], [0, -2], [0, 1.6]].forEach(([cx, cy]) => coal(cx, cy, 1));
+    // face: mischievous coal brows, coal eyes, a ridged carrot, a coal grin, a touch of rosy cold
+    ctx.fillStyle = "rgba(255,120,140,0.25)"; ctx.beginPath(); ctx.arc(-3.7, -13.4, 1.1, 0, Math.PI * 2); ctx.arc(3.7, -13.4, 1.1, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "#1b1b1f"; ctx.lineWidth = 0.8;
+    ctx.beginPath(); ctx.moveTo(-3.8, -18.3); ctx.lineTo(-1.2, -17.3); ctx.moveTo(3.8, -18.3); ctx.lineTo(1.2, -17.3); ctx.stroke();
+    coal(-2.3, -15.9, 1.1); coal(2.3, -15.9, 1.1);
+    // v4.12: the carrot is pushed INTO his face and pokes out toward you, so it's seen a bit end-on: short and
+    // thick at the root, with packed snow ringed around it and a soft shadow it casts on his cheek
+    ctx.save(); ctx.translate(-0.3, -13.9);
+    ctx.fillStyle = "rgba(70,110,155,0.28)"; ctx.beginPath(); ctx.ellipse(2.9, 1.9, 2.8, 0.75, 0.3, 0, Math.PI * 2); ctx.fill();   // shadow on the cheek
+    ctx.fillStyle = "rgba(140,175,210,0.55)"; ctx.beginPath(); ctx.ellipse(0.1, 0.05, 1.35, 1.75, 0, 0, Math.PI * 2); ctx.fill();    // the dent it made in the snow
+    const cpath = () => { ctx.beginPath(); ctx.moveTo(0.1, -1.45);
+      ctx.bezierCurveTo(1.6, -1.35, 3.4, -0.4, 5.1, 0.85);
+      ctx.bezierCurveTo(3.3, 1.1, 1.6, 1.5, 0.1, 1.4);
+      ctx.bezierCurveTo(-0.5, 0.9, -0.5, -1, 0.1, -1.45); ctx.closePath(); };
+    const cg = ctx.createLinearGradient(0, -1.5, 0.6, 1.5); cg.addColorStop(0, "#ffa055"); cg.addColorStop(0.45, "#f06a1c"); cg.addColorStop(1, "#a83a0c");
+    ctx.fillStyle = cg; cpath(); ctx.fill();
+    const tg = ctx.createLinearGradient(0, 0, 5.2, 0.8); tg.addColorStop(0, "rgba(0,0,0,0)"); tg.addColorStop(1, "rgba(150,45,5,0.35)");   // tip a touch darker
+    ctx.fillStyle = tg; cpath(); ctx.fill();
+    ctx.fillStyle = "rgba(255,225,180,0.6)"; ctx.beginPath(); ctx.ellipse(1.5, -0.75, 1.1, 0.22, 0.28, 0, Math.PI * 2); ctx.fill();   // shine
+    ctx.strokeStyle = "rgba(125,40,6,0.7)"; ctx.lineWidth = 0.26;                                                                       // curved rings
+    for (const [rx, h] of [[1.2, 1.25], [2.3, 0.95], [3.4, 0.62]]){ ctx.beginPath(); ctx.moveTo(rx - 0.2, -h * 0.85 + rx * 0.12); ctx.quadraticCurveTo(rx + 0.3, rx * 0.15, rx, h * 0.9 + rx * 0.05); ctx.stroke(); }
+    // packed snow around the root, hiding where it goes in
+    const pk = ctx.createLinearGradient(-0.8, -1.8, 0.6, 1.8); pk.addColorStop(0, "#ffffff"); pk.addColorStop(1, "#d3e3f2");
+    ctx.fillStyle = pk; ctx.beginPath(); ctx.moveTo(0.3, -1.95);
+    ctx.quadraticCurveTo(-1.1, -1.4, -1, 0.1); ctx.quadraticCurveTo(-0.9, 1.5, 0.4, 1.9);
+    ctx.quadraticCurveTo(-0.15, 0.9, -0.1, 0); ctx.quadraticCurveTo(-0.1, -1.1, 0.3, -1.95); ctx.fill();
+    ctx.restore();
+    [[-2.9, -11.9], [-1.5, -11.2], [0, -10.95], [1.5, -11.2], [2.9, -11.9]].forEach(([cx, cy]) => coal(cx, cy, 0.58));
+    // the knit scarf: red with white stripes, a knot, and two fringed tails flapping in the wind
+    // a knit collar wrapped snug around his neck: it dips at the front, wraps out of sight at the sides,
+    // with ribbing and a white stripe that follow the curve
+    const top = (u) => -10.5 + 1.1 * (1 - u * u), bot = (u) => -6.9 + 1.25 * (1 - u * u), W2 = 6.9;
+    const band = () => { ctx.beginPath(); ctx.moveTo(-W2, top(-1));
+      for (let i = -10; i <= 10; i++){ const u = i / 10; ctx.lineTo(u * W2, top(u)); }
+      ctx.quadraticCurveTo(W2 + 0.9, (top(1) + bot(1)) / 2, W2 * 0.97, bot(1));
+      for (let i = 10; i >= -10; i--){ const u = i / 10; ctx.lineTo(u * W2 * 0.97, bot(u)); }
+      ctx.quadraticCurveTo(-W2 - 0.9, (top(-1) + bot(-1)) / 2, -W2, top(-1)); ctx.closePath(); };
+    const sg = ctx.createLinearGradient(-W2, 0, W2, 0); sg.addColorStop(0, "#8f1717"); sg.addColorStop(0.3, "#d42a2a"); sg.addColorStop(0.55, "#e2403a"); sg.addColorStop(1, "#7d1212");
+    ctx.fillStyle = sg; band(); ctx.fill();
+    ctx.strokeStyle = "#6f0f0f"; ctx.lineWidth = 0.4; band(); ctx.stroke();
+    ctx.save(); band(); ctx.clip();
+    ctx.strokeStyle = "rgba(255,255,255,0.88)"; ctx.lineWidth = 0.75;                     // the white stripe, following the wrap
+    ctx.beginPath(); for (let i = -10; i <= 10; i++){ const u = i / 10, yy = (top(u) + bot(u)) / 2; i === -10 ? ctx.moveTo(u * W2, yy) : ctx.lineTo(u * W2, yy); } ctx.stroke();
+    ctx.strokeStyle = "rgba(60,0,0,0.35)"; ctx.lineWidth = 0.3;                            // knit ribbing
+    for (let i = -9; i <= 9; i++){ const u = i / 10, xx = u * W2; ctx.beginPath(); ctx.moveTo(xx, top(u) + 0.2); ctx.lineTo(xx * 0.98, bot(u) - 0.2); ctx.stroke(); }
+    ctx.restore();
+    const tail = (ox, len, ph) => {
+      const tx = ox + 3 + flap * 1.2 * ph, ty = -8 + len;
+      ctx.fillStyle = "#d42a2a"; ctx.strokeStyle = "#8f1515"; ctx.lineWidth = 0.6;
+      ctx.beginPath(); ctx.moveTo(ox, -8.4); ctx.quadraticCurveTo(ox + 3.4, -5, tx + 1.1, ty);
+      ctx.lineTo(tx - 1.3, ty); ctx.quadraticCurveTo(ox + 1, -5, ox - 1.6, -8); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = "rgba(255,255,255,0.9)"; ctx.lineWidth = 0.55;
+      for (const k of [0.4, 0.7]){ const yy = -8 + len * k, xx = ox + (tx - ox) * k; ctx.beginPath(); ctx.moveTo(xx - 1.3, yy); ctx.lineTo(xx + 1.3, yy - 0.2); ctx.stroke(); }
+      ctx.strokeStyle = "#d42a2a"; ctx.lineWidth = 0.4;              // fringe
+      for (let i = -1; i <= 1; i++){ ctx.beginPath(); ctx.moveTo(tx + i * 0.8, ty); ctx.lineTo(tx + i * 0.9 + flap * 0.3, ty + 1.6); ctx.stroke(); }
+    };
+    tail(3.2, 10.5, 1); tail(4.6, 8, -0.7);
+    const kg = ctx.createRadialGradient(3.4, -8.6, 0.2, 3.8, -8.2, 1.8); kg.addColorStop(0, "#e2403a"); kg.addColorStop(1, "#8f1515");
+    ctx.fillStyle = kg; ctx.beginPath(); ctx.ellipse(3.8, -8.2, 1.6, 1.3, 0.3, 0, Math.PI * 2); ctx.fill();   // the knot
+    ctx.strokeStyle = "rgba(255,255,255,0.8)"; ctx.lineWidth = 0.5; ctx.beginPath(); ctx.moveTo(2.6, -8.6); ctx.lineTo(5, -8); ctx.stroke();
+    // the top hat, tipped at a jaunty angle: red band and a holly sprig
+    ctx.save(); ctx.translate(0, -20.8); ctx.rotate(-0.12);
+    const hg = ctx.createLinearGradient(-4.5, 0, 4.5, 0); hg.addColorStop(0, "#111"); hg.addColorStop(0.35, "#3a3a40"); hg.addColorStop(1, "#0c0c0e");
+    ctx.fillStyle = hg; ctx.strokeStyle = "#000"; ctx.lineWidth = 0.5;
+    ctx.beginPath(); ctx.roundRect(-4.3, -9, 8.6, 9, 0.8); ctx.fill(); ctx.stroke();                         // crown
+    ctx.beginPath(); ctx.ellipse(0, 0, 7.6, 1.7, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();                  // brim
+    ctx.strokeStyle = "rgba(255,255,255,0.25)"; ctx.lineWidth = 0.4; ctx.beginPath(); ctx.ellipse(0, -0.3, 6.8, 1.1, 0, Math.PI * 1.05, Math.PI * 1.95); ctx.stroke();
+    ctx.fillStyle = "#c62828"; ctx.fillRect(-4.3, -2.8, 8.6, 1.8);                                              // band
+    ctx.fillStyle = "#2e8b3a";                                                                                   // holly leaves
+    for (const [lx, la] of [[2.2, -0.5], [3.8, 0.4]]){ ctx.beginPath(); ctx.ellipse(lx, -2.3, 1.5, 0.7, la, 0, Math.PI * 2); ctx.fill(); }
+    ctx.fillStyle = "#e0242f"; [[2.6, -1.6], [3.3, -2.6], [3.6, -1.4]].forEach(([bx, by]) => { ctx.beginPath(); ctx.arc(bx, by, 0.55, 0, Math.PI * 2); ctx.fill(); });
+    ctx.fillStyle = "rgba(255,255,255,0.12)"; ctx.fillRect(-3.6, -8.5, 1.4, 5.6);                                // shine on the crown
+    ctx.fillStyle = "#ffffff"; ctx.beginPath(); ctx.ellipse(-1, -9.1, 3.2, 0.7, 0, Math.PI, Math.PI * 2); ctx.fill();   // a little snow on top
+    ctx.restore();
+    // v4.19: cold breath, like on a freezing day: each exhale rolls out of his mouth as a soft cloud of vapor
+    // that billows, spreads, drifts up and thins away. Exhales come quicker as he speeds up (none while waiting).
+    const urg = snowmanUrgency();
+    if (urg > 0.3 && !snowman.waiting){
+      const period = 1.9 - urg * 0.7, strength = 0.45 + 0.55 * urg;
+      for (let n = 0; n < 2; n++){
+        const ph = ((t / period) + n * 0.5) % 1;   // two overlapping exhales
+        if (ph > 0.85) continue;
+        const life = ph / 0.85, fade = Math.sin(Math.min(1, life * 3) * Math.PI / 2) * (1 - life);
+        for (let i = 0; i < 6; i++){
+          const j = i / 6, drift = life * (6 + j * 5), seed = n * 7 + i * 3.1;
+          const bx = 2 + drift * 1.1 + Math.sin(seed + t * 1.3) * (0.5 + life * 1.2);
+          const by = -11.2 - life * (2.5 + j * 2) + Math.cos(seed * 1.7 + t) * 0.6 * life;
+          const r = 0.9 + life * (2.6 + j * 1.8);
+          const g = ctx.createRadialGradient(bx, by, 0, bx, by, r);
+          g.addColorStop(0, `rgba(240,248,255,${0.22 * fade * strength})`); g.addColorStop(0.6, `rgba(230,242,255,${0.1 * fade * strength})`); g.addColorStop(1, "rgba(230,242,255,0)");
+          ctx.fillStyle = g; ctx.beginPath(); ctx.arc(bx, by, r, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+    }
+    ctx.restore();
+  }
+
+  // v4.10: a melted snowman: first he slumps and steams, then he's a puddle with his hat, carrot, coal and scarf in it
+  function drawSnowmanPuddle(mt, t){
+    const k = Math.min(1, mt / 70);   // 0 -> 1 over the first second
+    const pg = ctx.createRadialGradient(-2, 16, 1, 0, 17, 15);
+    pg.addColorStop(0, "rgba(220,240,255,0.95)"); pg.addColorStop(0.7, "rgba(160,205,240,0.85)"); pg.addColorStop(1, "rgba(120,175,225,0.5)");
+    ctx.fillStyle = pg; ctx.beginPath(); ctx.ellipse(0, 17, 6 + 9 * k, 2 + 2.6 * k, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "rgba(255,255,255,0.6)"; ctx.lineWidth = 0.5; ctx.beginPath(); ctx.ellipse(-3, 16.2, 4 * k + 1, 0.8, 0, Math.PI, Math.PI * 2); ctx.stroke();
+    if (k < 1){   // the last of him, slumping down
+      ctx.save(); ctx.translate(0, 17); ctx.scale(1 + k * 0.4, Math.max(0.05, 1 - k)); ctx.translate(0, -17);
+      const g = ctx.createRadialGradient(-3, 6, 1, 0, 8, 11); g.addColorStop(0, "#ffffff"); g.addColorStop(1, "#bcd3ea");
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 8, 10, 0, Math.PI * 2); ctx.arc(0, -4, 8, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+    }
+    // steam
+    for (let i = 0; i < 4; i++){ const ph = (t * 0.6 + i / 4) % 1, a = (1 - ph) * 0.35 * (mt < 60 * 6 ? 1 : 0.4);
+      ctx.fillStyle = `rgba(255,255,255,${a})`; ctx.beginPath(); ctx.arc(-6 + i * 4 + Math.sin(t * 2 + i) * 1.5, 14 - ph * 16, 1.6 + ph * 2.4, 0, Math.PI * 2); ctx.fill(); }
+    // what's left: the hat tipped over, the carrot, coal and the scarf
+    ctx.save(); ctx.translate(-6, 15.4); ctx.rotate(-1.35);
+    ctx.fillStyle = "#151518"; ctx.beginPath(); ctx.roundRect(-3, -6.5, 6, 6.5, 0.6); ctx.fill(); ctx.beginPath(); ctx.ellipse(0, 0, 5, 1.2, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#c62828"; ctx.fillRect(-3, -2, 6, 1.2); ctx.restore();
+    ctx.fillStyle = "#f26a1e"; ctx.beginPath(); ctx.moveTo(3, 16.6); ctx.lineTo(8.6, 17.4); ctx.lineTo(3, 18); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "#1b1b1f"; [[0, 18.4], [1.8, 16.6], [-1.6, 19]].forEach(([cx, cy]) => { ctx.beginPath(); ctx.arc(cx, cy, 0.7, 0, Math.PI * 2); ctx.fill(); });
+    ctx.strokeStyle = "#d42a2a"; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(-1, 19.6); ctx.quadraticCurveTo(4, 21, 9, 19.4); ctx.stroke();
+    ctx.strokeStyle = "rgba(255,255,255,0.85)"; ctx.lineWidth = 0.5; ctx.beginPath(); ctx.moveTo(1, 20.1); ctx.quadraticCurveTo(4, 20.9, 7, 20); ctx.stroke();
+  }
+
+  // ================================================================
+  // v4.14 ICE STICK: the snowman speeds up as the board clears, but it's always fair:
+  //  * he starts at one step every 1.5 s and works up to one step a second as the sticks run out;
+  //  * bad luck never gets you caught: while the dice are rolling he waits, and after you run out of moves
+  //    (or roll a 0, even several in a row) he waits 2.5 s more so you can roll again. But if you just
+  //    stand there and don't roll, he keeps coming (v4.15: no hiding at zero actions).
+  // ================================================================
+  const EMBER_VALUE = 40, ICE_MELT_BONUS = 20;   // (a Heat/Ember Stick can still melt him if one is ever carried)
+  let iceEncase = null, icePace = { level: -1, start: 0 };
+  function iceBoardSticks(){ return game.sticks.filter(s => !s.special && !s.keep).length; }
+  let snowUrgOverride = null;   // the preview slide sets this to show him speeding up
+  function snowmanUrgency(){   // 0 at the start of the level, 1 when the board is nearly clear
+    if (snowUrgOverride !== null) return snowUrgOverride;
+    if (icePace.level !== game.level){ icePace = { level: game.level, start: Math.max(1, iceBoardSticks()) }; }
+    return Math.max(0, Math.min(1, 1 - iceBoardSticks() / icePace.start));
+  }
+  function snowmanStepFrames(){ return Math.round(90 - 30 * snowmanUrgency()); }   // 90 frames (1.5 s) -> 60 frames (1 s)
+  const SNOWMAN_GRACE = 150;   // 2.5 s to press Roll
+  function snowmanShouldWait(){
+    if (game.inputLocked || game.pendingMonster || levelIntro.active){ snowman.grace = SNOWMAN_GRACE; return true; }   // dice rolling etc.
+    if (game.actions > 0){ snowman.grace = SNOWMAN_GRACE; return false; }                                          // you can move: he comes
+    if (snowman.grace === undefined) snowman.grace = SNOWMAN_GRACE;
+    if (snowman.grace > 0){ snowman.grace--; return true; }                                                         // out of moves: time to roll
+    return false;                                                                                                    // didn't roll: here he comes
+  }
+
+  // the Heat Stick, carried: it floats above you, glowing hot, with flames, sparks and glowing cracks
+  function drawEmberCarry(){
+    const item = game.carry && game.carry.find(c => c && c.ember); if (!item) return;
+    const p = fxPlayerPx(), t = Date.now() * 0.001, fy = p.y - 38 + Math.sin(t * 2.2) * 4, fl = 0.8 + Math.sin(t * 13) * 0.1 + Math.sin(t * 7.3) * 0.1;
+    ctx.save();
+    const gl = ctx.createRadialGradient(p.x, fy, 0, p.x, fy, 22); gl.addColorStop(0, `rgba(255,140,40,${0.55 * fl})`); gl.addColorStop(1, "rgba(255,80,0,0)");
+    ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(p.x, fy, 22, 0, Math.PI * 2); ctx.fill();
+    ctx.lineCap = "round"; ctx.shadowColor = "#ff7a1a"; ctx.shadowBlur = 16;
+    const sg = ctx.createLinearGradient(p.x - 8, fy - 9, p.x + 8, fy + 9); sg.addColorStop(0, "#ffe08a"); sg.addColorStop(0.5, "#ff7a1a"); sg.addColorStop(1, "#c2280c");
+    ctx.strokeStyle = sg; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(p.x - 8, fy - 9); ctx.lineTo(p.x + 8, fy + 9); ctx.stroke();
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = `rgba(255,240,180,${0.6 + 0.3 * fl})`; ctx.lineWidth = 0.8;
+    ctx.beginPath(); ctx.moveTo(p.x - 4, fy - 5); ctx.lineTo(p.x - 2, fy - 2.6); ctx.lineTo(p.x - 2.8, fy - 0.5); ctx.moveTo(p.x + 2, fy + 1.5); ctx.lineTo(p.x + 3.4, fy + 4.4); ctx.stroke();
+    for (let i = 0; i < 3; i++){ const fx0 = p.x - 6 + i * 6, fy0 = fy - 7 + i * 7, h = 4 + Math.sin(t * 9 + i * 2) * 1.6;
+      const fg = ctx.createLinearGradient(fx0, fy0, fx0, fy0 - h); fg.addColorStop(0, "rgba(255,150,40,0.9)"); fg.addColorStop(1, "rgba(255,230,120,0)");
+      ctx.fillStyle = fg; ctx.beginPath(); ctx.moveTo(fx0 - 1.6, fy0); ctx.quadraticCurveTo(fx0 - 1, fy0 - h * 0.6, fx0 + Math.sin(t * 6 + i), fy0 - h); ctx.quadraticCurveTo(fx0 + 1, fy0 - h * 0.6, fx0 + 1.6, fy0); ctx.closePath(); ctx.fill(); }
+    for (let i = 0; i < 5; i++){ const ph = (t * 0.9 + i / 5) % 1; ctx.fillStyle = `rgba(255,${190 + i * 10},90,${1 - ph})`;
+      ctx.fillRect(p.x - 7 + i * 3.5 + Math.sin(t * 3 + i) * 2, fy - 6 - ph * 16, 1.1, 1.1); }
+    ctx.fillStyle = "#ffd700"; ctx.strokeStyle = "#3d2f1f"; ctx.lineWidth = 2.2; ctx.font = "bold 10px ui-monospace, monospace"; ctx.textAlign = "center";
+    ctx.strokeText("x" + item.value, p.x + 18, fy - 10); ctx.fillText("x" + item.value, p.x + 18, fy - 10);
+    ctx.restore();
+  }
+  // v4.11: frozen solid: a chunky, uneven block of glacier ice grows around your stick. It has faceted faces,
+  // frosted edges, trapped air bubbles, a cap of snow, icicles along the bottom and twinkling glints; then it
+  // cracks and breaks apart into shards.
+  const ICE_SHAPE = [[-9.5, -19], [-5, -23.5], [1.5, -24.5], [7.5, -21.5], [11, -15], [12, -4], [10.5, 8], [11.5, 14.5], [6, 17.5], [-2, 18], [-8.5, 16.5], [-11.5, 9], [-12, -3], [-11, -12]];
+  function drawIceEncase(){
+    if (!iceEncase) return;
+    const e = (performance.now() - iceEncase.t0) / 1000;
+    if (e > 3.6){ iceEncase = null; return; }
+    drawIceBlockAt(e);
+  }
+  function drawIceBlockAt(e){   // e = seconds since the freeze (0..3.6); drawn around (0,0) in the stick's own units
+    const grow = Math.min(1, e / 0.3), crack = e > 3.0 ? (e - 3.0) / 0.6 : 0;
+    ctx.save();
+    if (crack > 0){
+      // shatter: shards fly off and fade
+      ctx.globalAlpha = 1 - crack;
+      for (let i = 0; i < ICE_SHAPE.length; i++){
+        const p = ICE_SHAPE[i], q = ICE_SHAPE[(i + 1) % ICE_SHAPE.length], mx = (p[0] + q[0]) / 3, my = (p[1] + q[1]) / 3;
+        ctx.save(); ctx.translate(mx * crack * 1.6, my * crack * 0.8 + crack * crack * 14); ctx.rotate((i % 2 ? 1 : -1) * crack * 1.2);
+        ctx.fillStyle = "rgba(190,230,255,0.6)"; ctx.strokeStyle = "rgba(255,255,255,0.9)"; ctx.lineWidth = 0.5;
+        ctx.beginPath(); ctx.moveTo(p[0] * 0.55, p[1] * 0.55); ctx.lineTo(q[0] * 0.55, q[1] * 0.55); ctx.lineTo(mx * 0.5, my * 0.5); ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.restore();
+      }
+      ctx.restore(); return;
+    }
+    ctx.scale(grow, 0.6 + 0.4 * grow);
+    const outline = () => { ctx.beginPath(); ICE_SHAPE.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); ctx.closePath(); };
+    // the body of the ice: see-through blue, deeper at the bottom
+    const ig = ctx.createLinearGradient(-12, -24, 10, 18); ig.addColorStop(0, "rgba(225,247,255,0.6)"); ig.addColorStop(0.45, "rgba(150,212,245,0.42)"); ig.addColorStop(1, "rgba(80,160,220,0.62)");
+    ctx.fillStyle = ig; outline(); ctx.fill();
+    ctx.save(); outline(); ctx.clip();
+    // facets: a few flat faces catching light differently
+    const face = (pts, a) => { ctx.fillStyle = `rgba(255,255,255,${a})`; ctx.beginPath(); pts.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); ctx.closePath(); ctx.fill(); };
+    face([[-9.5, -19], [-5, -23.5], [1.5, -24.5], [-1, -15], [-8, -11]], 0.22);
+    face([[7.5, -21.5], [11, -15], [12, -4], [5, -8], [3, -16]], 0.12);
+    face([[-12, -3], [-11.5, 9], [-8.5, 16.5], [-5, 6]], 0.16);
+    face([[10.5, 8], [11.5, 14.5], [6, 17.5], [4, 9]], 0.08);
+    ctx.fillStyle = "rgba(40,110,180,0.18)"; ctx.beginPath(); ctx.moveTo(-2, 18); ctx.lineTo(6, 17.5); ctx.lineTo(3, 6); ctx.lineTo(-4, 8); ctx.closePath(); ctx.fill();   // a deeper, darker face
+    // inner fracture planes (refraction lines)
+    ctx.strokeStyle = "rgba(255,255,255,0.45)"; ctx.lineWidth = 0.35;
+    ctx.beginPath(); ctx.moveTo(-1, -15); ctx.lineTo(-8, -11); ctx.lineTo(-5, 6); ctx.lineTo(3, 6); ctx.lineTo(5, -8); ctx.lineTo(3, -16); ctx.closePath();
+    ctx.moveTo(3, 6); ctx.lineTo(4, 9); ctx.moveTo(-5, 6); ctx.lineTo(-4, 8); ctx.stroke();
+    // trapped air bubbles
+    ctx.strokeStyle = "rgba(255,255,255,0.65)"; ctx.lineWidth = 0.25;
+    [[-6, 2, 0.7], [-7.2, 4.2, 0.45], [7, -2, 0.6], [6, 1.4, 0.35], [-3, 12, 0.5], [8.4, 11, 0.4], [2, -19, 0.45], [-9, -6, 0.35]].forEach(([bx, by, r]) => {
+      ctx.beginPath(); ctx.arc(bx, by, r, 0, Math.PI * 2); ctx.stroke(); });
+    // frost creeping in from the edges
+    ctx.strokeStyle = "rgba(255,255,255,0.28)"; ctx.lineWidth = 0.25;
+    for (let i = 0; i < ICE_SHAPE.length; i++){ const p = ICE_SHAPE[i], d = Math.hypot(p[0], p[1]), ux = -p[0] / d, uy = -p[1] / d;
+      ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(p[0] + ux * 2.4, p[1] + uy * 2.4); ctx.lineTo(p[0] + ux * 2.4 - uy * 1, p[1] + uy * 2.4 + ux * 1);
+      ctx.moveTo(p[0] + ux * 1.3, p[1] + uy * 1.3); ctx.lineTo(p[0] + ux * 1.6 + uy * 1, p[1] + uy * 1.6 - ux * 1); ctx.stroke(); }
+    ctx.restore();
+    // edges: bright rim where the light catches, darker on the shadow side
+    ctx.lineWidth = 0.9;
+    for (let i = 0; i < ICE_SHAPE.length; i++){ const p = ICE_SHAPE[i], q = ICE_SHAPE[(i + 1) % ICE_SHAPE.length];
+      ctx.strokeStyle = (p[0] + q[0] < 0 || p[1] + q[1] < -10) ? "rgba(245,252,255,0.95)" : "rgba(120,180,225,0.85)";
+      ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]); ctx.stroke(); }
+    // a long glossy streak down the lit side
+    ctx.fillStyle = "rgba(255,255,255,0.55)"; ctx.beginPath(); ctx.moveTo(-9.4, -14); ctx.lineTo(-7.8, -15.5); ctx.lineTo(-8.6, 4); ctx.lineTo(-10.2, 5.4); ctx.closePath(); ctx.fill();
+    // a cap of snow on top
+    const sg = ctx.createLinearGradient(0, -26, 0, -20); sg.addColorStop(0, "#ffffff"); sg.addColorStop(1, "#d8e8f5");
+    ctx.fillStyle = sg; ctx.beginPath(); ctx.moveTo(-9.8, -18.6); ctx.quadraticCurveTo(-8, -21.6, -5, -23.4); ctx.quadraticCurveTo(-1.5, -26, 1.5, -24.4);
+    ctx.quadraticCurveTo(5, -24.8, 7.6, -21.4); ctx.quadraticCurveTo(5, -21, 3, -22); ctx.quadraticCurveTo(0, -21, -2.4, -22.2); ctx.quadraticCurveTo(-6, -20.4, -9.8, -18.6); ctx.fill();
+    // icicles hanging off the bottom edge
+    ctx.fillStyle = "rgba(200,235,255,0.85)"; ctx.strokeStyle = "rgba(255,255,255,0.9)"; ctx.lineWidth = 0.3;
+    [[-7, 16.8, 3.2], [-3.5, 17.6, 2], [0.5, 18, 4], [4.2, 17.8, 2.4], [8.2, 16.4, 3]].forEach(([ix, iy, h]) => {
+      ctx.beginPath(); ctx.moveTo(ix - 0.8, iy); ctx.lineTo(ix, iy + h * grow); ctx.lineTo(ix + 0.8, iy); ctx.closePath(); ctx.fill(); ctx.stroke(); });
+    // twinkling glints
+    for (let i = 0; i < 3; i++){ const ph = (e * 1.4 + i * 0.37) % 1, a = Math.sin(ph * Math.PI);
+      const gx = [-6, 8, -2][i], gy = [-17, -10, 10][i], r = 0.6 + a * 1.4;
+      ctx.strokeStyle = `rgba(255,255,255,${a})`; ctx.lineWidth = 0.4;
+      ctx.beginPath(); ctx.moveTo(gx - r, gy); ctx.lineTo(gx + r, gy); ctx.moveTo(gx, gy - r); ctx.lineTo(gx, gy + r); ctx.stroke(); }
+    // just before it breaks: cracks spidering across
+    if (e > 2.5){ const k = Math.min(1, (e - 2.5) / 0.5); ctx.strokeStyle = `rgba(255,255,255,${0.95 * k})`; ctx.lineWidth = 0.7;
+      ctx.beginPath(); ctx.moveTo(0, -24); ctx.lineTo(-1.5, -12 * k); ctx.lineTo(2, 0); ctx.lineTo(-1, 10 * k + 6); ctx.moveTo(-1.5, -12); ctx.lineTo(-8 * k, -6); ctx.moveTo(2, 0); ctx.lineTo(9 * k, 4); ctx.stroke(); }
     ctx.restore();
   }
 
@@ -11150,7 +11341,7 @@ function updateSpiderWebs(){
       ctx.fill();
       
       // White stripe on tail
-      ctx.fillStyle = "#d9b07a";
+      ctx.fillStyle = "#f4f4f2";
       ctx.beginPath();
       ctx.ellipse(-2, -8, 2, 5, -0.3, 0, Math.PI * 2);
       ctx.fill();
@@ -11162,7 +11353,7 @@ function updateSpiderWebs(){
       ctx.fill();
       
       // Two white stripes from head to tail (classic skunk pattern)
-      ctx.fillStyle = "#d9b07a";
+      ctx.fillStyle = "#f4f4f2";
       ctx.beginPath();
       ctx.moveTo(-2, -2);
       ctx.lineTo(-3, 1);
@@ -11188,7 +11379,7 @@ function updateSpiderWebs(){
       ctx.fill();
       
       // White face stripe
-      ctx.fillStyle = "#d9b07a";
+      ctx.fillStyle = "#f4f4f2";
       ctx.beginPath();
       ctx.moveTo(6, -3);
       ctx.lineTo(5.5, 1);
@@ -11363,11 +11554,14 @@ function updateSpiderWebs(){
   function drawIslands(){
     ensureIslands();
     const time = Date.now() * 0.001;
-    for (const t of islands){
+    for (const t of islands) drawOneIsland(t, time, true);
+  }
+  function drawOneIsland(t, time, live){   // live = on the board (shade around your stick); false in the preview
+    {
       ctx.save(); ctx.translate(t.cx, t.cy + 2); ctx.rotate(t.rot);
       if (!t.shore){   // islands from before v4.06 (shouldn't happen, but just in case): the old look
         ctx.fillStyle = "rgba(120,200,220,0.35)"; islandPath(t, 1.1); ctx.fill();
-        ctx.fillStyle = "#e6c987"; islandPath(t, 1); ctx.fill(); ctx.restore(); continue;
+        ctx.fillStyle = "#e6c987"; islandPath(t, 1); ctx.fill(); ctx.restore(); return;
       }
       const tide = Math.sin(time * 0.9 + t.seed * 6);
       // v4.06 shallow shelf: soft turquoise that fades out into deep water, uneven all the way around
@@ -11397,7 +11591,7 @@ function updateSpiderWebs(){
         ctx.beginPath(); ctx.ellipse(Math.cos(a) * t.rx * r, Math.sin(a) * t.ry * r, 0.9, 0.5, a, 0, Math.PI * 2); ctx.fill(); }
       ctx.restore();
       // v4.07: standing on the island? a soft shade on the sand around your stick, so it pops against the beach
-      if (t.tiles.some(q => q[0] === game.playerX && q[1] === game.playerY)){
+      if (live && t.tiles.some(q => q[0] === game.playerX && q[1] === game.playerY)){
         const pp = fxPlayerPx(), sh = ctx.createRadialGradient(pp.x, pp.y - 4, 2, pp.x, pp.y - 4, TILE * 1.05);
         sh.addColorStop(0, "rgba(40,25,5,0.42)"); sh.addColorStop(0.6, "rgba(40,25,5,0.22)"); sh.addColorStop(1, "rgba(40,25,5,0)");
         ctx.save(); ctx.translate(t.cx, t.cy + 2); ctx.rotate(t.rot); coastPath(t, 0, 0); ctx.restore();
@@ -13822,7 +14016,7 @@ function updateSpiderWebs(){
   
   // v4.05: the named special sticks (Bigfoot, eagle bundle, unicorn horn, gold cassette, Champion's) each
   // float above your head with their own art. Higher-value sticks (summit peaks, monster wins) are ordinary sticks.
-  function isSpecialCarry(s){ return !!(s && (s.bigfoot || s.feather || s.horn || s.cassette || s.champion)); }
+  function isSpecialCarry(s){ return !!(s && (s.bigfoot || s.feather || s.horn || s.cassette || s.champion || s.ember)); }
   // v4.04: specials get cashed in on the level where you found them. Only skipping a level credits them for you.
   function cashInSpecials(reason){
     let pts = 0;
@@ -16251,7 +16445,7 @@ function sfxMonsterVictoryStreak(){
     "Mountain Stick":"Mountains are solid rock. Take the TRAIL to the summit for a big peak stick, then slide back down! If the eagle lands on a peak, climb up for its golden stick bundle (x25 or more)!",
     "Cursed Stick":  "A spirit wants your sticks — keep moving or get possessed.",
     "Banana Stick":  "Peels send you sliding and monkeys grab your stash.",
-    "Ice Stick":     "Ice freezes you, wind pushes you, a snowman gives chase.",
+    "Ice Stick":     "Ice freezes you, wind pushes you, and a snowman gives chase, faster as the sticks run out.",
     "Glow Stick":    "80s blacklight party! Your beam reveals hidden sticks, the boombox beat flashes the board, and shadow monsters lurk. Find the golden cassette for a Throwback Stick!",
     "Spell Stick":   "Matching portals link up — and the hole won't sit still.",
     "Sea Stick":     "Sharks are circling — don't get caught out.",
@@ -17219,7 +17413,7 @@ function sfxMonsterVictoryStreak(){
   // everything moves: sticks fall, the hole swallows sticks, dice tumble, the UFO beams, figures dance.
   const PreviewArt = (function(){
     const W = 640, H = 640;
-    const SLIDE = 6.875;   // v3.31: 24 slides x 6.875 s = the same 165 s as before (about the length of "Casey Plays Sticks")
+    const SLIDE = 6.6;   // v4.17: 25 slides x 6.6 s = the same 165 s as before (about the length of "Casey Plays Sticks")
     const FONT = '"Consolas","Menlo","DejaVu Sans Mono",monospace';
     const COLORS = ['#ff4d6d','#ffd54a','#4dd0ff','#7cff6b','#c77dff','#ff9f43','#f8f8f8','#ff6bd6'];
     let X = null, canvas = null, scene = 0, t0 = 0, raf = 0, lastDraw = 0;
@@ -17516,6 +17710,7 @@ function sfxMonsterVictoryStreak(){
     }
 
     // ---------- the 8 scenes ----------
+    let seaPreviewIsland = null;
     const SCENES = [
       // 1. Song title card: Casey drumming with two sticks
       function(t){
@@ -17995,24 +18190,39 @@ function sfxMonsterVictoryStreak(){
         text('slippery bananas, sneaky monkeys', 320, 602, 20, '#fff8c4', { weight:700, alpha:0.9 });
         frame('#ffd700');
       },
-      // Ice Stick: snow falls, wind pushes, and the snowman gives chase (Santa hat on the player, like the game)
+      // Ice Stick (v4.17): the real snowman chases you, speeding up (frosty breath) as the sticks run out,
+      // catches you, and your stick freezes solid in a block of ice. Santa hat on the player, like the game.
       function(t){
         bg('#1a3a5c', '#0b1a2c', 'rgba(135,206,235,0.08)', 0, t);
         seed = 1000; for (let i = 0; i < 60; i++){ const sx = (R(0, 680) + t * 30 + Math.sin(t + i) * 10) % 680 - 20, sy = (R(0, 680) + t * R(30, 70)) % 680 - 20;
           X.fillStyle = 'rgba(255,255,255,0.8)'; X.beginPath(); X.arc(sx, sy, R(1.5, 3.5), 0, TAU); X.fill(); }
-        const p = t % SLIDE, px = 230 + (p / SLIDE) * 240, st = Math.sin(p * 10);
-        figure(px, 230, 26, '#ffffff', { lLeg:[105 + st * 22, 100], rLeg:[75 - st * 22, 80], lArm:[-150 + st * 20, -170], rArm:[-30 - st * 20, -10] });
+        const p = t % SLIDE, CATCH = 2.5, caught = p >= CATCH;   // v4.18: catch sooner so the frozen line stays up ~4 s
+        // the player hurries right; the snowman closes the gap faster and faster
+        const run = Math.min(p, CATCH), px = caught ? 420 : 300 + run * 48, st = caught ? 0 : Math.sin(p * 11);
+        const k = Math.min(1, p / CATCH), sx = caught ? px - 175 : 40 + (px - 175 - 40) * (k * k);
+        // the real snowman art, big
+        { const mc = ctx; ctx = X;
+          try { snowUrgOverride = Math.min(1, 0.2 + k); snowman = snowman || null;
+            const keep = snowman; snowman = { x: 0, y: 0, bobTimer: t * (2 + 4 * k), moveTimer: 50, waiting: false };
+            X.save(); X.translate(sx - 4.6 * TILE / 2, 345 - 4.6 * TILE / 2 - 4.6 * 6); X.scale(4.6, 4.6); drawSnowman(); X.restore();
+            snowman = keep; } catch(_){} finally { ctx = mc; snowUrgOverride = null; } }
+        // the player, in a Santa hat
+        figure(px, 230, 26, '#ffffff', caught ? { lArm:[-150, -120], rArm:[-30, -60] } : { lLeg:[105 + st * 22, 100], rLeg:[75 - st * 22, 80], lArm:[-150 + st * 20, -170], rArm:[-30 - st * 20, -10] });
         X.fillStyle = '#dc2626'; X.beginPath(); X.moveTo(px - 26, 212); X.lineTo(px + 26, 212); X.quadraticCurveTo(px + 34, 190, px + 26, 178); X.lineTo(px - 8, 178); X.quadraticCurveTo(px - 18, 190, px - 26, 212); X.fill();
         X.fillStyle = '#f5f5f5'; X.beginPath(); X.ellipse(px, 212, 27, 6, 0, 0, TAU); X.fill(); X.beginPath(); X.arc(px + 30, 178, 9, 0, TAU); X.fill();
-        const sx = px - 150 + wave(t, 1.5, 10), sy = 300;   // v3.31: close enough to stay in view
-        X.fillStyle = '#f2f8ff'; X.shadowColor = '#87ceeb'; X.shadowBlur = 20;
-        [[0, 60, 46], [0, 0, 34], [0, -50, 24]].forEach(b => { X.beginPath(); X.arc(sx + b[0], sy + b[1], b[2], 0, TAU); X.fill(); }); X.shadowBlur = 0;
-        X.fillStyle = '#111'; X.beginPath(); X.arc(sx - 8, sy - 54, 3.5, 0, TAU); X.arc(sx + 8, sy - 54, 3.5, 0, TAU); X.fill();
-        X.fillStyle = '#ff8c1a'; X.beginPath(); X.moveTo(sx + 2, sy - 48); X.lineTo(sx + 26, sy - 44); X.lineTo(sx + 2, sy - 42); X.fill();
-        neon(() => { X.moveTo(sx + 30, sy); X.lineTo(sx + 70, sy - 20 + wave(t, 6, 8)); X.moveTo(sx - 30, sy); X.lineTo(sx - 70, sy - 20 - wave(t, 6, 8)); }, '#8b5a2b', 3);
-        X.fillStyle = '#1a1a1a'; X.fillRect(sx - 24, sy - 78, 48, 7); X.fillRect(sx - 15, sy - 108, 30, 32); X.fillStyle = '#c0392b'; X.fillRect(sx - 15, sy - 84, 30, 5);
+        // caught: frozen solid in a block of ice, with the stick's own line
+        if (caught){
+          const e = Math.min(2.4, (p - CATCH) * 1.6);   // freezes fast, then holds
+          { const mc = ctx; ctx = X; try { X.save(); X.translate(px, 292); X.scale(6.4, 6.6); drawIceBlockAt(e); X.restore(); } catch(_){} finally { ctx = mc; } }
+          if (p > CATCH + 0.25){ const a = Math.min(1, (p - CATCH - 0.25) * 4);
+            X.save(); X.globalAlpha = a; X.fillStyle = 'rgba(255,255,255,0.96)'; X.strokeStyle = '#111827'; X.lineWidth = 3;
+            const bx = Math.max(20, Math.min(620 - 380, px - 190)); X.beginPath(); X.roundRect(bx, 50, 380, 54, 14); X.fill(); X.stroke();
+            X.beginPath(); X.moveTo(px - 10, 104); X.lineTo(px, 120); X.lineTo(px + 10, 104); X.closePath(); X.fill();
+            X.fillStyle = '#111827'; X.font = '900 22px ui-monospace, Menlo, Consolas, monospace'; X.textAlign = 'center'; X.textBaseline = 'middle';
+            X.fillText("Brr... I'm a stick-sicle.", bx + 190, 78); X.restore(); }
+        }
         text('ICE STICK', 320, 560, 40, '#87ceeb', { spacing:4 });
-        text('a snowman gives chase', 320, 602, 20, '#e6f7ff', { weight:700, alpha:0.9 });
+        text('the snowman speeds up as the sticks run out', 320, 602, 18, '#e6f7ff', { weight:700, alpha:0.9 });
         frame('#4da6ff');
       },
       // 6b. Glow Stick (v3.64): an 80s blacklight party. The purple beam reveals hidden sticks, the boombox
@@ -18120,18 +18330,26 @@ function sfxMonsterVictoryStreak(){
         text('step in here... pop out there', 320, 575, 20, '#cdd9e5', { weight:700, alpha:0.85 });
         frame('#ff4fd8');
       },
-      // 6d. Sea Stick: shark fins circle while the player dashes to the hole
+      // 6d. Sea Stick: shark fins circle while the player dashes to the hole (v4.17: with a real island; sharks dive near the hole)
       function(t){
         const g = X.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#022a4d'); g.addColorStop(1, '#001223'); X.fillStyle = g; X.fillRect(0, 0, W, H);
         X.strokeStyle = 'rgba(0,191,255,0.06)'; X.lineWidth = 1; X.beginPath(); for (let i = 0; i <= W; i += 40){ X.moveTo(i, 0); X.lineTo(i, H); X.moveTo(0, i); X.lineTo(W, i); } X.stroke();
         seed = 500; for (let i = 0; i < 22; i++){ const bx = R(20, 620), sp = R(20, 50), by = H - ((t * sp + R(0, H)) % H), r = R(2, 6);
           X.strokeStyle = 'rgba(200,230,255,0.35)'; X.lineWidth = 1.5; X.beginPath(); X.arc(bx + wave(t, 2, 4, i), by, r, 0, TAU); X.stroke(); }
         const p = t % SLIDE, run = Math.min(1, p / 4.2), px = 100 + run * 350, py = 300 - Math.sin(run * Math.PI) * 30;
+        // v4.17: a real island, drawn with the game's own coastline art (rocky coves, a turquoise shelf, broken surf)
+        { const mc = ctx; ctx = X;
+          try { if (!seaPreviewIsland){ seaPreviewIsland = makeIsland(0, 0, "round"); }
+            const I = seaPreviewIsland, S = 3.1; I.cx = 0; I.cy = 0;
+            X.save(); X.translate(150, 470); X.scale(S, S); drawOneIsland(I, t, false); X.restore(); } catch(_){} finally { ctx = mc; } }
         hole(470, 400, 60, '#00bfff', p > 4.2 ? Math.max(0, 1 - (p - 4.2) * 2) : 0.2);
         // sharks: blue-grey bodies just under the water, fins cutting the surface
         [[320, 300, 150, 0.9, 0], [320, 300, 220, -0.6, 2], [200, 470, 90, 1.3, 4]].forEach(sh => {
           const a = t * sh[3] + sh[4], sx = sh[0] + Math.cos(a) * sh[2], sy = sh[1] + Math.sin(a) * sh[2] * 0.55, dir = Math.sign(sh[3]) * (Math.sin(a) > 0 ? -1 : 1);
-          X.save(); X.translate(sx, sy); X.scale(dir, 1);
+          // v4.17: like the game, sharks dive out of sight near the hole (it's sacred) and under the island
+          const dh = Math.hypot((sx - 470) / 1.4, sy - 400), di = Math.hypot((sx - 150) / 1.5, (sy - 470) / 1.1);
+          const vis = Math.max(0, Math.min(1, (dh - 70) / 60, (di - 95) / 50)); if (vis <= 0.02) return;
+          X.save(); X.globalAlpha = vis; X.translate(sx, sy); X.scale(dir, 1);
           X.fillStyle = 'rgba(74,107,138,0.55)'; X.beginPath(); X.ellipse(0, 6, 48, 16, 0, 0, TAU); X.fill();
           X.fillStyle = '#3a5b7a'; X.strokeStyle = '#9ed8ff'; X.lineWidth = 2; X.shadowColor = '#00bfff'; X.shadowBlur = 10;
           X.beginPath(); X.moveTo(-14, 2); X.quadraticCurveTo(-2, -34, 16, -40); X.quadraticCurveTo(8, -18, 14, 2); X.closePath(); X.fill(); X.stroke();
@@ -18272,6 +18490,28 @@ function sfxMonsterVictoryStreak(){
           text(w[0], cx, cy + 56, 15, w[1], { spacing:1 }); });
         text('15 WORLDS', 320, 575, 58, '#ffffff', { spacing:6 });
         frame('#ffffff');
+      },
+      // 7b. Fifteen sticks (v4.17): every playable stick, drawn with the real character art, hopping in a wave
+      function(t){
+        bg('#0a0d16', '#020306', null, 40, t);
+        const L = [['classic','CLASSIC'],['angel','ANGEL'],['alien','ALIEN'],['robot','ROBO'],['rex','REX'],
+                   ['rick','RICK'],['sally','SALLY'],['sick','SICK'],['super','SUPER'],['dip','DIP'],
+                   ['law','LAW'],['jogger','JOGGER'],['mystic','MYSTIC'],['rock','ROCK'],['brick','BRICK']];
+        const mc = ctx, ms = game.playerSkin, mx = game.playerX, my = game.playerY, ml = game.level, mn = fxNoSmooth;
+        try {
+          ctx = X; fxNoSmooth = true; game.level = 1; game.playerX = 0; game.playerY = 0;   // plain look: no level hats
+          L.forEach((w, i) => {
+            const cx = 80 + (i % 5) * 120, cy = 132 + Math.floor(i / 5) * 140, hop = Math.max(0, Math.sin(t * 3.2 - i * 0.42)) * 8;
+            glow(cx, cy - 6, 52, '#4dd0ff', 0.12 + hop / 60);
+            game.playerSkin = w[0];
+            const fit = skinPickFit(w[0]), k = fit.k * 0.42;
+            X.save(); X.setTransform(1, 0, 0, 1, 0, 0); X.translate(cx - k * fit.cx, cy - 8 - hop - k * fit.cy); X.scale(k, k);
+            drawPlayer(); X.restore();
+            text(w[1], cx, cy + 56, 14, '#cdd9e5', { spacing:1 });
+          });
+        } catch(_){} finally { ctx = mc; fxNoSmooth = mn; game.playerSkin = ms; game.playerX = mx; game.playerY = my; game.level = ml; }
+        text('15 STICKS', 320, 575, 58, '#ffffff', { spacing:6 });
+        frame('#4dd0ff');
       },
       // 8. Arcade cabinet: a tiny game playing on the screen, buttons blinking
       function(t){
@@ -21672,9 +21912,13 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       }
     }
     if (game.lives < fx.lastLives){ fx.shake = 1; fx.flash = 1; talk.lastHurt = performance.now(); talk.bubble = null;
-      const hl = talkPick("hurt").split("|"); fxPop(hl[0], "#ff5a6a", 18);
-      if (hl[1]){ const hp = fx.pops[fx.pops.length - 1]; hp.sub = hl[1]; }
-      talkSound(); }
+      // v4.16: frozen by the snowman? skip the quick hurt line; the ice-block close-up says it instead
+      const frozenHit = (typeof iceEncase !== "undefined") && iceEncase && performance.now() - iceEncase.t0 < 1000;
+      if (!frozenHit){
+        const hl = talkPick("hurt").split("|"); fxPop(hl[0], "#ff5a6a", 18);
+        if (hl[1]){ const hp = fx.pops[fx.pops.length - 1]; hp.sub = hl[1]; }
+        talkSound();
+      } }
     fx.lastScore = game.score; fx.lastLives = game.lives;
   }
   function fxShakeOffset(){
@@ -21729,6 +21973,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     classic: {
       beat:   ["Monster down! I'll stick with it.", "Nobody messes with my sticks!", "And stay down!", "Another one bites the stick!"],
       smash:  ["Champion's Stick: one. Bad guys: zero.", "Now THAT'S sticking with it!"],   // v3.93: after blowing something up with the Champion's Stick
+      frozen: ["Brr... I'm a stick-sicle.", "Somebody get me a hair dryer."],   // v4.10: frozen solid by the Ice Stick snowman
       start:  ["I'll stick with it.", "Another day, another stick.", "Sticks won't pick themselves up!", "Ready, steady, stick!", "Let's do this. Team me!"],
       win:    ["One level down, a bunch to go!", "Stuck the landing!", "That's how you stick it!", "All in a day's work.", "Easy peasy, stick squeezy!"],
       hurt:   ["Ow! Still sticking with it!", "Just a scratch!", "That stung!", "I'm okay!"],
@@ -21739,6 +21984,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     angel: {
       beat:   ["Be at peace, monster.", "Light always wins.", "Forgiven... and defeated.", "Heaven had my back!"],
       smash:  ["Smitten by the Champion's Stick!", "Heaven's own trophy did that."],   // v3.93: after blowing something up with the Champion's Stick
+      frozen: ["Even my halo has frostbite.", "Heaven is warmer than this."],   // v4.10: frozen solid by the Ice Stick snowman
       start:  ["Bless this level.", "Heaven sent, ready to go.", "Let there be sticks!", "Have faith, friend."],
       win:    ["A blessing in disguise!", "Hallelujah!", "Heaven smiles on us.", "Divine work, if I say so."],
       hurt:   ["I forgive you.", "Oh, heavens!", "Ouch... still blessed."],
@@ -21749,6 +21995,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     alien: {
       beat:   ["Earth monster: neutralized.", "We have bigger ones on Zorb.", "Probe successful!", "Take that, Earthling!"],
       smash:  ["Earth trophy: surprisingly explosive.", "Even on Zorb, that's impressive!"],   // v3.93: after blowing something up with the Champion's Stick
+      frozen: ["Your planet's hospitality is... chilly.", "Note to mothership: bring a coat."],   // v4.10: frozen solid by the Ice Stick snowman
       start:  ["Greetings, Earth sticks.", "Take me to your hole.", "Earth level... fascinating.", "Beam me in."],
       win:    ["Mission report: crushed it.", "Earthlings, be amazed!", "Phoning home: we won!", "On Zorb this is easy."],
       hurt:   ["Earth hurts!", "Bleep! Ow!", "Is that a welcome?"],
@@ -21759,6 +22006,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     robot: {
       beat:   ["THREAT ELIMINATED.", "MONSTER HAS STOPPED WORKING.", "WIN RATE: 100%.", "BEEP BOOP. YOU LOSE."],
       smash:  ["THREAT DELETED. TROPHY EFFECTIVE.", "CHAMPION PROTOCOL: SUCCESSFUL."],   // v3.93: after blowing something up with the Champion's Stick
+      frozen: ["SYSTEM FROZEN. PLEASE RESTART.", "CORE TEMPERATURE: NOT GREAT."],   // v4.10: frozen solid by the Ice Stick snowman
       start:  ["SYSTEMS ONLINE.", "STICK PROTOCOL ENGAGED.", "LOADING... DONE.", "BEEP. LET'S GO."],
       win:    ["MISSION COMPLETE.", "EFFICIENCY: 100%.", "VICTORY PROTOCOL RUNNING.", "ERROR: TOO GOOD."],
       hurt:   ["DAMAGE: MINOR.", "PRIDE: DENTED.", "RECALCULATING..."],
@@ -21769,6 +22017,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     rex: {   // v2.87: Rex only barks; a small translation underneath says what he means
       beat:   ["GRRR-WOOF!|(translation: and STAY away.)", "*victory zoomies*|(translation: I won! I won! I won!)", "Bark!|(translation: bad monster. BAD.)", "WOOF!|(translation: I got the red dot. finally.)"],
       smash:  ["AROOO! WOOF!|(translation: best game of fetch EVER.)", "GRRR... WOOF!|(translation: I buried it. In scrap.)"],   // v3.93: after blowing something up with the Champion's Stick
+      frozen: ["Arf... arf...|(translation: my nose is SO cold.)", "*shivers*|(translation: I want my blanket.)"],   // v4.10: frozen solid by the Ice Stick snowman
       start:  ["WOOF! WOOF WOOF!|(translation: a WHOLE field of sticks?!)", "Arf!|(translation: I was born for this.)", "*sniff sniff* WOOF!|(translation: sticks. I smell sticks.)", "Woof woof!|(translation: is it fetch time? it's fetch time.)"],
       win:    ["AROOOOO!|(translation: best. level. ever.)", "Woof!|(translation: who's a good boy? me. I am.)", "*happy tail wag*|(translation: treat now, please.)", "ARF ARF!|(translation: again! again!)"],
       hurt:   ["Yelp!|(translation: that was rude.)", "*whimper*|(translation: I need a belly rub.)", "Grrr...|(translation: I'm telling.)"],
@@ -21779,6 +22028,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     rick: {
       beat:   ["Was that supposed to be hard?", "Too easy.", "Next.", "Rick never loses."],
       smash:  ["Was there ever any doubt?", "Champions don't dodge. They smash."],   // v3.93: after blowing something up with the Champion's Stick
+      frozen: ["Not cool. Okay, very cool. Too cool.", "I'm chilling. Against my will."],   // v4.10: frozen solid by the Ice Stick snowman
       start:  ["Watch and learn.", "Too easy already.", "Rick's in the house.", "Try to keep up."],
       win:    ["Too easy.", "Was that it?", "Rick never misses.", "Hold your applause."],
       hurt:   ["Didn't hurt.", "Lucky shot.", "Meant to do that."],
@@ -21789,6 +22039,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     sally: {
       beat:   ["Careful planning pays off.", "Phew. Stayed calm, won.", "Smart over scary.", "Well, that was risky."],
       smash:  ["Phew! Everyone's safe now.", "Sorry, robot. You had it coming."],   // v3.93: after blowing something up with the Champion's Stick
+      frozen: ["Okay. Note to self: avoid the snowman.", "This is why we wear layers."],   // v4.10: frozen solid by the Ice Stick snowman
       start:  ["Let's think this through.", "Slow and steady.", "Okay, plan first.", "Eyes open, everyone."],
       win:    ["That went to plan.", "See? Careful pays.", "Nicely done, team.", "Smart moves win."],
       hurt:   ["Careful next time.", "Lesson learned.", "That was risky."],
@@ -21799,6 +22050,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     sick: {
       beat:   ["I beat it... *cough* barely.", "ACHOO! You lose!", "Need a nap after that.", "Too sick to lose!"],
       smash:  ["*achoo* ...oh, did I do that?", "Feeling better already!"],   // v3.93: after blowing something up with the Champion's Stick
+      frozen: ["*achoo* Great. Now I have a cold. Literally.", "My fever finally broke... into ice."],   // v4.10: frozen solid by the Ice Stick snowman
       start:  ["*cough* Ready...", "I should be in bed.", "Ugh... let's go.", "ACHOO! Okay, go."],
       win:    ["Did we win? *sniff*", "Feeling better already!", "ACHOO! Victory!", "Time for a nap."],
       hurt:   ["ACHOO!", "*cough cough*", "Ugh, so dizzy."],
@@ -21809,6 +22061,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     super: {
       beat:   ["Evil never wins!", "All in a hero's day!", "Up, up, and victory!", "Citizens, you're safe!"],
       smash:  ["Justice, served gold-plated!", "Just another day saving the arena."],   // v3.93: after blowing something up with the Champion's Stick
+      frozen: ["My one weakness... being an ice cube.", "Even heroes need a thaw."],   // v4.10: frozen solid by the Ice Stick snowman
       start:  ["Up, up, and stick!", "Have no fear!", "A hero is here!", "Cape on. Let's go!"],
       win:    ["Another day saved!", "The day is saved!", "Faster than a falling stick!", "Heroes never quit!"],
       hurt:   ["Merely a flesh wound!", "Heroes don't cry!", "My cape!"],
@@ -21819,6 +22072,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     dip: {
       beat:   ["Wait, I won? I WON!", "I meant to do that!", "Did I hit it? I hit it!", "Monster go bye-bye!"],
       smash:  ["Wait, the trophy EXPLODES?!", "I meant to do that. Probably."],   // v3.93: after blowing something up with the Champion's Stick
+      frozen: ["Is this a popsicle? Am I the popsicle?", "Why is everything so... slippy?"],   // v4.10: frozen solid by the Ice Stick snowman
       start:  ["Wait, which way is up?", "I'm ready! For what?", "Is this the bathroom?", "Hi! I'm Dip!"],
       win:    ["We won? I won!", "I meant to do that!", "Duh-winning!", "Did I do the thing?"],
       hurt:   ["Ow! Why'd I do that?", "Who put that there?", "Duh..."],
@@ -21829,6 +22083,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     mystic: {
       beat:   ["I foresaw your defeat.", "My eyes saw this coming.", "The prophecy is fulfilled.", "Magic revealed the way."],
       smash:  ["I foresaw your doom, metal one.", "The stars said: smash."],   // v3.93: after blowing something up with the Champion's Stick
+      frozen: ["I foresaw snow. Not THIS much snow.", "The crystal ball is now an ice ball."],   // v4.10: frozen solid by the Ice Stick snowman
       start:  ["I predicted this.", "Magic will reveal the way.", "The stars told me you'd come.", "I have foreseen this level."],
       win:    ["As I foresaw.", "My eyes see all.", "The prophecy is fulfilled.", "I knew it all along."],
       hurt:   ["I didn't see that one coming.", "A minor vision error.", "The spirits lied!"],
@@ -21839,6 +22094,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     brick: {
       beat:   ["You hit a wall. Me.", "Solid. As. Brick.", "Never skip arm day.", "That's what a foundation does."],
       smash:  ["You just got bricked.", "Rock solid. You? Rubble."],   // v3.93: after blowing something up with the Champion's Stick
+      frozen: ["Can't move. Still flexing, though.", "Bricks don't freeze. Bricks endure."],   // v4.10: frozen solid by the Ice Stick snowman
       start:  ["I don't dodge. Things dodge me.", "Let's lay some foundation.", "Built for this.", "Time to put in work."],
       win:    ["Built different.", "Solid work.", "Another rep in the books.", "Brick by brick, baby."],
       hurt:   ["Barely felt that.", "Just a chip.", "Hey! I'm load-bearing!"],
@@ -21849,6 +22105,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     rock: {
       beat:   ["Rock beats monster. Every time.", "Encore? Nah, you're done.", "Monster just got booed off stage.", "That's what I call a breakdown."],
       smash:  ["Now that's a smash hit!", "Thank you, thank you very much!"],   // v3.93: after blowing something up with the Champion's Stick
+      frozen: ["Frozen in my prime. Like a legend.", "Ice, ice, baby. Not like this."],   // v4.10: frozen solid by the Ice Stick snowman
       start:  ["Oh, this ole song and dance.", "This looks like a new tune.", "One, two, three, four!", "Let's rock this joint.", "Hit it!"],
       win:    ["Thank you, goodnight!", "That's a hit record!", "Another chart-topper.", "Rock and roll, baby!"],
       hurt:   ["Ouch! Sour note!", "Broke a string!", "Who threw that?!"],
@@ -21859,6 +22116,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     jogger: {
       beat:   ["Outran AND outfought you!", "Feel the burn, monster!", "Personal best!", "Jogging is fun!"],
       smash:  ["Personal best: one pile of scrap!", "Didn't even break stride!"],   // v3.93: after blowing something up with the Champion's Stick
+      frozen: ["Cramp! Full-body cramp!", "Can't... feel... my legs."],   // v4.10: frozen solid by the Ice Stick snowman
       start:  ["Jogging is fun!", "Let's go for a run!", "Stretch... and GO!", "Warm-up done!"],
       win:    ["Personal best!", "Jogging is fun!", "Finish line!", "Runner's high!"],
       hurt:   ["Pulled a hammy!", "Side stitch!", "Tripped on my laces!"],
@@ -21869,6 +22127,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     law: {
       beat:   ["You're under arrest.", "Case closed.", "Crime doesn't pay, monster.", "Book 'em!"],
       smash:  ["Case closed. Permanently.", "You have the right to remain scrap."],   // v3.93: after blowing something up with the Champion's Stick
+      frozen: ["Freezing an officer? That's a felony.", "You're under arrest... once I thaw."],   // v4.10: frozen solid by the Ice Stick snowman
       start:  ["Nobody move.", "Sticks, you're under arrest.", "Stick 'em up!", "This level's on lockdown."],
       win:    ["Case closed.", "Justice is served.", "Book 'em.", "Crime doesn't pay."],
       hurt:   ["That's assault!", "You're going down!", "That's a criminal offense!"],
@@ -24691,6 +24950,7 @@ ctx.restore();
     if (theme.name === "Ice Stick"){
       ctx.save();
       if (skin === "brick") ctx.translate(0, -0.9);   // v3.97: his head sits a little higher on the brick body
+      if (skin === "mystic"){ ctx.translate(0, 1.5); ctx.translate(0, -12); ctx.scale(1.12, 1); ctx.translate(0, 12); }   // v4.08b: seated down over her hair, wide enough to cover it
       
       // Main hat body (flopped to the side)
       ctx.fillStyle = "#dc2626";
@@ -24706,7 +24966,7 @@ ctx.restore();
       ctx.stroke();
       
       // White fur trim at base
-      ctx.fillStyle = "#d9b07a";
+      ctx.fillStyle = "#f7f9fb";
       ctx.beginPath();
       ctx.ellipse(0, -12, 6, 1.5, 0, 0, Math.PI * 2);
       ctx.fill();
@@ -24773,6 +25033,7 @@ ctx.restore();
       ctx.restore();
       ctx.save(); ctx.translate(0, WL - 15); drawCarryDots(); ctx.restore();   // carry dots float at the waterline
     }
+    if (iceEncase && !fxNoSmooth) drawIceEncase();   // v4.10: frozen by the snowman
 ctx.restore();
   }
 
@@ -25252,6 +25513,7 @@ ctx.restore();
     drawFeatherCarry();   // v3.07: the eagle's golden feather floats above you
     drawHornCarry();      // v3.41: the unicorn's rainbow stick floats above you
     g80DrawCassetteCarry();   // v3.51: the gold stick (from the golden cassette) floats above you
+    drawEmberCarry();         // v4.13: the meteor's Heat Stick floats above you, glowing hot
 
     // v3.73: the wild horse is drawn before you, so when you ride you sit ON it (not behind it)
     if (theme.name === "Snake Stick"){
