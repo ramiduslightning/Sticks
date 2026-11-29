@@ -1003,7 +1003,7 @@
 
       <div class="headerBlock">
         <div class="title">
-          <div>STICKS <span class="badge">v3.96</span></div>
+          <div>STICKS <span class="badge">v4.07</span></div>
           <div class="titleBtns">
             <button id="btnSkipLevel" class="btn-mini" aria-label="Skip to Level" title="Skip to Level" style="background:linear-gradient(180deg,#3aa7ff,#2d8ccc); color:#fff;">Level</button>
             <button class="btn-info btn-mini" id="btnInfo" title="How to Play">Info</button>
@@ -6329,8 +6329,8 @@ function snRattler(x,y,s,t,pose,ang){
 function snHorseEnter(first){
     const fromLeft = Math.random() < 0.5;
     let y = randInt(2, GRID_H - 3);
-    for (let i = 0; i < 10 && (Math.abs(y - (wildHorse.lastRow == null ? -99 : wildHorse.lastRow)) < 4 || y === game.holeY); i++) y = randInt(2, GRID_H - 3);
-    wildHorse.lastRow = y; wildHorse.y = y;
+    for (let i = 0; i < 10 && (Math.abs(y - (wildHorse.lastRow == null ? -99 : wildHorse.lastRow)) < 4 || Math.abs(y - game.holeY) <= 1); i++) y = randInt(2, GRID_H - 3);
+    wildHorse.lastRow = y; wildHorse.y = y; wildHorse.drawY = y;
     wildHorse.dx = fromLeft ? 1 : -1; wildHorse.dy = 0; wildHorse.facing = wildHorse.dx;
     wildHorse.x = first ? (fromLeft ? randInt(2, 8) : randInt(GRID_W - 9, GRID_W - 3)) : (fromLeft ? -2 : GRID_W + 1);
     wildHorse.drawX = wildHorse.x; wildHorse.gone = false; wildHorse.moveTimer = 0;
@@ -6338,6 +6338,10 @@ function snHorseEnter(first){
     wildHorse.gait = Math.random() < 0.7 ? "trot" : "gallop"; wildHorse.gaitTimer = 999999;
     if (!first){ try { beep(400, 0.1, "sawtooth", 0.12); setTimeout(() => beep(520, 0.08, "sawtooth", 0.1), 100); } catch(_){} logEvent("horse", "🐴 A wild horse is coming across the range!"); }
   }
+// v4.00: the hole is sacred. The horse never sets a hoof in it: on the hole's rows it veers off to a lane
+// that clears the hole (it's about two tiles tall and three long), and a ride ends one step short of the hole.
+function horseHoleDanger(x, y){ return y >= game.holeY - 1 && y <= game.holeY + 1 && Math.abs(x - game.holeX) <= 2; }
+function horseSafeRow(){ return game.holeY + 2 <= GRID_H - 2 ? game.holeY + 2 : Math.max(1, game.holeY - 2); }
 function initWildHorse(){
     wildHorse.x = randInt(0, GRID_W - 1);
     wildHorse.y = randInt(0, GRID_H - 1);
@@ -6404,13 +6408,14 @@ function initWildHorse(){
         const oldX = game.playerX;
         const oldY = game.playerY;
         
-        game.playerX = clamp(game.playerX + wildHorse.dx, 0, GRID_W - 1);
-        game.playerY = clamp(game.playerY + wildHorse.dy, 0, GRID_H - 1);
+        const rnx = clamp(game.playerX + wildHorse.dx, 0, GRID_W - 1), rny = clamp(game.playerY + wildHorse.dy, 0, GRID_H - 1);
+        if (rnx === game.holeX && rny === game.holeY){ wildHorse.tripSteps = 999; }   // v4.00: the horse won't step into the hole; hop off and walk in
+        else { game.playerX = rnx; game.playerY = rny; }
         
         // Horse moves with player
         wildHorse.x = game.playerX;
         wildHorse.y = game.playerY;
-        wildHorse.drawX = wildHorse.x;
+        wildHorse.drawX = wildHorse.x; wildHorse.drawY = wildHorse.y;
         
         // Check if horse stomps a snake!
         for (let i = snakes.length - 1; i >= 0; i--){
@@ -6464,6 +6469,7 @@ function initWildHorse(){
           // v3.69: the horse keeps running the same way (off the board if it's at the edge)
           wildHorse.dy = 0; wildHorse.facing = wildHorse.dx;
           wildHorse.x = wildHorse.x + wildHorse.dx * 2; wildHorse.drawX = wildHorse.x - wildHorse.dx;
+          for (let k = -2; k <= 3; k++) if (horseHoleDanger(wildHorse.x + wildHorse.dx * k, wildHorse.y)){ wildHorse.y = horseSafeRow(); break; }   // v4.00: veer clear of the hole
           wildHorse.gait = "gallop";
           
           logEvent("horse", horseRideEndLine());
@@ -6482,9 +6488,13 @@ function initWildHorse(){
     }
     const stepFrames = wildHorse.gait === "gallop" ? 16 : 28;
     wildHorse.drawX += (wildHorse.x - wildHorse.drawX) * 0.12;
+    if (wildHorse.drawY == null) wildHorse.drawY = wildHorse.y;
+    wildHorse.drawY += (wildHorse.y - wildHorse.drawY) * 0.08;
     wildHorse.moveTimer++;
     if (wildHorse.moveTimer >= stepFrames){
       wildHorse.moveTimer = 0;
+      // v4.00: coming up on the hole? veer off into a lane that clears it (a few steps early, so it's a smooth swerve)
+      for (let k = 0; k <= 3; k++) if (horseHoleDanger(wildHorse.x + wildHorse.dx * k, wildHorse.y)){ wildHorse.y = horseSafeRow(); break; }
       wildHorse.x += wildHorse.dx;
       if (wildHorse.x < -3 || wildHorse.x > GRID_W + 2){ wildHorse.gone = true; wildHorse.respawn = randInt(150, 360); return; }
       if (wildHorse.x >= 0 && wildHorse.x < GRID_W){
@@ -6562,7 +6572,7 @@ function initWildHorse(){
   function drawWildHorse(){   // v3.65: the new horse
     if (!wildHorse.active || wildHorse.gone) return;
     if (currentLevelTheme().name !== "Snake Stick" && currentLevelTheme().name !== "Victory Stick") return;
-    let px = (wildHorse.drawX == null ? wildHorse.x : wildHorse.drawX) * TILE + TILE / 2, py = wildHorse.y * TILE + TILE / 2;
+    let px = (wildHorse.drawX == null ? wildHorse.x : wildHorse.drawX) * TILE + TILE / 2, py = (wildHorse.carrying || wildHorse.drawY == null ? wildHorse.y : wildHorse.drawY) * TILE + TILE / 2;
     if (wildHorse.carrying){ const pp = fxPlayerPx(); px = pp.x; }   // ride exactly under your stick
     const facing = wildHorse.facing || 1, t = performance.now() / 1000;
     const isRunning = wildHorse.carrying || wildHorse.moveTimer < 20;
@@ -6756,7 +6766,8 @@ function initWildHorse(){
     law:     "Sir, I'll need to see some ID. ...Never mind.",
     jogger:  "Race you through the trees, big guy!",
     mystic:  "I predicted him. Obviously.",
-    rock:    "Now THAT'S a fan. Hairy, but a fan."
+    rock:    "Now THAT'S a fan. Hairy, but a fan.",
+    brick:   "Finally, somebody my size. Wanna spot me?"
   };
   function bigfootReset(){
     bigfoot = null; bigfootDone = false; bigfootProtectNote = 0;
@@ -7363,7 +7374,8 @@ function initWildHorse(){
     law:     "That bird is clearly over the speed limit.",
     jogger:  "Race you to the top, bird! ...Never mind, you'll win.",
     mystic:  "I foresaw feathers. Many feathers.",
-    rock:    "Now THAT'S a high note."
+    rock:    "Now THAT'S a high note.",
+    brick:   "Nice wingspan. Do you even lift, bird?"
   };
   let eagleBanner = null;   // v3.08: big readable message across the top of the board
   function eagleSay(l1, l2, secs){ eagleBanner = { l1, l2, t0: performance.now(), dur: (secs || 4.5) * 1000 }; }
@@ -11289,6 +11301,17 @@ function updateSpiderWebs(){
     else t = { kind: "start", tiles: [[x - 1, y], [x, y], [x + 1, y], [x, y - 1], [x, y + 1]], cx: x * T + T / 2, cy: y * T + T / 2, rx: T * 1.7, ry: T * 1.15 };
     t.tiles = t.tiles.filter(inGrid);
     t.wob = wob; t.rot = (Math.random() - 0.5) * (kind === "long" ? 0.08 : 0.2); t.seed = Math.random();
+    // v4.06: natural coastlines. The shore is a lumpy outline (a few big bays and points, plus small nicks),
+    // and the shallow shelf around it has its own shape: wide on one side, hugging the beach on another.
+    const N = 36, ph = () => Math.random() * Math.PI * 2;
+    const p1 = ph(), p2 = ph(), p3 = ph(), p4 = ph(), q1 = ph(), q2 = ph(), q3 = ph();
+    t.shore = []; t.shelf = []; t.foam = [];
+    for (let i = 0; i < N; i++){
+      const a = (i / N) * Math.PI * 2;
+      t.shore.push(1 + 0.11 * Math.sin(2 * a + p1) + 0.07 * Math.sin(3 * a + p2) + 0.04 * Math.sin(5 * a + p3) + 0.025 * Math.sin(9 * a + p4) + (Math.random() - 0.5) * 0.035);
+      t.shelf.push(0.1 + 0.09 * (1 + Math.sin(a + q1)) + 0.05 * (1 + Math.sin(3 * a + q2)) + 0.03 * Math.sin(6 * a + q3));
+      t.foam.push(Math.random());
+    }
     return t;
   }
   function ensureIslands(){
@@ -11307,6 +11330,18 @@ function updateSpiderWebs(){
         islands.push(cand); break;
       }
     }
+  }
+  // v4.06: the natural coastline: shore shape, pushed out by `out` (a share of the shelf) plus a flat margin
+  function coastPath(t, out, pad, jit){
+    const n = t.shore.length, pts = [];
+    for (let i = 0; i < n; i++){ const a = (i / n) * Math.PI * 2, f = t.shore[i] + t.shelf[i] * out + (jit ? jit(i) : 0);
+      pts.push([Math.cos(a) * (t.rx * f + pad), Math.sin(a) * (t.ry * f + pad)]); }
+    ctx.beginPath();
+    const mid = (p, q) => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+    let m = mid(pts[n - 1], pts[0]); ctx.moveTo(m[0], m[1]);
+    for (let i = 0; i < n; i++){ const p = pts[i], q = pts[(i + 1) % n], mm = mid(p, q); ctx.quadraticCurveTo(p[0], p[1], mm[0], mm[1]); }
+    ctx.closePath();
+    return pts;
   }
   // a wobbly closed shape through 12 points around an ellipse
   function islandPath(t, grow){
@@ -11330,16 +11365,44 @@ function updateSpiderWebs(){
     const time = Date.now() * 0.001;
     for (const t of islands){
       ctx.save(); ctx.translate(t.cx, t.cy + 2); ctx.rotate(t.rot);
-      // surf ring that follows the shoreline
-      ctx.strokeStyle = "rgba(200,240,255," + (0.3 + 0.15 * Math.sin(time * 2 + t.seed * 6)) + ")"; ctx.lineWidth = 1.4;
-      islandPath(t, 1.22 + 0.04 * Math.sin(time * 2 + t.seed * 6)); ctx.stroke();
-      // shallow water rim, then sand
-      ctx.fillStyle = "rgba(120,200,220,0.35)"; islandPath(t, 1.1); ctx.fill();
-      const sg = ctx.createRadialGradient(-t.rx * 0.2, -t.ry * 0.3, 2, 0, 0, Math.max(t.rx, t.ry));
-      sg.addColorStop(0, "#f6e3a8"); sg.addColorStop(1, "#d3b064");
-      ctx.fillStyle = sg; islandPath(t, 1); ctx.fill();
-      ctx.strokeStyle = "#b8944c"; ctx.lineWidth = 0.8; ctx.stroke();
+      if (!t.shore){   // islands from before v4.06 (shouldn't happen, but just in case): the old look
+        ctx.fillStyle = "rgba(120,200,220,0.35)"; islandPath(t, 1.1); ctx.fill();
+        ctx.fillStyle = "#e6c987"; islandPath(t, 1); ctx.fill(); ctx.restore(); continue;
+      }
+      const tide = Math.sin(time * 0.9 + t.seed * 6);
+      // v4.06 shallow shelf: soft turquoise that fades out into deep water, uneven all the way around
+      [[1.0, 3, 0.10], [0.72, 2, 0.12], [0.45, 1, 0.16], [0.22, 0.5, 0.2]].forEach(([o, pad, al]) => {
+        ctx.fillStyle = `rgba(110,215,215,${al})`; coastPath(t, o, pad + tide * 0.4); ctx.fill(); });
+      // broken surf: short bright foam dashes that come and go around the beach, not a perfect ring
+      const pts = coastPath(t, 0.12, 1.2 + tide * 0.5);
+      ctx.lineCap = "round";
+      for (let i = 0; i < pts.length; i++){
+        const f = t.foam[i], vis = 0.5 + 0.5 * Math.sin(time * 1.6 + f * 12 + i * 0.7);
+        if (f < 0.42 || vis < 0.4) continue;
+        // each wash of foam sits at its own distance from the beach and covers a different stretch
+        const p = pts[i], q = pts[(i + 1) % pts.length], k0 = (f * 7) % 0.5, k1 = Math.min(1, k0 + 0.35 + f * 0.4), push = 1 + (f - 0.5) * 0.05 + vis * 0.015;
+        const P = [(p[0] + (q[0] - p[0]) * k0) * push, (p[1] + (q[1] - p[1]) * k0) * push], Q = [(p[0] + (q[0] - p[0]) * k1) * push, (p[1] + (q[1] - p[1]) * k1) * push];
+        ctx.strokeStyle = `rgba(235,250,255,${0.18 + 0.35 * vis * f})`; ctx.lineWidth = 0.5 + f * 0.8;
+        ctx.beginPath(); ctx.moveTo(P[0], P[1]); ctx.quadraticCurveTo((P[0] + Q[0]) / 2 * 1.015, (P[1] + Q[1]) / 2 * 1.015, Q[0], Q[1]); ctx.stroke();
+      }
+      // the beach: wet sand at the waterline, dry sand inland, sun-bleached on top
+      // v4.07: a deeper golden sand, so white sticks stand out on it
+      ctx.fillStyle = "#a9823f"; coastPath(t, 0, 0); ctx.fill();
+      const sg = ctx.createRadialGradient(-t.rx * 0.25, -t.ry * 0.35, 2, 0, 0, Math.max(t.rx, t.ry));
+      sg.addColorStop(0, "#d6b26a"); sg.addColorStop(0.7, "#c39a52"); sg.addColorStop(1, "#b38a45");
+      ctx.fillStyle = sg; coastPath(t, 0, -1.3); ctx.fill();
+      // little ripples and pebbles in the sand
+      ctx.fillStyle = "rgba(110,80,35,0.3)";
+      for (let i = 0; i < 9; i++){ const a = t.seed * 40 + i * 2.39, r = 0.25 + ((i * 0.37 + t.seed) % 0.55);
+        ctx.beginPath(); ctx.ellipse(Math.cos(a) * t.rx * r, Math.sin(a) * t.ry * r, 0.9, 0.5, a, 0, Math.PI * 2); ctx.fill(); }
       ctx.restore();
+      // v4.07: standing on the island? a soft shade on the sand around your stick, so it pops against the beach
+      if (t.tiles.some(q => q[0] === game.playerX && q[1] === game.playerY)){
+        const pp = fxPlayerPx(), sh = ctx.createRadialGradient(pp.x, pp.y - 4, 2, pp.x, pp.y - 4, TILE * 1.05);
+        sh.addColorStop(0, "rgba(40,25,5,0.42)"); sh.addColorStop(0.6, "rgba(40,25,5,0.22)"); sh.addColorStop(1, "rgba(40,25,5,0)");
+        ctx.save(); ctx.translate(t.cx, t.cy + 2); ctx.rotate(t.rot); coastPath(t, 0, 0); ctx.restore();
+        ctx.save(); ctx.clip(); ctx.fillStyle = sh; ctx.fillRect(pp.x - TILE * 1.2, pp.y - TILE * 1.3, TILE * 2.4, TILE * 2.4); ctx.restore();
+      }
       const sway = Math.sin(time * 1.2 + t.seed * 5) * 0.8;
       ctx.save();
       // v2.91: palms and rocks sit near the shore (off the middle), so your stick stands clear of them
@@ -11372,7 +11435,14 @@ function updateSpiderWebs(){
       const d = Math.sqrt(ex * ex + ey * ey);
       under = Math.min(under, Math.max(0, Math.min(1, (d - 1) / 0.45)));
     }
-    return under;
+    return Math.min(under, seaHoleDive(x, y));   // v4.01: they dive under the hole too
+  }
+  // v4.01: the hole is sacred. Anything swimming its way (sharks, the diver) dives deep as it nears the hole,
+  // passes underneath out of sight, and comes back up on the other side. 1 = at the surface, 0 = hidden.
+  function seaHoleDive(px, py){
+    const hx = game.holeX * TILE + TILE / 2, hy = game.holeY * TILE + TILE / 2;
+    const ex = (px - hx) / (TILE * 1.15), ey = (py - hy) / (TILE * 0.8);
+    return Math.max(0, Math.min(1, (Math.sqrt(ex * ex + ey * ey) - 1) / 0.6));
   }
   function initSharks(){
     sharks = [];
@@ -11624,6 +11694,7 @@ function updateSpiderWebs(){
       const swimBob = Math.sin(scubaDiver.swimAngle) * 2;
       
       ctx.save();
+      ctx.globalAlpha *= seaHoleDive(dx, dy);   // v4.01: the diver ducks under the hole too
       ctx.translate(dx, dy + swimBob);
       ctx.scale(1.5, 1.5);   // v2.91: the diver was small next to the bigger sticks
       if(scubaDiver.flipX) ctx.scale(-1, 1);
@@ -13583,7 +13654,7 @@ function updateSpiderWebs(){
     moon.isFull = true;
     moon.cooldownTimer = 0;
     moon.playerWasOnMoon = false;
-    // Don't reset moonStick - it persists across levels!
+    // Don't reset moonStick here (v4.04: it's cashed in on Night; newLevel/skip credit any leftover)
   }
   
   function updateMoon(){
@@ -13662,7 +13733,7 @@ function updateSpiderWebs(){
         updateUI();
         
         // Check if level is now clear (no sticks on field and none carried)
-        if(game.sticks.length === 0 && game.carry.length === 0){
+        if(game.sticks.length === 0 && game.carry.length === 0 && !moonStick){
           logEvent("level", "Cleared the field!");
           newLevel();
           return;
@@ -13749,6 +13820,26 @@ function updateSpiderWebs(){
     ctx.restore();
   }
   
+  // v4.05: the named special sticks (Bigfoot, eagle bundle, unicorn horn, gold cassette, Champion's) each
+  // float above your head with their own art. Higher-value sticks (summit peaks, monster wins) are ordinary sticks.
+  function isSpecialCarry(s){ return !!(s && (s.bigfoot || s.feather || s.horn || s.cassette || s.champion)); }
+  // v4.04: specials get cashed in on the level where you found them. Only skipping a level credits them for you.
+  function cashInSpecials(reason){
+    let pts = 0;
+    const keep = [];
+    for (const st of (game.carry || [])){ if (isSpecialCarry(st)) pts += (st.value || 1); else keep.push(st); }
+    if (moonStick){ pts += moonStick.value || 25; moonStick = null; }
+    game.carry = keep;
+    if (pts > 0){ game.score += pts; logEvent("bonus", `✨ ${reason}: your special sticks were cashed in for +${pts} points.`); }
+    return pts;
+  }
+  // board's empty and your hands are empty, but the moon blessing is still floating over you
+  function blessingHint(){
+    if (moonStick && game.sticks.length === 0 && game.carry.length === 0){
+      setHud("🌙 Take the moon blessing to the hole!");
+      try { fxPop("Cash in your blessing! 🌙", "#ffd700", 11); } catch(_){}
+    }
+  }
   function drawMoonStick(){
     if(!moonStick) return;
     
@@ -15969,7 +16060,7 @@ function sfxMonsterVictoryStreak(){
     if (raw === "rex") return "rex";
     if (raw === "angel") return "angel";
     if (raw === "sick") return "sick";
-    if (raw === "super" || raw === "dip" || raw === "law" || raw === "jogger" || raw === "mystic" || raw === "rock") return raw;
+    if (raw === "super" || raw === "dip" || raw === "law" || raw === "jogger" || raw === "mystic" || raw === "rock" || raw === "brick") return raw;
     return "classic";
   }
   function setAndStoreSkin(s){
@@ -15992,7 +16083,8 @@ function sfxMonsterVictoryStreak(){
   const SKIN_LIST = [["classic","Classic"],["angel","Angel Stick"],["alien","Alien Stick"],["robot","Robo Stick"],
                      ["rex","Rex Stick"],["rick","Rick Stick"],["sally","Sally Stick"],["sick","Sick Stick"],
                      ["super","Super Stick"],["dip","Dip Stick"],["law","Law Stick"],
-                     ["jogger","Jogger Stick"],["mystic","Mystic Stick"],["rock","Rock Stick"]];
+                     ["jogger","Jogger Stick"],["mystic","Mystic Stick"],["rock","Rock Stick"],
+                     ["brick","Brick Stick"]];
   function cycleSkin(dir){
     const i = SKIN_LIST.findIndex(s => s[0] === (game.playerSkin || "classic"));
     setAndStoreSkin(SKIN_LIST[(i + dir + SKIN_LIST.length) % SKIN_LIST.length][0]);
@@ -16047,7 +16139,11 @@ function sfxMonsterVictoryStreak(){
     if (skin === "mystic") k = Math.min(k * 1.12, 204 / h);
     // Rock's guitar and pompadour widen his box; bump him so his body matches the others
     if (skin === "rock") k = Math.min(k * 1.12, 204 / h);
-    prev.fit = { k, cx: (ul + ur) / 2, cy: (ut + ub) / 2 };
+    // Brick's red spikes stand tall above his head; bump him so his body matches the others
+    if (skin === "brick") k = Math.min(k * 1.3, 226 / h);
+    // v4.02: Jogger's high-top fade adds height above his head; same idea
+    if (skin === "jogger") k = Math.min(k * 1.25, 222 / h);
+    prev.fit = { k, cx: (ul + ur) / 2, cy: (ut + ub) / 2 - (skin === "brick" ? 1.2 : skin === "super" ? 1.6 : skin === "jogger" ? 1.0 : 0) };   // v3.98: Brick sits a touch lower so his spikes clear the top
     skinFitCache[key] = prev;
     return prev.fit;
   }
@@ -18806,6 +18902,7 @@ Clear all sticks to advance — watch out for obstacles.`;
     law:     "Case closed. Long live the law!",
     mystic:  "I foresaw this crown. It still fits perfectly.",
     rock:    "Thank you, thank you very much!",
+    brick:   "Built this crown one brick at a time.",
     rick:    "Was there ever any doubt? Bow down.",
     sally:   "We did it! Everyone made it home safe.",
     sick:    "*achoo* ...I'm still the king, though.",
@@ -18814,8 +18911,8 @@ Clear all sticks to advance — watch out for obstacles.`;
   const VCER_SONG_AT = 15.2;                   // start the STICKS Theme here so its big hit lands with the crown
   let vcer = null, vcerAudio = null, vcerDrawing = false;
   function vcerHeadTop(skin){                  // top of the head in the stick's own coordinates
-    const T = { rex:-16.6, robot:-14, alien:-12.2, sally:-13, angel:-11.6, dip:-13.6, sick:-12, jogger:-11.8,
-                mystic:-15.4, rock:-14.2, super:-11.5, law:-14.4, rick:-13.4 };
+    const T = { rex:-16.6, robot:-14, alien:-12.2, sally:-13, angel:-11.6, dip:-13.6, sick:-12, jogger:-18.6,
+                mystic:-15.4, rock:-14.2, brick:-17.5, super:-11.5, law:-14.4, rick:-13.4 };
     return T[skin] !== undefined ? T[skin] : -11.2;
   }
   function vcerStart(onDone){
@@ -19060,7 +19157,7 @@ Clear all sticks to advance — watch out for obstacles.`;
           starGridTiles = [];
           playerGlowTimer = 0;
           ufo = null;
-          // Don't reset moonStick - it persists across levels!
+          // Don't reset moonStick here (v4.04: it's cashed in on Night; newLevel/skip credit any leftover)
         }
         
         // Initialize Sparkle Stick features
@@ -19219,7 +19316,7 @@ Clear all sticks to advance — watch out for obstacles.`;
           starGridTiles = [];
           playerGlowTimer = 0;
           ufo = null;
-          // Don't reset moonStick - it persists across levels!
+          // Don't reset moonStick here (v4.04: it's cashed in on Night; newLevel/skip credit any leftover)
         }
         
         // Initialize Spell Stick - moving teleports + moving hole
@@ -19336,6 +19433,7 @@ Clear all sticks to advance — watch out for obstacles.`;
       return;
     }
 
+    if (moonStick) cashInSpecials("Level finished");   // v4.04: the blessing belongs to the level you found it on
     game.level++;
     console.log("📈 Level incremented to:", game.level);
 
@@ -19576,7 +19674,7 @@ Clear all sticks to advance — watch out for obstacles.`;
         updateUI();
 
         // If monster removed the last stick and you're carrying none, advance.
-        if (game.sticks.length === 0 && game.carry.length === 0){
+        if (game.sticks.length === 0 && game.carry.length === 0 && !moonStick){
           logEvent("level","Cleared the field!");
           newLevel();
           return;
@@ -20304,7 +20402,8 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       logEvent("info","🌳 Tree vanished.");
 
       // Check if this was the last stick - advance level if board and carry are empty
-      if (game.sticks.length === 0 && game.carry.length === 0){
+      blessingHint();
+      if (game.sticks.length === 0 && game.carry.length === 0 && !moonStick){
         logEvent("level","Cleared the field!");
         newLevel();
       } else {
@@ -20423,7 +20522,8 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
         spawnSparks(px, py, 18, false);
 
         // Check if this was the last stick - advance level if board and carry are empty
-        if (game.sticks.length === 0 && game.carry.length === 0){
+        blessingHint();
+        if (game.sticks.length === 0 && game.carry.length === 0 && !moonStick){
           logEvent("level","Cleared the field!");
           newLevel();
         } else {
@@ -21736,6 +21836,16 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       pickup: ["This stick was destined.", "Come to me."],
       idle:   ["I sense... a roll coming.", "Patience. The dice will speak."]
     },
+    brick: {
+      beat:   ["You hit a wall. Me.", "Solid. As. Brick.", "Never skip arm day.", "That's what a foundation does."],
+      smash:  ["You just got bricked.", "Rock solid. You? Rubble."],   // v3.93: after blowing something up with the Champion's Stick
+      start:  ["I don't dodge. Things dodge me.", "Let's lay some foundation.", "Built for this.", "Time to put in work."],
+      win:    ["Built different.", "Solid work.", "Another rep in the books.", "Brick by brick, baby."],
+      hurt:   ["Barely felt that.", "Just a chip.", "Hey! I'm load-bearing!"],
+      feed:   ["Down the chute.", "Laid it in.", "One more rep."],
+      pickup: ["Light work.", "Grabbed it. One-handed."],
+      idle:   ["*flexes*", "You looking at these guns?", "I could do this all day."]
+    },
     rock: {
       beat:   ["Rock beats monster. Every time.", "Encore? Nah, you're done.", "Monster just got booed off stage.", "That's what I call a breakdown."],
       smash:  ["Now that's a smash hit!", "Thank you, thank you very much!"],   // v3.93: after blowing something up with the Champion's Stick
@@ -21783,7 +21893,8 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     "law": "That UFO better have a license.",
     "jogger": "Night jog under the stars!",
     "mystic": "The stars told me you'd come.",
-    "rock": "Midnight show. My favorite kind."
+    "rock": "Midnight show. My favorite kind.",
+    "brick": "Dark out. Good. Nobody sees me sweat."
    },
    "Sparkle Stick": {
     "classic": "Sparkly! Still sticking with it.",
@@ -21799,7 +21910,8 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     "law": "Too much sparkle. Suspicious.",
     "jogger": "Cupcake fuel! Let's run!",
     "mystic": "I foresee frosting.",
-    "rock": "Sugar, sprinkles and rock 'n' roll."
+    "rock": "Sugar, sprinkles and rock 'n' roll.",
+    "brick": "Cupcakes? I'm bulking."
    },
    "Forest Stick": {
     "classic": "Into the woods! Sticks, sticks everywhere.",
@@ -21815,7 +21927,8 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     "law": "Logging without a permit? Not on my watch.",
     "jogger": "Trail run! My favorite kind.",
     "mystic": "The fog whispers secrets. And sticks.",
-    "rock": "Nature's amphitheater. The acoustics are unreal."
+    "rock": "Nature's amphitheater. The acoustics are unreal.",
+    "brick": "Trees are just nature's dumbbells."
    },
    "Sky Stick": {
     "classic": "Up here? I'll stick the landing.",
@@ -21831,7 +21944,8 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     "law": "Birds, drop those sticks!",
     "jogger": "Running on clouds!",
     "mystic": "I sensed a breeze coming.",
-    "rock": "Finally, a stage dive with a parachute."   // (Angel and Super fly in on their own, no parachute: v3.83)
+    "rock": "Finally, a stage dive with a parachute.",   // (Angel and Super fly in on their own, no parachute: v3.83)
+    "brick": "Bricks don't fly. That's what the chute is for."
    },
    "Fire Stick": {
     "classic": "Things are heating up!",
@@ -21847,7 +21961,8 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     "law": "Arson! Somebody call me!",
     "jogger": "Hot run! Keep those feet moving!",
     "mystic": "The flames revealed this to me.",
-    "rock": "This crowd is on FIRE tonight!"
+    "rock": "This crowd is on FIRE tonight!",
+    "brick": "Bricks are fireproof. Look it up."
    },
    "Mountain Stick": {
     "classic": "Time to climb. I'll stick with it.",
@@ -21863,7 +21978,8 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     "law": "Rams, keep it legal up there.",
     "jogger": "Hill training! Feel the burn!",
     "mystic": "The peak holds great value.",
-    "rock": "Climbing the charts, baby."
+    "rock": "Climbing the charts, baby.",
+    "brick": "Leg day. Big leg day."
    },
    "Cursed Stick": {
     "classic": "Cursed? That's a sticky situation.",
@@ -21879,7 +21995,8 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     "law": "Spirit, you have the right to remain silent.",
     "jogger": "Can't possess what won't stop!",
     "mystic": "I sense... another spirit.",
-    "rock": "Ghosts? Tough crowd. Dead quiet."
+    "rock": "Ghosts? Tough crowd. Dead quiet.",
+    "brick": "Ghosts can't scare a wall."
    },
    "Banana Stick": {
     "classic": "Slippery! A sticky situation.",
@@ -21895,7 +22012,8 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     "law": "Littering peels? That's a fine.",
     "jogger": "Banana fuel for the run!",
     "mystic": "I foresee... a slip.",
-    "rock": "Monkeys love a good drum solo."
+    "rock": "Monkeys love a good drum solo.",
+    "brick": "Potassium. Gains."
    },
    "Ice Stick": {
     "classic": "Brr! Chill, I've got this.",
@@ -21911,7 +22029,8 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     "law": "Snowman, freeze! Oh. You did.",
     "jogger": "Winter run! Pick up the pace!",
     "mystic": "Ice cannot hide the future.",
-    "rock": "Cool crowd tonight."
+    "rock": "Cool crowd tonight.",
+    "brick": "Cold plunge. Good for recovery."
    },
    "Glow Stick": {
     "classic": "Who turned off the lights?",
@@ -21927,7 +22046,8 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     "law": "Shadows, step into the light!",
     "jogger": "Night run, headlamp on!",
     "mystic": "My eyes see all. Even here.",
-    "rock": "Lights down, glow sticks up!"
+    "rock": "Lights down, glow sticks up!",
+    "brick": "Under these lights? These arms really pop."
    },
    "Spell Stick": {
     "classic": "Magic? I'll stick with it.",
@@ -21943,7 +22063,8 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     "law": "That hole is resisting arrest!",
     "jogger": "Shortcut through the portal!",
     "mystic": "Finally. A level of magic.",
-    "rock": "Magic? I just play by ear."
+    "rock": "Magic? I just play by ear.",
+    "brick": "Magic? I've got muscle."
    },
    "Sea Stick": {
     "classic": "Sharks? Just keep sticking.",
@@ -21959,7 +22080,8 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     "law": "Sharks, stay behind the line!",
     "jogger": "Swim leg of the triathlon!",
     "mystic": "I foresaw fins.",
-    "rock": "Gonna need a bigger amp."
+    "rock": "Gonna need a bigger amp.",
+    "brick": "Bricks sink. I don't."
    },
    "Snake Stick": {
     "classic": "Snakes? A sticky situation.",
@@ -21975,7 +22097,8 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     "law": "This town ain't big enough, snakes.",
     "jogger": "Outrun the rattlers!",
     "mystic": "I hear the hiss of fate.",
-    "rock": "Rattlesnakes? Now that's a rhythm section."
+    "rock": "Rattlesnakes? Now that's a rhythm section.",
+    "brick": "Snakes, bite this. You'll chip a fang."
    },
    "Spider Stick": {
     "classic": "Webs everywhere. Sticky situation!",
@@ -21991,7 +22114,8 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     "law": "Momma spider, you're under arrest.",
     "jogger": "Hurdle the webs!",
     "mystic": "The web of fate is literal here.",
-    "rock": "Eight legs and no rhythm."
+    "rock": "Eight legs and no rhythm.",
+    "brick": "Webs can't hold all this."
    },
    "Victory Stick": {
     "classic": "Final level. I'll stick with it!",
@@ -22007,7 +22131,8 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     "law": "Lasers? Unlicensed weapons.",
     "jogger": "Final sprint! Let's go!",
     "mystic": "This was always the ending.",
-    "rock": "Thank you, goodnight!"
+    "rock": "Thank you, goodnight!",
+    "brick": "Final set. Let's get it."
    }
   };
   const TALK_EASY_MAX_LEVEL = 4;           // levels 1-4 chat during play; 5+ use zoom-ins
@@ -22619,7 +22744,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     function drawCowboyHatV2(headY, headBob, skinName){
       // v3.76: a felt cattleman hat: creased crown, brim curled up at the sides, leather band with a silver
       // concho, soft shading (no hard outlines), seated on the head with a little shadow under the brim
-      const R = ({ rex: 6, robot: 5.4, mystic: 6.2, alien: 5.2, rock: 5.6 })[skinName] || 5;
+      const R = ({ rex: 6, robot: 5.4, mystic: 6.2, alien: 5.2, rock: 5.6, brick: 4.6 })[skinName] || 5;
       const k = skinName === "rex" ? 0.82 : 1;
       const lift = ({ robot: 0.2, law: 0, mystic: 0.6 })[skinName]; const by = (headY ?? -6) + (headBob ?? 0) - R + (lift == null ? 1.3 : lift);   // brim line, at the top of the head
       const FELT = "#c99a5b", FELT_L = "#e6c08a", FELT_D = "#93683a";
@@ -22916,6 +23041,36 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     // Jogger Stick: always jogging, even standing still. Neon headband with flying tails, wristband,
     // blue running shorts, chunky white sneakers with a green stripe, pumping knees and arms, and the odd
     // sweat drop flicking off. The bounce is kept gentle so it doesn't look jittery on the board.
+    // v4.02: Jogger's very high high-top fade: a tall, flat-topped block of tight black coils, sides faded,
+    // sitting right on top of his sweatband (the band covers the hairline). It bounces a beat behind his stride.
+    // A light rim keeps it readable on the dark levels. Under a level hat, just the faded sides show.
+    const JOG_BAND = "#9b5de5";   // v4.03: sweatband and wristband in purple (white stripe), his own color
+    const joggerFade = (hx0, hy0, bounce, lean) => {
+      const R = 5, top = hy0 - R - 6.6, wTop = 5.7, wBot = 4.9, base = hy0 - 1.8;
+      const flop = bounce * 0.35;
+      if (!levelHatOn()){
+        ctx.save(); ctx.translate(hx0, 0); ctx.rotate(lean || 0); ctx.translate(-hx0, 0);
+        const path = () => {   // fuzzy, slightly flared block: rounded shoulders and a soft bumpy flat top
+          ctx.beginPath(); ctx.moveTo(hx0 - wBot, base);
+          ctx.quadraticCurveTo(hx0 - wTop - 0.5, (base + top) / 2 + flop * 0.5, hx0 - wTop, top + 2.2 + flop);
+          ctx.quadraticCurveTo(hx0 - wTop + 0.1, top + flop, hx0 - wTop + 2.2, top + flop);
+          const n = 9; for (let i = 1; i <= n; i++){ const x0 = hx0 - wTop + 2.2 + (2 * wTop - 4.4) * (i - 0.5) / n, x1 = hx0 - wTop + 2.2 + (2 * wTop - 4.4) * i / n;
+            ctx.quadraticCurveTo(x0, top + flop - 0.55, x1, top + flop); }
+          ctx.quadraticCurveTo(hx0 + wTop - 0.1, top + flop, hx0 + wTop, top + 2.2 + flop);
+          ctx.quadraticCurveTo(hx0 + wTop + 0.5, (base + top) / 2 + flop * 0.5, hx0 + wBot, base); ctx.closePath(); };
+        const g = ctx.createLinearGradient(hx0 - wTop, 0, hx0 + wTop, 0);
+        g.addColorStop(0, "#141414"); g.addColorStop(0.38, "#2d2926"); g.addColorStop(1, "#0f0f0f");
+        ctx.fillStyle = g; path(); ctx.fill();
+        ctx.save(); path(); ctx.clip();                       // tight coil texture
+        ctx.fillStyle = "rgba(255,255,255,0.09)";
+        for (let yy = top + flop + 0.6; yy < base; yy += 0.7) for (let xx = hx0 - wTop + 0.4; xx < hx0 + wTop; xx += 0.7){
+          const o = (Math.round(yy * 4) % 2) ? 0.35 : 0, j = ((xx * 13.7 + yy * 7.3) % 1) * 0.25; ctx.beginPath(); ctx.arc(xx + o + j, yy, 0.22, 0, Math.PI * 2); ctx.fill(); }
+        ctx.restore();
+        ctx.strokeStyle = "rgba(255,255,255,0.22)"; ctx.lineWidth = 0.5; ctx.beginPath(); ctx.moveTo(hx0 - wTop + 2.2, top + flop + 0.7); ctx.lineTo(hx0 + wTop - 2.6, top + flop + 0.7); ctx.stroke();   // soft sheen along the top
+        ctx.strokeStyle = strokeBase; ctx.globalAlpha = 0.3; ctx.lineWidth = 0.4; path(); ctx.stroke(); ctx.globalAlpha = 1;   // faint light rim (reads on dark levels)
+        ctx.restore();
+      }
+    };
     const drawJoggerBody = () => {
       const time = Date.now() * 0.001, ph = time * 8.5;
       const s = Math.sin(ph), b = -Math.abs(Math.cos(ph)) * 1.1;          // bounce on each footfall
@@ -22959,7 +23114,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
         ctx.strokeStyle = strokeBase; ctx.lineWidth = 2;
         ctx.beginPath(); ctx.moveTo(sx, shY); ctx.lineTo(ex, ey); ctx.lineTo(hx, hy); ctx.stroke();
         if (band){ ctx.lineCap = "butt";
-          ctx.strokeStyle = "#f4f6f8"; ctx.lineWidth = 2.6; ctx.beginPath();
+          ctx.strokeStyle = JOG_BAND; ctx.lineWidth = 2.6; ctx.beginPath();
           ctx.moveTo(ex + Math.cos(fa) * 2.2, ey + Math.sin(fa) * 2.2); ctx.lineTo(ex + Math.cos(fa) * 3.5, ey + Math.sin(fa) * 3.5); ctx.stroke();
           ctx.strokeStyle = NEON; ctx.lineWidth = 2.7; ctx.beginPath();
           ctx.moveTo(ex + Math.cos(fa) * 2.75, ey + Math.sin(fa) * 2.75); ctx.lineTo(ex + Math.cos(fa) * 2.95, ey + Math.sin(fa) * 2.95); ctx.stroke();
@@ -22979,13 +23134,14 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       ctx.quadraticCurveTo(hx0 + 3.4, hy0 + 3.9, hx0 + 1.8, hy0 + 3.9); ctx.quadraticCurveTo(hx0 + 0.4, hy0 + 3.7, hx0 + 0.1, hy0 + 1.5); ctx.closePath(); ctx.fill();
       ctx.fillStyle = "#ff6b8a"; ctx.beginPath(); ctx.ellipse(hx0 + 2, hy0 + 3.2, 0.9, 0.45, 0, 0, Math.PI * 2); ctx.fill();   // tongue
       ctx.restore();
+      joggerFade(hx0, hy0, b, lean * 0.6);
       // sweatband with tails flying out behind
       if (!levelHatOn()){
         // classic sweatband: a white terry-cloth band across the forehead with a thin green stripe, no tails
         ctx.save(); ctx.beginPath(); ctx.arc(hx0, hy0, 6, 0, Math.PI * 2); ctx.clip();
-        ctx.fillStyle = "#f4f6f8";
+        ctx.fillStyle = JOG_BAND;
         ctx.beginPath(); ctx.moveTo(hx0 - 6, hy0 - 3.2); ctx.lineTo(hx0 + 6, hy0 - 3.9); ctx.lineTo(hx0 + 6, hy0 - 1.6); ctx.lineTo(hx0 - 6, hy0 - 0.9); ctx.closePath(); ctx.fill();
-        ctx.fillStyle = NEON;
+        ctx.fillStyle = "#ffffff";
         ctx.beginPath(); ctx.moveTo(hx0 - 6, hy0 - 2.35); ctx.lineTo(hx0 + 6, hy0 - 3.05); ctx.lineTo(hx0 + 6, hy0 - 2.45); ctx.lineTo(hx0 - 6, hy0 - 1.75); ctx.closePath(); ctx.fill();
         ctx.restore();
         ctx.strokeStyle = "rgba(150,160,175,0.9)"; ctx.lineWidth = 0.5;                        // band edges
@@ -23003,7 +23159,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       // a sweat drop flicks off now and then
       const dp = (time % 2.2) / 2.2;
       if (dp < 0.45){ const k = dp / 0.45; ctx.globalAlpha = 1 - k; ctx.fillStyle = "#7cc8ff";
-        const dx = hx0 - 4 - k * 6, dy = hy0 - 4 - k * 3 + k * k * 8;
+        const dx = hx0 - 5.4 - k * 6, dy = hy0 - 0.2 - k * 3 + k * k * 8;   // v4.03: flicks off the side of his head, below the band (clear of the fade)
         ctx.beginPath(); ctx.moveTo(dx, dy - 1.6); ctx.quadraticCurveTo(dx + 1.1, dy, dx, dy + 0.9); ctx.quadraticCurveTo(dx - 1.1, dy, dx, dy - 1.6); ctx.fill(); ctx.globalAlpha = 1; }
       ctx.restore();
       drawCarryDots();
@@ -23050,7 +23206,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
         ctx.strokeStyle = strokeBase; ctx.lineWidth = 2;
         ctx.beginPath(); ctx.moveTo(0, shY); ctx.lineTo(ex, ey); ctx.lineTo(hx2, hy2); ctx.stroke();
         if (front){ ctx.fillStyle = strokeBase; ctx.beginPath(); ctx.arc(hx2, hy2, 1.25 + Math.max(0, v) * 0.35, 0, Math.PI * 2); ctx.fill(); }   // fist, a bit bigger when it swings toward you
-        if (side === 1){ ctx.strokeStyle = NEON; ctx.lineWidth = 2.6; ctx.lineCap = "butt";
+        if (side === 1){ ctx.strokeStyle = JOG_BAND; ctx.lineWidth = 2.6; ctx.lineCap = "butt";
           ctx.beginPath(); ctx.moveTo(ex + (hx2 - ex) * 0.45, ey + (hy2 - ey) * 0.45); ctx.lineTo(ex + (hx2 - ex) * 0.6, ey + (hy2 - ey) * 0.6); ctx.stroke(); ctx.lineCap = "round"; }
       }
       // head
@@ -23067,14 +23223,15 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
         ctx.fillStyle = "#ff6b8a"; ctx.beginPath(); ctx.ellipse(0, hy0 + 3.4, 0.9, 0.45, 0, 0, Math.PI * 2); ctx.fill();
         ctx.restore();
       }
+      joggerFade(hx0, hy0, b, 0);
       if (!levelHatOn()){
         // sweatband all the way around: across the forehead (front) or the back of the head (back)
         ctx.save(); ctx.beginPath(); ctx.arc(hx0, hy0, 6, 0, Math.PI * 2); ctx.clip();
-        ctx.fillStyle = "#f4f6f8"; ctx.fillRect(hx0 - 6, hy0 - 3.4, 12, 2.4);
-        ctx.fillStyle = NEON; ctx.fillRect(hx0 - 6, hy0 - 2.5, 12, 0.6);
+        ctx.fillStyle = JOG_BAND; ctx.fillRect(hx0 - 6, hy0 - 3.4, 12, 2.4);
+        ctx.fillStyle = "#ffffff"; ctx.fillRect(hx0 - 6, hy0 - 2.5, 12, 0.6);
         ctx.restore();
         if (!front){ // band knot at the back
-          ctx.fillStyle = "#f4f6f8"; ctx.beginPath(); ctx.arc(hx0, hy0 - 2.2, 1.1, 0, Math.PI * 2); ctx.fill(); }
+          ctx.fillStyle = JOG_BAND; ctx.beginPath(); ctx.arc(hx0, hy0 - 2.2, 1.1, 0, Math.PI * 2); ctx.fill(); }
         if (front && theme.name === "Glow Stick"){
           ctx.save(); ctx.translate(hx0, hy0 - 2.3);
           ctx.fillStyle = "#2b3038"; ctx.strokeStyle = "rgba(0,0,0,0.7)"; ctx.lineWidth = 0.4;
@@ -23353,6 +23510,124 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       }
       ctx.restore();
       drawCarryDots();
+    };
+
+    // v3.97 Brick Stick: a little wall of a guy. Brick-stack torso, huge white biceps, normal stick legs,
+    // a thin-lined face with a smirk and a full head of messy red spikes. Every few seconds he hits a
+    // double-biceps flex (and he flexes the whole time he's wading, to keep those guns dry).
+    // dark = { body, rim } draws the possessed version (Cursed Stick's pumpkin mode).
+    const drawBrickBody = (dark) => {
+      const time = Date.now() * 0.001;
+      const measuring = (typeof skinMeasuring !== "undefined" && skinMeasuring);
+      const hatLvl = levelHatOn();
+      const K = 0.55, HIP = 15 - 14.5 * K;         // the body is drawn in its own units and scaled into the stick's space
+      const W = 18, H = 19, SH = -H + 3.5;
+      const col = dark ? dark.body : strokeBase;
+      // flex: about 1.5 s out of every 6 s, eased in and out
+      const fp = (time % 6) / 6;
+      let flex = (!measuring && fp < 0.26) ? Math.sin((fp / 0.26) * Math.PI) : 0;
+      flex = Math.min(1, flex * 1.6);
+      if (wading) flex = 1;
+      const lerp = (a, b) => a + (b - a) * flex;
+      const sway = measuring ? 0 : Math.sin(time * 2.2) * 0.6;
+      ctx.save(); ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.shadowBlur = 0;
+      ctx.translate(0, HIP); ctx.scale(K, K);
+      // legs: plain stick legs
+      ctx.strokeStyle = col; ctx.lineWidth = 3.2;
+      ctx.beginPath(); ctx.moveTo(-3, 0); ctx.lineTo(-5.5, 14.5); ctx.moveTo(3, 0); ctx.lineTo(5.5, 14.5); ctx.stroke();
+      // arms: big peaked biceps, thick forearms and fists
+      const bigArm = (sx, sy, ex, ey, hx, hy, f) => {
+        const ua = Math.atan2(ey - sy, ex - sx), ul = Math.hypot(ex - sx, ey - sy);
+        ctx.save(); ctx.translate(sx, sy); ctx.rotate(ua); if (sx < 0) ctx.scale(1, -1);   // bicep always bulges outward
+        ctx.fillStyle = col; ctx.beginPath();
+        ctx.moveTo(0, -2.2); ctx.bezierCurveTo(ul * 0.25, -(5.5 + 2 * f), ul * 0.7, -(5.2 + 2.6 * f), ul, -2);
+        ctx.lineTo(ul, 2); ctx.bezierCurveTo(ul * 0.7, 3.6, ul * 0.3, 3.8, 0, 2.4); ctx.closePath(); ctx.fill();
+        if (dark){ ctx.strokeStyle = dark.rim; ctx.lineWidth = 1.2; ctx.stroke(); }
+        ctx.strokeStyle = dark ? "rgba(150,50,200,0.5)" : "rgba(40,44,60,0.28)"; ctx.lineWidth = 0.6;
+        ctx.beginPath(); ctx.moveTo(ul * 0.2, -1.2); ctx.quadraticCurveTo(ul * 0.5, -(3 + 1.2 * f), ul * 0.82, -1); ctx.stroke();
+        ctx.restore();
+        ctx.strokeStyle = col; ctx.lineWidth = 3.6; ctx.beginPath(); ctx.moveTo(ex, ey); ctx.lineTo(hx, hy); ctx.stroke();
+        const fa = Math.atan2(hy - ey, hx - ex), fl = Math.hypot(hx - ex, hy - ey);
+        ctx.save(); ctx.translate(ex, ey); ctx.rotate(fa); ctx.fillStyle = col; ctx.beginPath(); ctx.ellipse(fl * 0.35, 0, fl * 0.42, 2.6, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+        ctx.fillStyle = col; ctx.beginPath(); ctx.arc(hx, hy, 2.7, 0, Math.PI * 2); ctx.fill();
+      };
+      const sw = sway * (1 - flex);
+      bigArm(-W * 0.5 + 1 - flex, SH, lerp(-13.5, -17), lerp(SH + 8, SH - 1), lerp(-13 + sw, -15.5), lerp(SH + 16, SH - 13), flex);
+      bigArm( W * 0.5 - 1 + flex, SH, lerp( 13.5,  17), lerp(SH + 8, SH - 1), lerp( 13 - sw,  15.5), lerp(SH + 16, SH - 13), flex);
+      // the brick torso, a touch wider at the shoulders
+      const shape = () => { ctx.beginPath(); ctx.moveTo(-W * 0.5, -H); ctx.lineTo(W * 0.5, -H); ctx.lineTo(W * 0.42, 0); ctx.lineTo(-W * 0.42, 0); ctx.closePath(); };
+      ctx.save(); shape(); ctx.fillStyle = dark ? "#2a1430" : "#b84a2e"; ctx.fill(); ctx.clip();
+      const rows = 4, bh = H / rows;
+      for (let r = 0; r < rows; r++){
+        const y = -H + r * bh, off = (r % 2) * W * 0.25;
+        for (let c = -2; c < 4; c++){
+          const x = -W * 0.5 + c * W * 0.5 + off;
+          if (dark){ ctx.fillStyle = ((r + c) % 2) ? "#2b1233" : "#1f0b26"; ctx.fillRect(x + 0.5, y + 0.5, W * 0.5 - 1, bh - 1); continue; }
+          const sh = [[205,92,62],[184,74,46],[196,84,54],[170,66,40]][(r + c + 4) % 4];
+          const g = ctx.createLinearGradient(0, y, 0, y + bh);
+          g.addColorStop(0, `rgb(${sh[0]+18},${sh[1]+14},${sh[2]+10})`); g.addColorStop(1, `rgb(${sh[0]-26},${sh[1]-20},${sh[2]-14})`);
+          ctx.fillStyle = g; ctx.fillRect(x + 0.5, y + 0.5, W * 0.5 - 1, bh - 1);
+          ctx.fillStyle = "rgba(255,220,190,0.18)"; ctx.fillRect(x + 3, y + 2, W * 0.5 - 8, 1.2);
+          ctx.fillStyle = "rgba(60,20,10,0.25)"; ctx.fillRect(x + W * 0.3, y + bh * 0.55, 2, 1.5);
+        }
+      }
+      ctx.strokeStyle = dark ? "rgba(150,50,200,0.55)" : "#e9dcc8"; ctx.lineWidth = 1.3;
+      for (let r = 1; r < rows; r++){ ctx.beginPath(); ctx.moveTo(-W, -H + r * bh); ctx.lineTo(W, -H + r * bh); ctx.stroke(); }
+      for (let r = 0; r < rows; r++){ const off = (r % 2) * W * 0.25;
+        for (let c = -2; c < 4; c++){ const x = -W * 0.5 + c * W * 0.5 + off; ctx.beginPath(); ctx.moveTo(x, -H + r * bh); ctx.lineTo(x, -H + (r + 1) * bh); ctx.stroke(); } }
+      ctx.restore();
+      ctx.strokeStyle = dark ? dark.rim : "#5a1f12"; ctx.lineWidth = 1.6; shape(); ctx.stroke();
+      // neck
+      ctx.strokeStyle = col; ctx.lineWidth = 3.4; ctx.lineCap = "butt"; ctx.beginPath(); ctx.moveTo(0, -H + 0.5); ctx.lineTo(0, -H - 1.9); ctx.stroke(); ctx.lineCap = "round";   // v3.99: stops at the chin line, not inside the head
+      ctx.restore();
+      // head, at the stick's normal scale (same size as everyone else's)
+      const R = 4.6, hy = HIP - (H + 2.5) * K - R + 0.6, hs = R / 5.2;
+      ctx.save(); ctx.translate(0, hy); ctx.scale(hs, hs); ctx.lineCap = "round";
+      if (dark){ ctx.fillStyle = dark.body; ctx.beginPath(); ctx.arc(0, 0, 5.2, 0, Math.PI * 2); ctx.fill(); }
+      ctx.strokeStyle = dark ? dark.rim : col; ctx.lineWidth = 1.35; ctx.beginPath(); ctx.arc(0, 0, 5.2, 0, Math.PI * 2); ctx.stroke();
+      if (dark){
+        ctx.save(); ctx.fillStyle = "#ff1a1a"; ctx.shadowColor = "#ff0000"; ctx.shadowBlur = 6;
+        ctx.beginPath(); ctx.ellipse(-1.7, 0.2, 0.9, 0.6, 0, 0, Math.PI * 2); ctx.ellipse(1.7, 0.2, 0.9, 0.6, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+      } else {
+        const blink = (!measuring && ((time % 4.3) / 4.3) > 0.965) ? 0.15 : 1;
+        ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 0.6;
+        const br = flex * 0.5;   // brows dip into a scowl when he flexes
+        ctx.beginPath(); ctx.moveTo(-2.9, -1.5 - br); ctx.lineTo(-1, -0.9 + br * 0.4); ctx.moveTo(2.9, -1.5 - br); ctx.lineTo(1, -0.9 + br * 0.4); ctx.stroke();
+        ctx.beginPath(); ctx.ellipse(-1.6, 0.3, 0.48, 0.48 * blink, 0, 0, Math.PI * 2); ctx.ellipse(1.6, 0.3, 0.48, 0.48 * blink, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.moveTo(-1.4, 2.4); ctx.quadraticCurveTo(0.6, 3.1 + flex * 0.3, 1.9, 2.1 - flex * 0.3); ctx.stroke();
+      }
+      // the red spikes: a solid cap (no scalp showing), short filler spikes, then the long messy ones.
+      // On hat levels only the sides stick out from under the hat.
+      const RR = 5.2;
+      const C0 = dark ? "#3a0610" : "#a3261a", C1 = dark ? "#5c0b18" : "#e0482c", C2 = dark ? "#7a1020" : "#ff9a6a";
+      const wob = measuring ? 0 : Math.sin(time * 3.3) * 0.05;
+      const base = (deg) => [Math.cos(deg * Math.PI / 180) * RR * 0.92, Math.sin(deg * Math.PI / 180) * RR * 0.92];
+      for (let d = -175; d <= -5; d += 9){
+        if (hatLvl && d > -150 && d < -30) continue;
+        const a = d * Math.PI / 180 + wob * 0.5, L = 2.6 + (((d * 7) % 5 + 5) % 5) * 0.25, tip = [Math.cos(a) * (RR + L), Math.sin(a) * (RR + L)];
+        const b1 = base(d - 7), b2 = base(d + 7);
+        ctx.fillStyle = C0; ctx.beginPath(); ctx.moveTo(b1[0], b1[1]); ctx.lineTo(tip[0], tip[1]); ctx.lineTo(b2[0], b2[1]); ctx.closePath(); ctx.fill();
+      }
+      if (!hatLvl){
+        const spikes = [[-168,4.5],[-150,7.5],[-132,6],[-117,9.5],[-101,7],[-86,10.5],[-70,8],[-54,9.8],[-38,6.5],[-20,5]];
+        spikes.forEach(([deg, len], i) => {
+          len *= 0.85;
+          const a = deg * Math.PI / 180, tw = (i % 3 - 1) * 0.18 + wob * (i % 2 ? 1 : -1), tip = [Math.cos(a + tw) * (RR + len), Math.sin(a + tw) * (RR + len)];
+          const b1 = base(deg - 9), b2 = base(deg + 9);
+          const g = ctx.createLinearGradient(b1[0], b1[1], tip[0], tip[1]); g.addColorStop(0, C0); g.addColorStop(0.6, C1); g.addColorStop(1, C2);
+          ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(b1[0], b1[1]); ctx.quadraticCurveTo((b1[0] + tip[0]) / 2 + tw * 3, (b1[1] + tip[1]) / 2, tip[0], tip[1]); ctx.lineTo(b2[0], b2[1]); ctx.closePath(); ctx.fill();
+        });
+      }
+      const cg = ctx.createLinearGradient(0, -RR - 1, 0, -0.5); cg.addColorStop(0, C1); cg.addColorStop(1, C0);
+      ctx.fillStyle = cg; ctx.beginPath(); ctx.arc(0, 0, RR + 0.9, Math.PI, Math.PI * 2);
+      [[RR + 0.9, -0.2], [RR * 0.7, -1.4], [RR * 0.45, -0.5], [RR * 0.15, -1.8], [-RR * 0.15, -0.9], [-RR * 0.42, -2.0], [-RR * 0.7, -0.8], [-(RR + 0.9), -0.2]].forEach(([x, y]) => ctx.lineTo(x, y));
+      ctx.closePath(); ctx.fill();
+      if (!hatLvl){
+        ctx.strokeStyle = dark ? "rgba(150,50,200,0.5)" : "rgba(110,20,10,0.6)"; ctx.lineWidth = 0.35;
+        [-120, -90, -62].forEach(d => { const a = d * Math.PI / 180; ctx.beginPath(); ctx.moveTo(Math.cos(a) * RR * 0.6, Math.sin(a) * RR * 0.6); ctx.lineTo(Math.cos(a) * (RR + 4), Math.sin(a) * (RR + 4)); ctx.stroke(); });
+      }
+      ctx.restore();
+      if (!dark) drawCarryDots();
     };
 
     const drawAngelBody = () => {
@@ -23741,7 +24016,7 @@ ctx.restore();
 
     // v3.74: riding a horse: keep your own head (hat, hair, hood...), but draw the body in a side-on riding pose
     const _ride = (snRideLift() > 0 && skin !== "rex") ? {   // v3.75: Rex is the exception: he stands on the horse's back
-      f: wildHorse.facing || 1, clip: ({ rex: -4.2, robot: -2.6, alien: -1.6, sally: -2.4, dip: -1.8, sick: -2, mystic: -1.2 })[skin] ?? -0.8 } : null;
+      f: wildHorse.facing || 1, clip: ({ rex: -4.2, robot: -2.6, alien: -1.6, sally: -2.4, dip: -1.8, sick: -2, mystic: -1.2, brick: -3 })[skin] ?? -0.8 } : null;
     if (_ride){ ctx.save(); ctx.beginPath(); ctx.rect(-60, -80, 120, 80 + _ride.clip); ctx.clip(); }
     const _g80feetRec = g80FeetStart();   // v3.55: watch where the legs land (Glow Stick skates)
     // POSSESSED MODE - cursed stick figure with glowing red eyes and dark aura!
@@ -24071,6 +24346,8 @@ ctx.restore();
         ctx.lineTo(6, 13);
         ctx.stroke();
         
+      } else if (skin === "brick"){
+        drawBrickBody({ body: darkBody, rim: "rgba(150,50,200,0.7)" });
       } else {
         // Possessed Classic
         ctx.strokeStyle = darkBody;
@@ -24405,6 +24682,7 @@ ctx.restore();
     }
     else if (skin === "mystic"){ drawMysticBody(); }
     else if (skin === "rock"){ drawRockBody(); }
+    else if (skin === "brick"){ drawBrickBody(); }
     else {
       drawClassicBody();
     }
@@ -24412,6 +24690,7 @@ ctx.restore();
     // Santa hat on Ice Stick (floppy style)
     if (theme.name === "Ice Stick"){
       ctx.save();
+      if (skin === "brick") ctx.translate(0, -0.9);   // v3.97: his head sits a little higher on the brick body
       
       // Main hat body (flopped to the side)
       ctx.fillStyle = "#dc2626";
@@ -24464,6 +24743,7 @@ ctx.restore();
       else if (skin === "jogger") hy = -6.8;
       else if (skin === "mystic") hy = -6.5;
       else if (skin === "rock") hy = -6.5;
+      else if (skin === "brick") hy = -8.8;
 
       drawCowboyHatV2(hy, 0, skin);   // v3.76: the new hat
     }
@@ -24984,7 +25264,7 @@ ctx.restore();
     // Banana Stick celebration confetti (after monkey win)
     drawBananaConfetti();
 
-    // Draw moon stick floating above player (on ALL levels - it persists!)
+    // Draw moon stick floating above player (cash it in on Night: v4.04)
     if (moonStick){
       drawMoonStick();
     }
@@ -25200,6 +25480,8 @@ ctx.restore();
     const modal = document.getElementById('skipLevelPanel');
     if(modal) modal.style.display = 'none';
     
+    // v4.04: special sticks (and the moon blessing) are cashed in for you; every other stick comes along
+    cashInSpecials("Skipped ahead");
     // Preserve current sticks when skipping
     const savedCarry = [...game.carry];
 
