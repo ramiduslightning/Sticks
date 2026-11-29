@@ -318,6 +318,7 @@
       line-height:1.35;
     }
     .monsterEventIcon{ font-size:20px; margin-top:2px; }
+    .monsterEventArt{ width:52px; height:64px; flex:0 0 52px; margin-top:-4px; border-radius:8px; background:radial-gradient(circle at 50% 45%, rgba(150,0,25,0.35), rgba(0,0,0,0) 70%); }   /* v4.23 */
     .monsterEventTitle{ font-weight:1000; color:#ffb347; margin-bottom:3px; }
 
     .statsGrid{
@@ -941,7 +942,7 @@
         </div>
 
         <div id="monsterEvent" class="monsterEvent" style="display:none;">
-          <div class="monsterEventIcon">👹</div>
+          <canvas id="monsterEventArt" class="monsterEventArt" width="104" height="128" aria-label="The Stick Monster"></canvas>
           <div>
             <div class="monsterEventTitle">Stick Monster Appears!</div>
             <div id="monsterEventText">
@@ -1003,7 +1004,7 @@
 
       <div class="headerBlock">
         <div class="title">
-          <div>STICKS <span class="badge">v4.19</span></div>
+          <div>STICKS <span class="badge">v4.30</span></div>
           <div class="titleBtns">
             <button id="btnSkipLevel" class="btn-mini" aria-label="Skip to Level" title="Skip to Level" style="background:linear-gradient(180deg,#3aa7ff,#2d8ccc); color:#fff;">Level</button>
             <button class="btn-info btn-mini" id="btnInfo" title="How to Play">Info</button>
@@ -5957,7 +5958,131 @@
   // walk / trot / gallop gaits, a saddle and bridle when you ride, and a rear for the snake stomp; and
   // western diamondback rattlers that coil up and rattle when you get close.
   const SN_TAU = Math.PI * 2;
-  function snHorse(x,y,s,t,o){
+  function snReindeer(x,y,s,t,o){
+ // v4.20 reindeer, side-on facing right; built on the horse's 2-bone IK legs so the gait reads the same.
+ // o.pose: 'stand' | 'walk' | 'graze' | 'charge'.  o.flip: face left.
+ const X = ctx, T = Math.PI * 2;
+ X.save(); X.translate(x,y); X.scale(s*(o.flip?-1:1),s); X.translate(0,-6); X.lineCap='round'; X.lineJoin='round';
+ const GY=6, pose=o.pose||'stand';
+ const COAT='#7a6550', COAT_D='#54432f', COAT_L='#a2896b', LEGD='#3a2e24', CREAM='#efe6d4', CREAM_D='#cfc2aa', HOOF='#1f1712';
+ const seg=(x1,y1,x2,y2,w1,w2,fill)=>{const dx=x2-x1,dy=y2-y1,d=Math.hypot(dx,dy)||1,nx=-dy/d,ny=dx/d;
+   X.fillStyle=fill;X.beginPath();X.moveTo(x1+nx*w1,y1+ny*w1);X.lineTo(x2+nx*w2,y2+ny*w2);X.lineTo(x2-nx*w2,y2-ny*w2);X.lineTo(x1-nx*w1,y1-ny*w1);X.closePath();X.fill();
+   X.beginPath();X.arc(x2,y2,w2,0,T);X.fill();};
+ const segG=(x1,y1,x2,y2,w1,w2,c1,c2)=>{const g=X.createLinearGradient(x1,y1,x2,y2);g.addColorStop(0,c1);g.addColorStop(1,c2);seg(x1,y1,x2,y2,w1,w2,g);
+   const dx=x2-x1,dy=y2-y1,d=Math.hypot(dx,dy)||1,nx=-dy/d,ny=dx/d;   // shading down the back edge so the leg looks round
+   X.fillStyle='rgba(30,20,12,0.22)';X.beginPath();X.moveTo(x1-nx*w1*0.2,y1-ny*w1*0.2);X.lineTo(x2-nx*w2*0.2,y2-ny*w2*0.2);X.lineTo(x2-nx*w2,y2-ny*w2);X.lineTo(x1-nx*w1,y1-ny*w1);X.closePath();X.fill();};
+ const ik=(rx,ry,tx,ty,a,b,bendFwd)=>{let dx=tx-rx,dy=ty-ry,d=Math.hypot(dx,dy);const m=a+b-0.05;if(d>m){dx*=m/d;dy*=m/d;d=m;}
+   const base=Math.atan2(dy,dx),cA=Math.acos(Math.max(-1,Math.min(1,(a*a+d*d-b*b)/(2*a*d))));
+   const ang=base+(bendFwd?-cA:cA);return [rx+Math.cos(ang)*a,ry+Math.sin(ang)*a,rx+dx,ry+dy];};
+ // broad split hooves with a pale fur band above them (reindeer have big snowshoe feet)
+ const hoof=(hx,hy,tilt)=>{X.save();X.translate(hx,hy);X.rotate(tilt);
+   X.fillStyle=CREAM_D;X.beginPath();X.ellipse(0,-1.6,2.2,1.3,0,0,T);X.fill();
+   X.fillStyle=HOOF;X.beginPath();X.moveTo(-2.2,-0.6);X.lineTo(2.4,-0.6);X.lineTo(3.2,1.9);X.lineTo(-2.8,1.9);X.closePath();X.fill();
+   X.strokeStyle='#4a3a2e';X.lineWidth=0.4;X.beginPath();X.moveTo(0.3,-0.4);X.lineTo(0.4,1.8);X.stroke();X.restore();};
+ const gaitPath=(u,duty,S,H)=>{if(u<duty){const k=u/duty;return [S/2-k*S,0,0];}const k=(u-duty)/(1-duty);return [-S/2+(k*k*(3-2*k))*S,Math.sin(k*Math.PI)*H,k];};
+ function frontLeg(rx,ry,hx,hy,col){const [kx,ky,fx,fy]=ik(rx,ry,hx,hy,14,13,true);
+   segG(rx,ry,kx,ky,3.1,1.8,col,col===COAT?'#6a5642':'#46382a'); segG(kx,ky,fx,fy,1.7,1.4,col===COAT?'#5a4836':'#3f3226',LEGD); hoof(fx,fy,Math.atan2(fy-ky,fx-kx)-Math.PI/2);}
+ function hindLeg(rx,ry,hx,hy,swingK,col){const tilt=-0.15-Math.sin(swingK*Math.PI)*0.9;
+   const ckx=hx-Math.sin(tilt)*11, cky=hy-Math.cos(tilt)*11; const [sx,sy]=ik(rx,ry,ckx,cky,12,11,true);
+   segG(rx,ry,sx,sy,4.6,2.9,col,col===COAT?'#715c47':'#4a3b2c'); segG(sx,sy,ckx,cky,2.9,1.6,col===COAT?'#715c47':'#4a3b2c',col===COAT?'#584633':'#3f3226'); segG(ckx,cky,hx,hy,1.6,1.4,col===COAT?'#4c3d2e':'#3a2e24',LEGD); hoof(hx,hy,tilt*-0.2);}
+ const SH=[10,-21],HP=[-12,-26];
+ const g = pose==='charge'?'gallop':pose==='walk'?'walk':'stand';
+ const G={walk:{duty:0.62,S:10,Hf:4,Hh:3.5,off:[0.75,0.25,0.5,0]}, gallop:{duty:0.38,S:20,Hf:8,Hh:7,off:[0.42,0.52,0.08,0.0]}}[g==='stand'?'walk':g];
+ const cyc=t*(g==='gallop'?2.2:1.0), still=g==='stand';
+ const legPos=(i)=>{const u=((cyc+G.off[i])%1+1)%1;return gaitPath(u,G.duty,G.S,i<2?G.Hf:G.Hh);};
+ const LP=[0,1,2,3].map(legPos);
+ const bob=g==='gallop'?-Math.max(0,Math.sin(t*2.2*T-0.6))*2.2:g==='walk'?Math.sin(t*2*T)*0.4:Math.sin(t*1.3)*0.25;
+ X.translate(0,bob);
+ // far legs
+ { const f=LP[0],h=LP[2]; frontLeg(SH[0]-1,SH[1],SH[0]-1+(still?1:f[0]),GY-(still?0:f[1]),COAT_D); hindLeg(HP[0]+1,HP[1],HP[0]+1+(still?-1:h[0]),GY-(still?0:h[1]),still?0:h[2],COAT_D); }
+ // tail: short and stubby like a real reindeer's, brown on top with a white underside, sticking out past the rump and flicking
+ X.save();X.translate(-19.8,-31.5);X.rotate(-0.25+Math.sin(t*(g==='gallop'?9:2.5))*0.22);
+ X.fillStyle=CREAM;X.beginPath();X.moveTo(1,1.8);X.bezierCurveTo(-2,2.6,-6.2,1.6,-7,-1);X.bezierCurveTo(-5,-1.4,-2,-0.6,1,-0.6);X.closePath();X.fill();
+ X.fillStyle=COAT_D;X.beginPath();X.moveTo(1,-1.6);X.bezierCurveTo(-2,-2.8,-5.6,-2.4,-7,-1);X.bezierCurveTo(-4.4,-0.4,-1.6,0.2,1,0.6);X.closePath();X.fill();
+ X.strokeStyle='rgba(40,28,18,0.5)';X.lineWidth=0.3;for(let i=0;i<3;i++){X.beginPath();X.moveTo(-1-i*1.8,-1.4);X.lineTo(-2.4-i*1.8,-0.6);X.stroke();}
+ X.restore();
+ // body: deep chest, sloping back, a pale rump patch and belly, thick winter coat
+ const body=()=>{X.beginPath();X.moveTo(-19.5,-29);X.bezierCurveTo(-20.5,-36,-12,-37,-5,-35);X.bezierCurveTo(1,-34,6,-37,11,-37.5);
+   X.bezierCurveTo(17,-37,21,-31,20.5,-24);X.bezierCurveTo(20,-18,15,-15.5,9,-16);X.bezierCurveTo(2,-15,-6,-15,-11,-17);X.bezierCurveTo(-18,-19,-20.5,-23,-19.5,-29);X.closePath();};
+ const bg=X.createLinearGradient(0,-38,0,-15);bg.addColorStop(0,COAT_D);bg.addColorStop(0.25,COAT);bg.addColorStop(0.75,COAT_L);bg.addColorStop(1,'#bba68a');
+ X.fillStyle=bg;body();X.fill();
+ X.save();body();X.clip();
+ X.fillStyle=CREAM;X.beginPath();X.ellipse(-17.5,-27,4.2,7,0.25,0,T);X.fill();                                  // rump patch
+ X.fillStyle='rgba(239,230,212,0.85)';X.beginPath();X.moveTo(-12,-17.5);X.bezierCurveTo(-4,-20,6,-20,14,-17.5);X.lineTo(14,-14);X.lineTo(-12,-14);X.closePath();X.fill();   // pale belly
+ X.fillStyle='rgba(60,45,30,0.4)';X.beginPath();X.ellipse(-1,-35.5,15,2.6,0,0,T);X.fill();                       // darker back
+ X.strokeStyle='rgba(50,36,24,0.35)';X.lineWidth=0.35;                                                           // thick coat: fur strokes
+ for(let i=0;i<22;i++){const fx=-17+i*1.7,fy=-33+((i*7)%5)*2.6;X.beginPath();X.moveTo(fx,fy);X.quadraticCurveTo(fx-0.6,fy+1.2,fx-1.4,fy+2.4);X.stroke();}
+ X.strokeStyle='rgba(255,245,225,0.25)';for(let i=0;i<10;i++){const fx=-12+i*2.6,fy=-21+(i%3);X.beginPath();X.moveTo(fx,fy);X.lineTo(fx-1,fy+2);X.stroke();}
+ X.restore();
+ X.strokeStyle='rgba(40,28,18,0.45)';X.lineWidth=0.6;body();X.stroke();
+ X.strokeStyle='rgba(0,0,0,0.16)';X.lineWidth=0.8;X.beginPath();X.moveTo(-13,-31);X.quadraticCurveTo(-7,-25,-11,-18.5);X.moveTo(13,-33);X.quadraticCurveTo(9,-26,12,-19);X.stroke();
+ // near legs
+ { const f=LP[1],h=LP[3]; hindLeg(HP[0],HP[1],HP[0]+(still?1:h[0]),GY-(still?0:h[1]),still?0:h[2],COAT); frontLeg(SH[0],SH[1],SH[0]+(still?-1:f[0]),GY-(still?0:f[1]),COAT); }
+ // soft shoulder and haunch over the tops of the near legs, so they grow out of the body instead of sitting on it
+ const muscle=(mx,my,rx,ry,rot)=>{const g=X.createRadialGradient(mx,my-ry*0.3,0,mx,my,Math.max(rx,ry));g.addColorStop(0,'rgba(140,118,92,0.95)');g.addColorStop(0.6,'rgba(122,101,80,0.85)');g.addColorStop(1,'rgba(122,101,80,0)');
+   X.fillStyle=g;X.beginPath();X.ellipse(mx,my,rx,ry,rot,0,T);X.fill();};
+ X.save();body();X.clip(); muscle(HP[0]+0.5,HP[1]+3.5,5.6,7,0.2); muscle(SH[0]+0.5,SH[1]-1.5,4.4,6,-0.15); X.restore();
+ X.strokeStyle='rgba(40,28,18,0.3)';X.lineWidth=0.5;X.beginPath();X.moveTo(-19.5,-29);X.bezierCurveTo(-20.5,-23,-18,-19,-11,-17);X.stroke();   // keep the rump edge crisp
+ // ---- neck, ruff, head, antlers ----
+ let nr = pose==='graze' ? 1.55 + Math.sin(t*2.4)*0.05 : pose==='charge' ? 0.95 + Math.sin(t*2.2*T)*0.04 : Math.sin(t*1.1)*0.04;
+ X.save();X.translate(13,-31);X.rotate(nr);
+ const ng=X.createLinearGradient(0,-16,8,6);ng.addColorStop(0,COAT_D);ng.addColorStop(0.6,COAT);ng.addColorStop(1,COAT_L);
+ X.fillStyle=ng;X.beginPath();X.moveTo(-6,-2);X.bezierCurveTo(-4,-12,1,-19,8,-21);X.lineTo(13,-18);X.bezierCurveTo(10,-11,9,-5,7.6,0.5);X.bezierCurveTo(6,5,1,7.5,-4,7);X.closePath();X.fill();
+ // the creamy shaggy ruff hanging under the neck: layered soft tufts of long winter fur
+ const rw=Math.sin(t*(g==='gallop'?12:2))*0.5;
+ const tuft=(tx,ty,len,ang,col)=>{X.fillStyle=col;X.beginPath();X.moveTo(tx-1.4,ty);X.quadraticCurveTo(tx-0.6+Math.cos(ang)*len*0.5,ty+Math.sin(ang)*len*0.5,tx+Math.cos(ang)*len,ty+Math.sin(ang)*len);
+   X.quadraticCurveTo(tx+0.8+Math.cos(ang)*len*0.4,ty+Math.sin(ang)*len*0.4,tx+1.4,ty);X.closePath();X.fill();};
+ for(let i=0;i<7;i++){const u=i/6, tx=12-u*3, ty=-16+u*14;tuft(tx,ty,(4.4+Math.sin(i*1.7)*1.1)*(1-u*0.55),1.15+rw*0.3+u*0.25,i%2?'#e3d7c2':CREAM);}
+ X.fillStyle=CREAM;X.beginPath();X.moveTo(12.8,-17);X.bezierCurveTo(10.6,-11,9.8,-5,9.6,0);X.quadraticCurveTo(8.6,1.6,7.4,0.6);X.bezierCurveTo(8,-6,8.8,-11,10,-17.5);X.closePath();X.fill();
+ X.strokeStyle='rgba(160,140,112,0.55)';X.lineWidth=0.3;for(let i=0;i<5;i++){const u=i/5, tx=12.2-u*3, ty=-14+u*12;X.beginPath();X.moveTo(tx-1.5,ty);X.quadraticCurveTo(tx+0.6,ty+1.6,tx+1.4+rw,ty+3.4);X.stroke();}
+ // head
+ X.save();X.translate(10.5,-20);X.rotate(pose==='graze'?0.1:0.5);
+ const hg=X.createLinearGradient(0,-4,0,6);hg.addColorStop(0,COAT_D);hg.addColorStop(0.5,COAT);hg.addColorStop(1,COAT_L);
+ const head=()=>{X.beginPath();X.moveTo(-3,-3.4);X.bezierCurveTo(2,-5,7,-4.4,11,-2.8);X.quadraticCurveTo(14.6,-1.6,14.2,1.6);X.quadraticCurveTo(13.4,4.2,10,4);
+   X.bezierCurveTo(6.6,4,3.6,5,1,6);X.quadraticCurveTo(-3.6,6,-4,2);X.closePath();};
+ X.fillStyle=hg;head();X.fill();
+ X.save();head();X.clip();
+ X.fillStyle='#c9b9a0';X.beginPath();X.ellipse(11.6,1.2,3.6,3.2,0,0,T);X.fill();                                // pale furry muzzle
+ X.fillStyle='rgba(50,36,24,0.45)';X.beginPath();X.ellipse(5,-3.6,6,1.4,0.15,0,T);X.fill();                      // darker brow
+ X.restore();
+ X.fillStyle='#2a1f19';X.beginPath();X.moveTo(12.6,-0.9);X.quadraticCurveTo(14.8,-1,14.6,1);X.quadraticCurveTo(13.6,1.4,12.6,0.6);X.closePath();X.fill();   // nose pad
+ X.strokeStyle='#2a1f19';X.lineWidth=0.5;X.beginPath();X.moveTo(10.6,3.4);X.quadraticCurveTo(12.4,3.9,13.8,2.6);X.stroke();                                // mouth
+ X.fillStyle='#e9dfcc';X.beginPath();X.ellipse(3.6,-1.4,1.7,1.4,0,0,T);X.fill();                                 // pale eye ring
+ X.fillStyle='#1a120d';X.beginPath();X.ellipse(3.7,-1.4,1.05,0.95,0,0,T);X.fill();X.fillStyle='#fff';X.beginPath();X.arc(4.05,-1.8,0.32,0,T);X.fill();
+ X.strokeStyle='rgba(30,20,14,0.5)';X.lineWidth=0.4;X.beginPath();X.moveTo(2,-2.8);X.quadraticCurveTo(3.6,-3.4,5,-2.6);X.stroke();
+ // ear: small, furry, swivels
+ const ef=Math.sin(t*1.6)*0.15;
+ X.save();X.translate(-1.6,-3);X.rotate(-2.4+ef);X.fillStyle=COAT;X.beginPath();X.ellipse(2.6,0,3,1.3,0,0,T);X.fill();X.fillStyle='#d8c8ae';X.beginPath();X.ellipse(2.8,0.2,1.9,0.6,0,0,T);X.fill();X.restore();
+ // antlers: a far one (darker, behind) and a near one. Each: a main beam sweeping back and up, a flat
+ // "shovel" brow tine reaching out over the face, a bez tine, and a palmate crown of points at the top.
+ const antler=(ox,oy,far)=>{
+   X.save();X.translate(ox,oy);X.rotate(pose==='graze'?-0.2:-0.5);
+   const bone=far?'#a8977a':'#e2d4b8', boneD=far?'#6e604c':'#9c8a6c';
+   const beam=[[0,0],[-2.6,-5],[-5,-11],[-5.4,-16],[-3.8,-21],[-0.6,-24.5]];
+   const strokeLine=(pts,w0,w1,col)=>{for(let i=0;i<pts.length-1;i++){const k=i/(pts.length-1);X.strokeStyle=col;X.lineWidth=w0+(w1-w0)*k;X.beginPath();X.moveTo(pts[i][0],pts[i][1]);X.lineTo(pts[i+1][0],pts[i+1][1]);X.stroke();}};
+   const tines=[ [[-0.8,-1.6],[2,-4.6],[5,-6],[7,-5.4]],          // brow tine reaching forward
+                 [[-3.6,-8],[-1,-11],[1.6,-12.4]],                  // bez tine
+                 [[-5.2,-15],[-9,-17],[-11,-16]],                   // back tine
+                 [[-4.4,-20],[-7.6,-24.6],[-8.6,-27]],              // crown points
+                 [[-2.4,-22.6],[-3.6,-27.6],[-3.4,-30]],
+                 [[-0.6,-24.5],[1.6,-27.4],[2.2,-29.4]] ];
+   // dark outline pass, then bone colour
+   strokeLine(beam,2.4,1.2,boneD); tines.forEach(p=>strokeLine(p,1.5,0.7,boneD));
+   strokeLine(beam,1.7,0.7,bone);  tines.forEach(p=>strokeLine(p,1,0.35,bone));
+   // the brow shovel is flat and a little broad
+   X.fillStyle=bone;X.strokeStyle=boneD;X.lineWidth=0.4;X.beginPath();X.moveTo(4.4,-6.4);X.quadraticCurveTo(7.4,-7.6,8.2,-5.2);X.quadraticCurveTo(6.6,-4.2,4.6,-5);X.closePath();X.fill();X.stroke();
+   if(!far){X.strokeStyle='rgba(255,255,255,0.5)';X.lineWidth=0.35;X.beginPath();X.moveTo(-2.3,-5.4);X.lineTo(-4.6,-11);X.lineTo(-5,-16);X.stroke();}
+   X.restore();};
+ antler(-0.6,-3.6,true);
+ antler(0.8,-3.2,false);
+ X.restore();   // head
+ X.restore();   // neck
+ // snow kicked up when charging
+ if(pose==='charge'){X.fillStyle='rgba(255,255,255,0.8)';for(let i=0;i<5;i++){const ph=(t*2.2+i/5)%1;X.beginPath();X.arc(-14-ph*12,GY-ph*6+Math.sin(i)*1.5,0.8+ph*1.4,0,T);X.fill();}}
+ X.restore();
+}
+
+function snHorse(x,y,s,t,o){
  const X = ctx;
  X.save();X.translate(x,y);X.scale(s,s);X.translate(0,-6);X.lineCap='round';X.lineJoin='round';
  const GY=6;
@@ -8824,36 +8949,50 @@ function initWildHorse(){
       const y = f.y * TILE + TILE / 2;
       const pulse = Math.sin(f.shimmer) * 0.5 + 0.5;
       
-      // Icy base glow
-      const grad = ctx.createRadialGradient(x, y, 0, x, y, TILE / 2 + 4);
-      grad.addColorStop(0, 'rgba(200,230,255,' + (0.6 + pulse * 0.2) + ')');
-      grad.addColorStop(1, 'rgba(100,180,230,0)');
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(x, y, TILE / 2 + 4, 0, Math.PI * 2);
-      ctx.fill();
-      
-      // Ice crystal spikes (6 directions)
-      ctx.strokeStyle = 'rgba(255,255,255,' + (0.7 + pulse * 0.3) + ')';
-      ctx.lineWidth = 2;
-      ctx.shadowColor = '#ffffff';
-      ctx.shadowBlur = 4 + pulse * 4;
-      for (let i = 0; i < 6; i++){
-        const angle = (Math.PI / 3) * i + f.shimmer;
-        ctx.beginPath();
-        ctx.moveTo(x, y);
-        ctx.lineTo(x + Math.cos(angle) * 8, y + Math.sin(angle) * 8);
-        ctx.stroke();
+      // v4.25: a frosted patch of ice on the snow (glassy, with frost feathering at the edges)
+      // and a real six-armed snowflake crystal over it, slowly turning and catching the light
+      const seed = (f.x * 7 + f.y * 13) % 10;
+      ctx.save(); ctx.translate(x, y);
+      const ig = ctx.createRadialGradient(-2, -2, 1, 0, 0, TILE * 0.62);
+      ig.addColorStop(0, "rgba(225,245,255,0.75)"); ig.addColorStop(0.6, "rgba(150,205,240,0.5)"); ig.addColorStop(1, "rgba(120,180,230,0)");
+      ctx.fillStyle = ig; ctx.beginPath();
+      for (let i = 0; i <= 12; i++){ const a = i / 12 * Math.PI * 2, r = TILE * (0.46 + 0.07 * Math.sin(a * 3 + seed)); i ? ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r * 0.8) : ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r * 0.8); }
+      ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = "rgba(255,255,255,0.4)"; ctx.lineWidth = 0.6;   // glassy streak
+      ctx.beginPath(); ctx.moveTo(-7, -2); ctx.lineTo(-2, -5.5); ctx.moveTo(-5, 1); ctx.lineTo(-1, -2); ctx.stroke();
+      ctx.strokeStyle = "rgba(235,248,255,0.55)"; ctx.lineWidth = 0.45;  // frost feathers at the edge
+      for (let i = 0; i < 9; i++){ const a = i / 9 * Math.PI * 2 + seed, r0 = TILE * 0.42, r1 = TILE * 0.55;
+        const bx = Math.cos(a) * r0, by = Math.sin(a) * r0 * 0.8, ex = Math.cos(a) * r1, ey = Math.sin(a) * r1 * 0.8;
+        ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(ex, ey);
+        const mx = (bx + ex) / 2, my = (by + ey) / 2; ctx.moveTo(mx, my); ctx.lineTo(mx + Math.cos(a + 0.9) * 1.8, my + Math.sin(a + 0.9) * 1.4);
+        ctx.moveTo(mx, my); ctx.lineTo(mx + Math.cos(a - 0.9) * 1.8, my + Math.sin(a - 0.9) * 1.4); ctx.stroke(); }
+      // the snowflake: six arms, each with a pointed tip and two pairs of side branches
+      ctx.rotate(f.shimmer * 0.25);
+      ctx.shadowColor = "#bfe6ff"; ctx.shadowBlur = 5 + pulse * 5; ctx.lineCap = "round";
+      const R = 8.5;
+      for (let pass = 0; pass < 2; pass++){
+        ctx.strokeStyle = pass ? "rgba(255,255,255," + (0.85 + pulse * 0.15) + ")" : "rgba(120,190,240,0.85)";
+        ctx.lineWidth = pass ? 1.1 : 2.3;
+        for (let i = 0; i < 6; i++){
+          ctx.save(); ctx.rotate(i * Math.PI / 3);
+          ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(R, 0);
+          for (const [d, l] of [[R * 0.42, 2.6], [R * 0.7, 1.8]]){ ctx.moveTo(d, 0); ctx.lineTo(d + l * 0.7, -l); ctx.moveTo(d, 0); ctx.lineTo(d + l * 0.7, l); }
+          ctx.stroke();
+          if (pass){ ctx.fillStyle = "rgba(255,255,255,0.95)"; ctx.beginPath(); ctx.moveTo(R + 1.6, 0); ctx.lineTo(R - 0.4, -0.9); ctx.lineTo(R - 0.4, 0.9); ctx.closePath(); ctx.fill(); }
+          ctx.restore();
+        }
+        if (pass) ctx.shadowBlur = 0;
       }
-      ctx.shadowBlur = 0;
-      
-      // Center crystal
-      ctx.fillStyle = 'rgba(200,230,255,' + (0.8 + pulse * 0.2) + ')';
-      ctx.beginPath();
-      ctx.arc(x, y, 2, 0, Math.PI * 2);
-      ctx.fill();
+      // the hexagonal center plate
+      ctx.fillStyle = "rgba(220,242,255,0.95)"; ctx.strokeStyle = "rgba(130,195,240,0.9)"; ctx.lineWidth = 0.5;
+      ctx.beginPath(); for (let i = 0; i < 6; i++){ const a = i * Math.PI / 3; i ? ctx.lineTo(Math.cos(a) * 2.2, Math.sin(a) * 2.2) : ctx.moveTo(2.2, 0); } ctx.closePath(); ctx.fill(); ctx.stroke();
+      // a glint that sweeps over it
+      const gl = (f.shimmer * 0.5) % (Math.PI * 2);
+      if (Math.sin(gl) > 0.85){ const k = (Math.sin(gl) - 0.85) / 0.15; ctx.strokeStyle = "rgba(255,255,255," + k + ")"; ctx.lineWidth = 0.5;
+        ctx.beginPath(); ctx.moveTo(-3 * k - 1, -3); ctx.lineTo(3 * k + 1, -3); ctx.moveTo(0, -6 * k - 1); ctx.lineTo(0, 0); ctx.stroke(); }
+      ctx.restore();
     }
-    
+
     // Warning indicator
     if (freezeWarningTimer > 0){
       const playerOnFreeze = freezeTiles.some(f => f.x === game.playerX && f.y === game.playerY);
@@ -9789,6 +9928,18 @@ function initWildHorse(){
       }
       return;
     }
+    // v4.20: smashed by a reindeer: a pile of snow for a while, then a new snowman rolls in from the edge of the board
+    if (snowman.smash){
+      if (++snowman.smash.t > 60 * 13){
+        let best = null, bd = -1;
+        for (let i = 0; i < 60; i++){ const e = randInt(0, 3), x = e === 0 ? 0 : e === 1 ? GRID_W - 1 : randInt(0, GRID_W - 1), y = e === 2 ? 0 : e === 3 ? GRID_H - 1 : randInt(0, GRID_H - 1);
+          if (Math.max(Math.abs(x - game.holeX), Math.abs(y - game.holeY)) <= 1) continue;
+          const d = Math.abs(x - game.playerX) + Math.abs(y - game.playerY); if (d > bd){ bd = d; best = { x, y }; } }
+        snowman = { x: best.x, y: best.y, moveTimer: 150, bobTimer: 0, grow: 0 };
+        logEvent("warn", "⛄ A new snowman just rolled in from the edge of the field!");
+      }
+      return;
+    }
     if (snowman.grow !== undefined && snowman.grow < 1){ snowman.grow = Math.min(1, snowman.grow + 0.02); }
     // v4.14: he only closes in while you can move (backing off is fine any time)
     snowman.waiting = !(snowman.retreat > 0) && snowmanShouldWait();
@@ -9802,7 +9953,7 @@ function initWildHorse(){
       for (const [mx, my] of opts){
         if (!mx && !my) continue;
         const nx = clamp(snowman.x + mx, 0, GRID_W - 1), ny = clamp(snowman.y + my, 0, GRID_H - 1);
-        if ((nx === game.holeX && ny === game.holeY) || (nx === snowman.x && ny === snowman.y) ) continue;
+        if ((nx === game.holeX && ny === game.holeY) || (nx === snowman.x && ny === snowman.y) || deerAt(nx, ny)) continue;   // v4.27: and not through a reindeer
         snowman.x = nx; snowman.y = ny; break;
       }
       if (away && --snowman.retreat <= 0){ snowman.retreat = 0; snowman.moveTimer = Math.max(120, snowmanStepFrames()); }   // catches his breath, then back to the chase
@@ -9881,6 +10032,7 @@ function initWildHorse(){
     ctx.scale(scale, scale);
     ctx.lineCap = "round"; ctx.lineJoin = "round";
     if (snowman.melt){ drawSnowmanPuddle(snowman.melt.t, t); ctx.restore(); return; }
+    if (snowman.smash){ drawSnowmanSmash(snowman.smash.t, t); ctx.restore(); return; }   // v4.20: hit by a reindeer
     if (snowman.grow !== undefined && snowman.grow < 1){ ctx.translate(0, 18); ctx.scale(1, 0.25 + 0.75 * snowman.grow); ctx.translate(0, -18); }
     if (snowman.retreat > 0){ ctx.globalAlpha = 0.85; }
     // shadow and a lumpy snow pile at the base
@@ -10069,6 +10221,418 @@ function initWildHorse(){
     if (snowman.grace === undefined) snowman.grace = SNOWMAN_GRACE;
     if (snowman.grace > 0){ snowman.grace--; return true; }                                                         // out of moves: time to roll
     return false;                                                                                                    // didn't roll: here he comes
+  }
+
+  // ================================================================
+  // v4.20 ICE STICK: REINDEER. Two reindeer graze and wander the snow. They're harmless to you, and like
+  // everything else they never step in the hole. If the snowman comes within one square of a reindeer, it
+  // lowers its antlers and charges: the snowman bursts into snow (hat, carrot and scarf flying). A new
+  // snowman rolls in from the edge of the board about 13 seconds later, and the reindeer bolts off the
+  // board and wanders back in later. Strategy: lead the snowman into the reindeer.
+  // ================================================================
+  const DEER_COUNT = 2, DEER_SCALE = 0.85, DEER_STEP = 72, DEER_STRIDES = 2.4;   // v4.28: frames per square; leg cycles per square
+  let iceDeer = [], iceDeerLevel = -1;
+  function deerFreeTile(x, y, me){
+    if (x < 0 || y < 0 || x >= GRID_W || y >= GRID_H) return false;
+    if (Math.max(Math.abs(x - game.holeX), Math.abs(y - game.holeY)) <= 1) return false;   // stay clear of the hole
+    for (const d of iceDeer) if (d !== me && d.state !== "gone" && d.x === x && d.y === y) return false;
+    if (x === game.playerX && y === game.playerY) return false;                          // v4.27: never onto you
+    if (typeof snowman !== "undefined" && snowman && !snowman.smash && !snowman.melt && snowman.x === x && snowman.y === y) return false;   // or onto the snowman (except a charge)
+    return true;
+  }
+  function deerPickTarget(d){
+    // v4.25: most of the time, head for a lichen patch to graze (only if it can walk there head-first)
+    if (Math.random() < 0.65){
+      const opts = iceLichen.filter(l => { const adx = Math.abs(l.x - d.x); return adx >= 3 && Math.abs(l.y - d.y) <= 1 && deerFreeTile(l.x, l.y, d); });
+      if (opts.length){ const l = opts[randInt(0, opts.length - 1)]; return { x: l.x, y: l.y, lichen: true }; }
+    }
+    // v4.24: always somewhere to the side (at least as far across as up or down), so it walks head-first, never sideways
+    for (let i = 0; i < 40; i++){
+      const sx = (Math.random() < 0.5 ? -1 : 1) * randInt(3, 7), x = clamp(d.x + sx, 1, GRID_W - 2), adx = Math.abs(x - d.x);
+      const y = clamp(d.y + (Math.random() < 0.55 ? 0 : (Math.random() < 0.5 ? -1 : 1)), 1, GRID_H - 2);   // v4.28: at most one row, spread over the walk
+      if (adx >= 3 && deerFreeTile(x, y, d) && !(x === game.playerX && y === game.playerY)) return { x, y };
+    }
+    return { x: d.x, y: d.y };
+  }
+  function deerAt(x, y){   // v4.27: is a reindeer standing on this square?
+    if (currentLevelTheme().name !== "Ice Stick") return false;
+    return iceDeer.some(d => d.state !== "gone" && d.state !== "charge" && d.state !== "flee" && d.x === x && d.y === y);
+  }
+  function deerSpawn(fromEdge){
+    let x, y, ok = false;
+    for (let i = 0; i < 60 && !ok; i++){
+      y = randInt(2, GRID_H - 3);
+      x = fromEdge ? (Math.random() < 0.5 ? -1 : GRID_W) : randInt(2, GRID_W - 3);
+      ok = (fromEdge || (deerFreeTile(x, y, null) && Math.abs(x - game.playerX) + Math.abs(y - game.playerY) > 4)) && Math.abs(y - game.holeY) > 1;
+    }
+    const d = { x, y, drawX: x, drawY: y, facing: x > GRID_W / 2 ? -1 : 1, state: "graze", timer: randInt(60, 240), t: Math.random() * 10, target: null, stepT: 0 };
+    if (fromEdge){ d.state = "walk"; d.target = { x: clamp(x < 0 ? randInt(2, 6) : randInt(GRID_W - 7, GRID_W - 3), 1, GRID_W - 2), y }; }
+    return d;
+  }
+  // v4.25 (v4.27: grass, not lichen): little patches of dry grass poking through the snow, where reindeer graze (scenery only)
+  let iceLichen = [];
+  function iceLichenReset(){
+    iceLichen = [];
+    for (let i = 0; i < 80 && iceLichen.length < 6; i++){
+      const x = randInt(1, GRID_W - 2), y = randInt(1, GRID_H - 2);
+      if (Math.max(Math.abs(x - game.holeX), Math.abs(y - game.holeY)) <= 2) continue;
+      if (iceLichen.some(l => Math.abs(l.x - x) + Math.abs(l.y - y) < 5)) continue;
+      if (typeof freezeTiles !== "undefined" && freezeTiles.some(f => f.x === x && f.y === y)) continue;
+      if (game.sticks.some(st => st.x === x && st.y === y)) continue;
+      iceLichen.push({ x, y, seed: Math.random() * 100 });
+    }
+  }
+  function drawIceLichen(){
+    if (currentLevelTheme().name !== "Ice Stick") return;
+    for (const l of iceLichen){
+      const cx = l.x * TILE + TILE / 2, cy = l.y * TILE + TILE / 2 + 4, sd = l.seed;
+      ctx.save(); ctx.translate(cx, cy);
+      // v4.27: a little patch of dry winter grass poking up through the snow (straw, olive and a hint of green),
+      // thin curved blades, some bent over, a few seed heads, with a soft dip of trampled snow around it
+      const rnd = (k) => { const v = Math.sin(sd * 12.9898 + k * 78.233) * 43758.5453; return v - Math.floor(v); };
+      const dip = ctx.createRadialGradient(0, 1, 1, 0, 1, 11); dip.addColorStop(0, "rgba(90,115,130,0.16)"); dip.addColorStop(1, "rgba(150,180,205,0)");
+      ctx.fillStyle = dip; ctx.beginPath(); ctx.ellipse(0, 1, 11, 5, 0, 0, Math.PI * 2); ctx.fill();
+      const sway = Math.sin(performance.now() / 900 + sd) * 0.6;
+      const cols = ["#7fa35a", "#93b86a", "#6b8f4a", "#a9c47a", "#5f8545", "#c2b47a"];   // v4.28: mostly green, a touch of straw
+      ctx.lineCap = "round";
+      const tufts = 2 + Math.floor(rnd(1) * 2);
+      for (let k = 0; k < tufts; k++){
+        const tx = (rnd(k + 10) - 0.5) * 14, ty = (rnd(k + 20) - 0.5) * 4 + 1, n = 3 + Math.floor(rnd(k + 30) * 3);
+        for (let i = 0; i < n; i++){
+          const lean = (i / (n - 1) - 0.5) * 1.6 + (rnd(k * 9 + i) - 0.5) * 0.5, h = 4 + rnd(k * 7 + i + 50) * 5;
+          const ex = tx + Math.sin(lean) * h + sway * (h / 9), ey = ty - Math.cos(lean) * h;
+          const bend = rnd(k * 5 + i + 90) > 0.8;   // a few blades flop over at the tip
+          ctx.strokeStyle = cols[(k * 3 + i) % cols.length]; ctx.lineWidth = 0.7 + rnd(i + k) * 0.35;
+          ctx.beginPath(); ctx.moveTo(tx + (i - n / 2) * 0.25, ty);
+          if (bend) ctx.quadraticCurveTo(ex, ey - 1.5, ex + Math.sign(lean || 1) * 2.5, ey + 1.5);
+          else ctx.quadraticCurveTo(tx + Math.sin(lean) * h * 0.4, ty - Math.cos(lean) * h * 0.6, ex, ey);
+          ctx.stroke();
+          if (!bend && rnd(k * 11 + i) > 0.72){ ctx.fillStyle = "#e2d3a0"; ctx.beginPath(); ctx.ellipse(ex, ey - 0.6, 0.5, 1.1, lean, 0, Math.PI * 2); ctx.fill(); }   // seed head
+        }
+        ctx.fillStyle = "rgba(255,255,255,0.9)"; ctx.beginPath(); ctx.ellipse(tx, ty + 0.4, 2.2, 0.8, 0, 0, Math.PI * 2); ctx.fill();   // snow banked at the base
+      }
+      ctx.restore();
+    }
+  }
+  function iceDeerReset(){
+    iceLichenReset();
+    iceDeer = []; iceDeerLevel = game.level;
+    for (let i = 0; i < DEER_COUNT; i++) iceDeer.push(deerSpawn(false));
+  }
+  // the snowman bursts into snow; a new one rolls in from the edge later
+  function snowmanSmashed(d){
+    snowman.smash = { t: 0, from: d.facing };
+    try { fx.shake = Math.max(fx.shake || 0, 0.6); } catch(_){}
+    try { beep(180, 0.15, "square", 0.08); setTimeout(() => beep(120, 0.25, "triangle", 0.1), 60); setTimeout(() => beep(660, 0.12, "triangle", 0.05), 200); } catch(_){}
+    logEvent("bonus", "🦌 A reindeer charged the snowman and smashed him to snow! He'll be back...");
+    snowHeapTalk();   // v4.29: zoom in on what's left of him
+    setHud("🦌 SNOWMAN SMASHED!");
+  }
+  function updateIceDeer(){
+    if (currentLevelTheme().name !== "Ice Stick") return;
+    if (iceDeerLevel !== game.level) iceDeerReset();
+    for (const d of iceDeer){
+      d.t += 1 / 60;
+      // v4.28: glide at a steady pace (no lurch-and-stop); a change of row eases in over about three steps,
+      // a gentle slope instead of a diagonal hop. The charge stays a sharp lunge.
+      const toward = (v, goal, sp) => Math.abs(goal - v) <= sp ? goal : v + Math.sign(goal - v) * sp;
+      if (d.state === "charge"){ d.drawX += (d.x - d.drawX) * 0.35; d.drawY += (d.y - d.drawY) * 0.35; }
+      else if (d.state === "flee"){ d.drawX = toward(d.drawX, d.x, 1 / 7); d.drawY = toward(d.drawY, d.y, 1 / 21); }
+      else { d.drawX = toward(d.drawX, d.x, 1 / DEER_STEP); d.drawY = toward(d.drawY, d.y, 1 / (DEER_STEP * 3)); }
+      if (Math.abs(d.x - d.drawX) > 0.001) d.wt = (d.wt || 0) + (d.state === "flee" ? 0 : 1 / DEER_STEP * DEER_STRIDES);   // leg cycle matched to ground speed
+      if (levelIntro.active || game.pendingMonster) continue;
+      if (d.state === "gone"){ if (--d.timer <= 0) Object.assign(d, deerSpawn(true)); continue; }
+      // the snowman gets too close: charge!
+      if (snowman && !snowman.melt && !snowman.smash && d.state !== "charge" && d.state !== "flee" &&
+          Math.abs(snowman.x - d.x) === 1 && Math.abs(snowman.y - d.y) <= 1){   // v4.24: only when he's beside it, so it charges head-first
+        d.state = "charge"; d.timer = 26; d.facing = snowman.x > d.x ? 1 : -1;
+        d.drawX = d.x; d.drawY = d.y;       // v4.24: finish any step first, so the lunge is clean and head-first
+        d.x = snowman.x; d.y = snowman.y;   // it lunges onto his square (never the hole: he can't stand there either)
+        try { beep(90, 0.2, "sawtooth", 0.08); } catch(_){}
+        continue;
+      }
+      if (d.state === "charge"){
+        if (--d.timer <= 0){
+          if (snowman && !snowman.smash && !snowman.melt) snowmanSmashed(d);
+          d.state = "flee"; d.stepT = 0;
+        }
+        continue;
+      }
+      if (d.state === "flee"){   // bolts off the side of the board, then comes back later
+        if (++d.stepT >= 7){ d.stepT = 0; let nx = d.x + d.facing;
+          if (Math.max(Math.abs(nx - game.holeX), Math.abs(d.y - game.holeY)) <= 1){ d.y += d.y >= game.holeY ? 1 : -1; d.y = clamp(d.y, 0, GRID_H - 1); }
+          d.x = nx;
+          if (d.x < -2 || d.x > GRID_W + 1){ d.state = "gone"; d.timer = randInt(18 * 60, 30 * 60); } }
+        continue;
+      }
+      if (d.state === "walk") d.onLichen = false;
+      if (d.state === "graze"){ if (--d.timer <= 0){ d.target = deerPickTarget(d); d.state = "walk"; d.stepT = DEER_STEP - 1; } continue; }
+      if (d.state === "walk"){
+        if (++d.stepT < DEER_STEP || Math.abs(d.x - d.drawX) > 0.02) continue;   // v4.28: next square only once it's arrived
+        d.stepT = 0;
+        const tx = d.target.x, ty = d.target.y;
+        if (d.x === tx && d.y === ty){ d.state = "graze"; d.timer = d.target.lichen ? randInt(420, 840) : randInt(150, 420); d.onLichen = !!d.target.lichen; continue; }
+        const dx = Math.sign(tx - d.x), dy = Math.sign(ty - d.y);
+        // v4.24: every step goes across; any change of row happens on a diagonal while it walks forward
+        const tries = dx ? (dy ? [[dx, dy], [dx, 0]] : [[dx, 0]]) : [];
+        let moved = false;
+        for (const [mx, my] of tries){ const nx = d.x + mx, ny = d.y + my;
+          const onBoard = nx >= 0 && nx < GRID_W && ny >= 0 && ny < GRID_H;
+          if (onBoard && !deerFreeTile(nx, ny, d)) continue;
+          if (mx) d.facing = mx; d.x = nx; d.y = ny; moved = true; break; }
+        if (!moved){ d.state = "graze"; d.timer = randInt(60, 180); d.onLichen = false; }
+      }
+    }
+  }
+  function drawIceDeer(){
+    if (currentLevelTheme().name !== "Ice Stick") return;
+    const list = iceDeer.filter(d => d.state !== "gone").sort((a, b) => a.drawY - b.drawY);
+    for (const d of list){
+      const px = d.drawX * TILE + TILE / 2, py = d.drawY * TILE + TILE / 2;
+      ctx.fillStyle = "rgba(30,60,90,0.22)"; ctx.beginPath(); ctx.ellipse(px + (d.lx || 0), py + 10, 19 * DEER_SCALE, 3.5, 0, 0, Math.PI * 2); ctx.fill();
+      const moving = d.state === "walk" && Math.abs(d.x - d.drawX) > 0.01;
+      const pose = d.state === "charge" || d.state === "flee" ? "charge" : moving ? "walk" : d.state === "graze" && d.onLichen && (d.t % 7) < 6 ? "graze" : "stand";   // v4.27: heads down only on grass
+      // v4.25: grazing on lichen, it stands back a step so its muzzle is right in the patch
+      if (d.onLichen && d.state === "graze"){ d.lx = (d.lx || 0) + (-d.facing * 13 - (d.lx || 0)) * 0.08; } else d.lx = (d.lx || 0) * 0.9;
+      snReindeer(px + d.lx, py + 10, DEER_SCALE, pose === "walk" ? (d.wt || 0) : d.t, { pose, flip: d.facing < 0 });
+    }
+  }
+  // the burst when a reindeer hits him (v4.21: organic): lumpy chunks of packed snow tumble out with shading,
+  // soft billows of powder roll up and thin away, ice crystals glitter, streaks show the blast, and his hat,
+  // carrot, coal and scarf come down on the uneven pile he leaves behind
+  function drawSnowmanSmash(st, t){
+    const k = Math.min(1, st / 55), fall = k * k, dir = (snowman && snowman.smash && snowman.smash.from) || 1;
+    // a soft, lumpy clump: points around a wobbly circle joined with smooth curves (no sharp corners)
+    const lump = (cx, cy, r, seed, rot) => { const P = []; for (let i = 0; i < 8; i++){ const a = i / 8 * Math.PI * 2 + rot, rr = r * (0.8 + 0.2 * Math.sin(seed * 3.1 + i * 1.7));
+      P.push([cx + Math.cos(a) * rr, cy + Math.sin(a) * rr * 0.85]); }
+      ctx.beginPath(); let m = [(P[7][0] + P[0][0]) / 2, (P[7][1] + P[0][1]) / 2]; ctx.moveTo(m[0], m[1]);
+      for (let i = 0; i < 8; i++){ const q = P[(i + 1) % 8], mm = [(P[i][0] + q[0]) / 2, (P[i][1] + q[1]) / 2]; ctx.quadraticCurveTo(P[i][0], P[i][1], mm[0], mm[1]); } ctx.closePath(); };
+    // the uneven pile left behind
+    ctx.globalAlpha = Math.min(1, st / 18);
+    const pg = ctx.createLinearGradient(0, 9, 0, 20); pg.addColorStop(0, "#ffffff"); pg.addColorStop(1, "#bcd2e8");
+    ctx.fillStyle = pg;
+    [[-7, 16.6, 6.5, 1], [5.5, 16.9, 7, 2], [-0.5, 14.4, 5.6, 3], [2, 17.6, 10, 4], [-9.5, 17.8, 4, 5], [9.5, 17.6, 4.4, 6]].forEach(([x, y, r, sd]) => { lump(x, y, r, sd, sd); ctx.fill(); });
+    ctx.fillStyle = "rgba(140,175,210,0.35)"; [[-4, 18.2, 4], [4, 18.6, 5]].forEach(([x, y, r]) => { ctx.beginPath(); ctx.ellipse(x, y, r, 1.2, 0, 0, Math.PI * 2); ctx.fill(); });   // shadowed undersides
+    ctx.fillStyle = "rgba(255,255,255,0.9)"; [[-2, 12.4, 1.6], [6, 14.6, 1.4], [-8, 14.8, 1.1]].forEach(([x, y, r]) => { ctx.beginPath(); ctx.ellipse(x, y, r, r * 0.45, -0.3, 0, Math.PI * 2); ctx.fill(); });   // sunlit tops
+    ctx.globalAlpha = 1;
+    if (st < 75){
+      // soft billows of powder (not one round poof): several offset clouds that roll outward and thin away
+      for (let i = 0; i < 7; i++){ const a = -Math.PI * 0.5 + (i - 3) * 0.42 + dir * 0.25, d = (4 + i % 3 * 3) * (0.4 + k * 1.6), r = (5 + (i * 7) % 5) * (0.6 + k * 1.1);
+        const cx = Math.cos(a) * d * 1.4, cy = -2 + Math.sin(a) * d - k * 4, al = 0.55 * (1 - k) * (0.6 + 0.4 * Math.sin(i * 2.3));
+        const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r); g.addColorStop(0, `rgba(255,255,255,${al})`); g.addColorStop(0.55, `rgba(240,247,255,${al * 0.55})`); g.addColorStop(1, "rgba(235,245,255,0)");
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill(); }
+      // lumpy chunks tumbling out, each with a lit side and a shadowed side
+      for (let i = 0; i < 14; i++){
+        const a = -Math.PI * 0.08 - (i / 13) * Math.PI * 0.84 + dir * 0.18, sp = 7 + (i * 7) % 9, r = 1.1 + (i % 4) * 0.75;
+        const x = Math.cos(a) * sp * k * 2.1, y = -5 + Math.sin(a) * sp * k * 2.1 + fall * 24, rot = i + k * (3 + i % 3);
+        if (y > 17) continue;
+        ctx.fillStyle = `rgba(205,222,240,${1 - k * 0.5})`; lump(x + 0.35, y + 0.35, r, i, rot); ctx.fill();
+        ctx.fillStyle = `rgba(255,255,255,${1 - k * 0.5})`; lump(x, y, r * 0.86, i + 0.5, rot); ctx.fill();
+        // a trail of fine powder behind each chunk
+        ctx.strokeStyle = `rgba(255,255,255,${0.35 * (1 - k)})`; ctx.lineWidth = r * 0.7;
+        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - Math.cos(a) * 3.5 * (1 - k), y - Math.sin(a) * 3.5 * (1 - k) - 1.2); ctx.stroke();
+      }
+      // glittering ice crystals
+      for (let i = 0; i < 9; i++){ const a = -Math.PI * 0.15 - i / 8 * Math.PI * 0.7, d = (6 + (i * 5) % 8) * (0.5 + k * 2), tw = Math.abs(Math.sin(t * 12 + i * 1.9));
+        const x = Math.cos(a) * d * 1.3, y = -6 + Math.sin(a) * d + fall * 10, r = 0.5 + tw * 1.1;
+        ctx.strokeStyle = `rgba(255,255,255,${tw * (1 - k)})`; ctx.lineWidth = 0.35;
+        ctx.beginPath(); ctx.moveTo(x - r, y); ctx.lineTo(x + r, y); ctx.moveTo(x, y - r); ctx.lineTo(x, y + r); ctx.stroke(); }
+    }
+    // his things, tumbling down and landing on the pile
+    const land = Math.min(1, st / 45), arc = Math.sin(land * Math.PI);
+    ctx.save(); ctx.translate(-9 + land * 2, -22 + land * 33 - arc * 10); ctx.rotate(land * 2.4);
+    ctx.fillStyle = "#151518"; ctx.beginPath(); ctx.roundRect(-3.4, -7, 6.8, 7, 0.6); ctx.fill(); ctx.beginPath(); ctx.ellipse(0, 0, 5.6, 1.3, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#c62828"; ctx.fillRect(-3.4, -2.4, 6.8, 1.4); ctx.restore();
+    ctx.save(); ctx.translate(7 - land * 1, -12 + land * 27 - arc * 8); ctx.rotate(land * 5);
+    ctx.fillStyle = "#f06a1c"; ctx.beginPath(); ctx.moveTo(-1.2, -1); ctx.lineTo(4.2, 0); ctx.lineTo(-1.2, 1); ctx.closePath(); ctx.fill(); ctx.restore();
+    ctx.strokeStyle = "#d42a2a"; ctx.lineWidth = 1.8; ctx.beginPath(); const sy = -8 + land * 24 - arc * 6;
+    ctx.moveTo(-4, sy); ctx.quadraticCurveTo(0, sy - 3 + land * 4, 6, sy + 1); ctx.stroke();
+    ctx.strokeStyle = "rgba(255,255,255,0.85)"; ctx.lineWidth = 0.5; ctx.beginPath(); ctx.moveTo(-2.5, sy - 0.6 + land); ctx.quadraticCurveTo(0, sy - 2 + land * 3, 4.5, sy + 0.4); ctx.stroke();
+    ctx.fillStyle = "#1b1b1f"; [[-2, 15.4], [2.6, 14.6], [0.4, 13.2]].forEach(([cx, cy]) => { ctx.beginPath(); ctx.arc(cx * land, -10 + (cy + 10) * land - arc * 4, 0.7, 0, Math.PI * 2); ctx.fill(); });
+  }
+
+  // v4.29: what's left of the snowman after a reindeer gets him: a heap of snow, coal eyes peeking out,
+  // his carrot poking through, hat knocked askew, scarf trailing, grumbling (drawn for the zoom-in)
+  const SNOW_HEAP_LINES = ["I'm fine. I'm FINE.", "Somebody call a snowplow.", "Tell my carrot I loved it.",
+    "Who brought the antlers?!", "I'll be back. Just add snow.", "Rudolph. You'll pay for this.",
+    "Okay. Ow. Okay.", "I can't feel my... everything."];
+  function drawSnowHeapTalk(t){
+    const X = ctx, T = Math.PI * 2, wob = Math.sin(t * 3) * 0.3;
+    X.save(); X.lineCap = "round"; X.lineJoin = "round";
+    X.fillStyle = "rgba(20,40,70,0.25)"; X.beginPath(); X.ellipse(0, 9.5, 19, 3.4, 0, 0, T); X.fill();
+    // the heap: soft lumpy mounds, lit from the upper left
+    const mound = (cx, cy, rx, ry) => { const g = X.createRadialGradient(cx - rx * 0.35, cy - ry * 0.5, 1, cx, cy, Math.max(rx, ry) * 1.1);
+      g.addColorStop(0, "#ffffff"); g.addColorStop(0.6, "#eef4fa"); g.addColorStop(1, "#bfd4e8"); X.fillStyle = g; X.beginPath(); X.ellipse(cx, cy, rx, ry, 0, 0, T); X.fill(); };
+    mound(-11, 6, 8, 4.6); mound(11, 6.4, 8.4, 4.2); mound(-4, 3, 9.5, 7); mound(5, 2.6, 9, 7.2); mound(0, -1.5, 8.5, 7.5);
+    X.fillStyle = "rgba(255,255,255,0.85)"; for (const [cx, cy, r] of [[-16, 8.5, 2.2], [17, 8.6, 1.8], [-13, 9.4, 1.4], [14, 9.4, 1.6]]){ X.beginPath(); X.arc(cx, cy, r, 0, T); X.fill(); }   // loose clumps
+    // the scarf, trailing out of the heap
+    X.strokeStyle = "#c62828"; X.lineWidth = 2.4; X.beginPath(); X.moveTo(-6, 6.5); X.quadraticCurveTo(-12, 9.5, -19, 8.4); X.stroke();
+    X.strokeStyle = "rgba(255,255,255,0.9)"; X.lineWidth = 0.6; X.beginPath(); X.moveTo(-8, 7.6); X.quadraticCurveTo(-12, 9, -17, 8.3); X.stroke();
+    X.strokeStyle = "#c62828"; X.lineWidth = 0.45; for (let i = 0; i < 4; i++){ X.beginPath(); X.moveTo(-19, 7.6 + i * 0.5); X.lineTo(-20.6, 7.8 + i * 0.6); X.stroke(); }
+    // coal eyes peeking out, grumpy brows, and a coal frown
+    const blink = (t % 3.3) < 0.12 ? 0.2 : 1;
+    for (const sx of [-1, 1]){ X.fillStyle = "#1b1b1f"; X.beginPath(); X.ellipse(sx * 3, -2.2, 1.25, 1.25 * blink, 0, 0, T); X.fill();
+      X.fillStyle = "rgba(255,255,255,0.5)"; X.beginPath(); X.arc(sx * 3 - 0.4, -2.6, 0.35, 0, T); X.fill(); }
+    X.strokeStyle = "#1b1b1f"; X.lineWidth = 0.7; X.beginPath(); X.moveTo(-4.6, -5.2); X.lineTo(-1.6, -4.2); X.moveTo(4.6, -5.4); X.lineTo(1.6, -4.4); X.stroke();
+    X.fillStyle = "#1b1b1f"; [[-3, 3.4], [-1.5, 2.7], [0, 2.5], [1.5, 2.7], [3, 3.4]].forEach(([cx, cy]) => { X.beginPath(); X.arc(cx, cy + Math.sin(t * 9) * 0.25, 0.55, 0, T); X.fill(); });
+    // the carrot, bent, poking out of the snow
+    X.save(); X.translate(0.4, -0.2); X.rotate(0.35 + wob * 0.1);
+    const cg = X.createLinearGradient(0, -1.2, 0, 1.2); cg.addColorStop(0, "#ffa055"); cg.addColorStop(1, "#b9440f");
+    X.fillStyle = cg; X.beginPath(); X.moveTo(0, -1.2); X.quadraticCurveTo(3, -1, 5.6, 0.9); X.quadraticCurveTo(3, 1, 0, 1.2); X.closePath(); X.fill();
+    X.strokeStyle = "rgba(125,40,6,0.7)"; X.lineWidth = 0.25; for (const rx of [1.4, 2.8]){ X.beginPath(); X.moveTo(rx, -0.9); X.lineTo(rx + 0.2, 0.9); X.stroke(); }
+    X.fillStyle = "#ffffff"; X.beginPath(); X.ellipse(0, 0, 1.1, 1.6, 0, 0, T); X.fill();
+    X.restore();
+    // the top hat, knocked askew on top
+    X.save(); X.translate(4.5, -8.2); X.rotate(0.42 + wob * 0.05);
+    const hg = X.createLinearGradient(-4, 0, 4, 0); hg.addColorStop(0, "#111"); hg.addColorStop(0.35, "#3a3a40"); hg.addColorStop(1, "#0c0c0e");
+    X.fillStyle = hg; X.beginPath(); X.roundRect(-3.6, -7.6, 7.2, 7.6, 0.7); X.fill(); X.beginPath(); X.ellipse(0, 0, 6.4, 1.4, 0, 0, T); X.fill();
+    X.fillStyle = "#c62828"; X.fillRect(-3.6, -2.4, 7.2, 1.5);
+    X.fillStyle = "#2e8b3a"; X.beginPath(); X.ellipse(2, -1.8, 1.3, 0.6, -0.4, 0, T); X.fill(); X.fillStyle = "#e0242f"; X.beginPath(); X.arc(2.6, -1.3, 0.5, 0, T); X.fill();
+    X.fillStyle = "#ffffff"; X.beginPath(); X.ellipse(-0.6, -7.7, 2.8, 0.6, 0, Math.PI, T); X.fill();
+    X.restore();
+    // a stray twig arm sticking out, and a little cartoon dizzy swirl of stars
+    X.strokeStyle = "#5a3d2b"; X.lineWidth = 1.1; X.beginPath(); X.moveTo(9, 1); X.lineTo(15.5, -4); X.moveTo(13.6, -2.5); X.lineTo(14.4, -5.6); X.stroke();
+    for (let i = 0; i < 3; i++){ const a = t * 2.4 + i * T / 3; const sx = -2 + Math.cos(a) * 7, sy = -15 + Math.sin(a) * 1.8;
+      X.fillStyle = "rgba(255,230,120," + (0.6 + 0.4 * Math.sin(a)) + ")"; X.beginPath();
+      for (let k = 0; k < 10; k++){ const r = k % 2 ? 0.5 : 1.3, aa = k / 10 * T - Math.PI / 2; k ? X.lineTo(sx + Math.cos(aa) * r, sy + Math.sin(aa) * r) : X.moveTo(sx + Math.cos(aa) * r, sy + Math.sin(aa) * r); }
+      X.closePath(); X.fill(); }
+    X.restore();
+  }
+  function snowHeapTalk(){
+    setTimeout(() => { try {
+      if (talk.cut || talkOverlayOpen() || levelIntro.active || game.lives <= 0) return;
+      talkStartCut("start");
+      if (talk.cut){ talk.cut.label = "SNOWMAN DOWN!"; talk.cut.snow = true; talk.cut.small = false;
+        talk.cut.text = SNOW_HEAP_LINES[randInt(0, SNOW_HEAP_LINES.length - 1)]; }
+    } catch(_){} }, 900);   // once the snow has settled
+  }
+
+  // ================================================================
+  // v4.20 THE STICK MONSTER GLOATS. When the monster wins a stick battle, the camera zooms in on it,
+  // shaking with laughter, and it taunts the stick you're playing as.
+  // ================================================================
+  let monsterTauntAt = 0;
+  function drawMonsterGloat(t){
+    // v4.22: THE STICK MONSTER, the game's nemesis: a corrupted stick figure. Same lines and circle head as
+    // your stick, but wrong: too tall, gaunt and hunched, too many joints, legs that bend backward, broken
+    // sticks jutting from its spine, a cracked head with mismatched red slit eyes and a grin too wide. One
+    // long arm drags low; the other holds up the stick it just took from you. Black and crimson, dark smoke, ash.
+    const X = ctx, T = Math.PI * 2;
+    const tw = (Math.sin(t * 31) * Math.sin(t * 7.3) > 0.82 ? 1 : 0) * Math.sin(t * 90) * 0.06;   // an occasional twitch
+    const laugh = Math.abs(Math.sin(t * 7)), breathe = Math.sin(t * 2.2);
+    const INK = "#0c0709", INK2 = "#1c1015", RED = "#d0102c", RED_L = "#ff3b4f";
+    X.save(); X.lineCap = "round"; X.lineJoin = "round";
+    // ---- dark smoke pooling at its feet and curling up behind it ----
+    for (let i = 0; i < 9; i++){ const ph = (t * 0.18 + i / 9) % 1, sx = Math.sin(i * 2.7) * 14 + Math.sin(t * 0.7 + i) * 3, sy = 20 - ph * 46;
+      const r = 5 + ph * 12, g = X.createRadialGradient(sx, sy, 0, sx, sy, r);
+      g.addColorStop(0, `rgba(20,6,14,${0.55 * (1 - ph)})`); g.addColorStop(1, "rgba(20,6,14,0)");
+      X.fillStyle = g; X.beginPath(); X.arc(sx, sy, r, 0, T); X.fill(); }
+    const aura = X.createRadialGradient(0, -12, 4, 0, -12, 42); aura.addColorStop(0, "rgba(150,0,25,0.32)"); aura.addColorStop(1, "rgba(60,0,15,0)");
+    X.fillStyle = aura; X.beginPath(); X.arc(0, -12, 42, 0, T); X.fill();
+    // ---- a stick line: black, tapered, with a thin crimson rim light and splinters ----
+    const line = (pts, w0, w1, rim) => {
+      for (let i = 0; i < pts.length - 1; i++){ const k = i / (pts.length - 1), w = w0 + (w1 - w0) * k;
+        X.strokeStyle = INK; X.lineWidth = w; X.beginPath(); X.moveTo(pts[i][0], pts[i][1]); X.lineTo(pts[i + 1][0], pts[i + 1][1]); X.stroke(); }
+      if (rim !== false){ X.strokeStyle = "rgba(208,16,44,0.55)"; X.lineWidth = Math.max(0.3, w0 * 0.18);
+        X.beginPath(); pts.forEach((p, i) => { const o = (w0 + (w1 - w0) * i / (pts.length - 1)) * 0.4; i ? X.lineTo(p[0] + o, p[1] - o * 0.3) : X.moveTo(p[0] + o, p[1] - o * 0.3); }); X.stroke(); }
+    };
+    const splinter = (x, y, ang, len, w) => { X.fillStyle = INK; X.beginPath(); X.moveTo(x - Math.sin(ang) * w, y + Math.cos(ang) * w); X.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len); X.lineTo(x + Math.sin(ang) * w, y - Math.cos(ang) * w); X.closePath(); X.fill(); };
+    // ---- legs: digitigrade, bending backward like an animal's, with long splayed twig toes ----
+    const leg = (sd) => {
+      const hx = sd * 3.5, hy = 2, kx = sd * 6, ky = 8, ax = sd * 3, ay = 13.5, fx = sd * 7.5, fy = 20;
+      line([[hx, hy], [kx, ky], [ax, ay], [fx, fy]], 2.2, 1.3);
+      for (const [dx, dy] of [[sd * 4.5, 0.6], [sd * 2.2, 1.3], [-sd * 1.4, 0.9]]) line([[fx, fy], [fx + dx, fy + dy]], 0.9, 0.35, false);
+      splinter(kx, ky, sd > 0 ? -0.3 : Math.PI + 0.3, 2.6, 0.5);
+    };
+    leg(-1); leg(1);
+    line([[-4.2, 2.6], [0, 1.8], [4.2, 2.2]], 2.2, 2);   // crooked hips
+    // ---- the spine: one long hunched curve, with broken sticks jutting from it ----
+    X.save(); X.translate(0, breathe * 0.3);
+    const sp = []; for (let i = 0; i <= 8; i++){ const u = i / 8; sp.push([-u * 5 + Math.sin(u * Math.PI) * -2.5, 2 - u * 26]); }
+    line(sp, 2.8, 2.2);
+    splinter(-6.4, -11, -2.4, 6, 0.7); splinter(-7, -16, -2.1, 7.5, 0.8); splinter(-6, -21, -1.85, 5.5, 0.6); splinter(-2.5, -5, -2.7, 4, 0.5);
+    // ribs: thin jagged lines, and a crack in the chest glowing deep red
+    for (const [ry, rl] of [[-10, 6], [-14, 7], [-18, 6.5]]){ line([[-4.5 + (ry + 18) * 0.12, ry], [-1, ry + 1.4], [rl - 4, ry + 0.2]], 0.9, 0.5, false); }
+    const cg = X.createLinearGradient(-3, -17, 1, -9); cg.addColorStop(0, "rgba(255,59,79,0)"); cg.addColorStop(0.5, `rgba(255,59,79,${0.75 + 0.25 * laugh})`); cg.addColorStop(1, "rgba(255,59,79,0)");
+    X.strokeStyle = cg; X.lineWidth = 0.9; X.shadowColor = RED; X.shadowBlur = 6;
+    X.beginPath(); X.moveTo(-2.6, -17); X.lineTo(-1.2, -14.5); X.lineTo(-2.4, -12.4); X.lineTo(-0.6, -9.6); X.stroke(); X.shadowBlur = 0;
+    // shoulders: a crooked bar
+    const shx = -5.6, shy = -23.5;
+    line([[shx - 6.5, shy + 1.8], [shx, shy], [shx + 7, shy - 1]], 2.2, 1.8);
+    // ---- the dragging arm: long, three joints, twig fingers trailing on the ground ----
+    const dr = Math.sin(t * 1.8) * 1.2;
+    const L = [[shx - 6.5, shy + 1.8], [-15, -10], [-16.5 + dr * 0.3, 2], [-18 + dr, 12]];
+    line(L, 1.9, 1.1);
+    for (const [dx, dy] of [[-3.2, 5.4], [-0.8, 6.2], [1.6, 5.6], [-4.6, 3.2]]){ const f0 = L[3]; line([f0, [f0[0] + dx * 0.55, f0[1] + dy * 0.5], [f0[0] + dx, f0[1] + dy]], 0.8, 0.3, false); }
+    // ---- the raised arm: holding up YOUR stick like a trophy ----
+    const rs = Math.sin(t * 7) * 1.2;
+    const R = [[shx + 7, shy - 1], [9, -33 + rs * 0.3], [14, -44 + rs], [13, -50 + rs]];
+    line(R.slice(0, 3), 1.9, 1.2);
+    const hx = R[2][0], hy = R[2][1];
+    X.save(); X.translate(hx, hy - 3); X.rotate(-0.5 + rs * 0.04);   // the stolen stick, glowing
+    const sg = X.createLinearGradient(-8, 0, 8, 0); sg.addColorStop(0, "#d7a54a"); sg.addColorStop(0.5, "#ffe08a"); sg.addColorStop(1, "#d7a54a");
+    X.shadowColor = "#ffd35a"; X.shadowBlur = 10; X.strokeStyle = sg; X.lineWidth = 2.2; X.beginPath(); X.moveTo(-8, 0); X.lineTo(8, 0); X.stroke(); X.shadowBlur = 0; X.restore();
+    for (const [dx, dy] of [[-2.4, -3.6], [-0.4, -4.6], [1.8, -4], [2.8, -1.6]]) line([[hx, hy], [hx + dx * 0.5, hy + dy * 0.6], [hx + dx, hy + dy]], 0.8, 0.35, false);   // fingers curled round it
+    X.restore();
+    // ---- the head: a stick-figure circle, but cracked, tilted, too big a grin ----
+    X.save(); X.translate(-5.4 + breathe * 0.2, -31.5); X.rotate(-0.22 + tw + Math.sin(t * 7) * 0.04);
+    const HR = 7.2;
+    X.fillStyle = INK2; X.beginPath(); X.arc(0, 0, HR, 0, T); X.fill();
+    // the outline is broken in two places, with cracks running in from the gaps
+    X.strokeStyle = INK; X.lineWidth = 2.6;
+    X.beginPath(); X.arc(0, 0, HR, -2.55, -1.35); X.stroke(); X.beginPath(); X.arc(0, 0, HR, -1.15, 1.9); X.stroke(); X.beginPath(); X.arc(0, 0, HR, 2.1, 3.65); X.stroke();
+    X.strokeStyle = "rgba(208,16,44,0.6)"; X.lineWidth = 0.5; X.beginPath(); X.arc(0.4, -0.3, HR + 0.9, -1.05, 0.9); X.stroke();   // rim light
+    X.strokeStyle = INK; X.lineWidth = 0.6;
+    X.beginPath(); X.moveTo(Math.cos(-1.25) * HR, Math.sin(-1.25) * HR); X.lineTo(1.6, -3.4); X.lineTo(2.6, -2.2); X.moveTo(Math.cos(2) * HR, Math.sin(2) * HR); X.lineTo(-2.8, 3); X.stroke();
+    // broken splinters sticking up out of its skull
+    splinter(-3.5, -6.2, -1.95, 5.2, 0.7); splinter(1.4, -6.9, -1.35, 4, 0.55); splinter(5, -5, -0.85, 3.4, 0.5);
+    // mismatched slit eyes, glowing red
+    const eye = (ex, ey, w, h, rot) => { X.save(); X.translate(ex, ey); X.rotate(rot);
+      const eg = X.createRadialGradient(0, 0, 0, 0, 0, w * 1.8); eg.addColorStop(0, "rgba(255,59,79,0.55)"); eg.addColorStop(1, "rgba(255,0,30,0)");
+      X.fillStyle = eg; X.beginPath(); X.arc(0, 0, w * 1.8, 0, T); X.fill();
+      X.fillStyle = RED_L; X.shadowColor = RED; X.shadowBlur = 8; X.beginPath(); X.moveTo(-w, 0); X.quadraticCurveTo(0, -h, w, 0); X.quadraticCurveTo(0, h, -w, 0); X.fill(); X.shadowBlur = 0;
+      X.fillStyle = "#fff0f0"; X.beginPath(); X.ellipse(0, 0, w * 0.18, h * 0.7, 0, 0, T); X.fill(); X.restore(); };
+    eye(-2.6, -1.4, 1.9, 0.9, 0.35); eye(2.5, -1.9, 1.4, 0.7, -0.3);
+    // the grin: too wide, nearly splitting the head, thin jagged teeth
+    const gw = 5.6 + laugh * 0.6, go = 0.6 + laugh * 1.6;
+    X.fillStyle = "#050203"; X.beginPath(); X.moveTo(-gw, 1.6); X.quadraticCurveTo(0, 3.4 + go, gw + 0.6, 0.6); X.quadraticCurveTo(0, 2.6, -gw, 1.6); X.closePath(); X.fill();
+    X.strokeStyle = RED_L; X.lineWidth = 0.35; X.globalAlpha = 0.85;
+    X.beginPath(); X.moveTo(-gw, 1.6); X.quadraticCurveTo(0, 3.4 + go, gw + 0.6, 0.6); X.stroke(); X.globalAlpha = 1;
+    X.strokeStyle = "#e9dede"; X.lineWidth = 0.4;
+    for (let i = 0; i < 9; i++){ const u = (i + 0.5) / 9, x = -gw + u * (2 * gw + 0.6), top = 1.6 + (0.6 - 1.6) * u + Math.sin(u * Math.PI) * 0.9, bot = top + (go + 1.4) * Math.sin(u * Math.PI) * 0.9;
+      X.beginPath(); X.moveTo(x, top); X.lineTo(x + 0.15, top + 0.9); X.moveTo(x + 0.3, bot); X.lineTo(x + 0.2, bot - 0.8); X.stroke(); }
+    X.restore();
+    // ---- ash drifting up ----
+    for (let i = 0; i < 12; i++){ const ph = (t * 0.35 + i / 12) % 1, ax = Math.sin(i * 4.1) * 18 + Math.sin(t + i) * 2, ay = 18 - ph * 60;
+      X.fillStyle = i % 4 ? `rgba(60,50,55,${0.8 * (1 - ph)})` : `rgba(255,59,79,${0.8 * (1 - ph)})`; X.fillRect(ax, ay, 0.7, 0.7); }
+    X.restore();
+  }
+  // v4.23: the battle pop-up shows the real Stick Monster, animated, while it's open
+  let monsterPanelCv = null;
+  function drawMonsterPanelArt(){
+    if (!monsterPanelCv) monsterPanelCv = document.getElementById("monsterEventArt");
+    const cv = monsterPanelCv, box = cv && cv.parentElement;
+    if (!cv || !box || box.style.display === "none") return;
+    const pc = cv.getContext("2d"), mc = ctx;
+    pc.setTransform(1, 0, 0, 1, 0, 0); pc.clearRect(0, 0, cv.width, cv.height);
+    try { ctx = pc; pc.translate(cv.width * 0.56, cv.height * 0.79); pc.scale(1.62, 1.62); drawMonsterGloat(performance.now() / 1000); }
+    catch(_){} finally { ctx = mc; }
+  }
+  // v4.29: an extra life gets a zoom-in on your stick, with its own line
+  function talkLifeCut(label){
+    setTimeout(() => { try {
+      if (talk.cut || talkOverlayOpen() || levelIntro.active) return;
+      talkStartCut("life");
+      if (talk.cut){ talk.cut.label = label; talk.cut.small = false; }
+    } catch(_){} }, 450);
+  }
+  function monsterTaunt(){
+    monsterTauntAt = performance.now();
+    setTimeout(() => { try {
+      if (talk.cut || talkOverlayOpen() || levelIntro.active || game.lives <= 0) return;
+      talkStartCut("taunt");
+      if (talk.cut){ talk.cut.label = "THE STICK MONSTER WINS!"; talk.cut.monster = true; talk.cut.small = false; }
+    } catch(_){} }, 900);   // after the losing sting lands
   }
 
   // the Heat Stick, carried: it floats above you, glowing hot, with flames, sparks and glowing cracks
@@ -16445,7 +17009,7 @@ function sfxMonsterVictoryStreak(){
     "Mountain Stick":"Mountains are solid rock. Take the TRAIL to the summit for a big peak stick, then slide back down! If the eagle lands on a peak, climb up for its golden stick bundle (x25 or more)!",
     "Cursed Stick":  "A spirit wants your sticks — keep moving or get possessed.",
     "Banana Stick":  "Peels send you sliding and monkeys grab your stash.",
-    "Ice Stick":     "Ice freezes you, wind pushes you, and a snowman gives chase, faster as the sticks run out.",
+    "Ice Stick":     "Ice freezes you, wind pushes you, and a snowman gives chase. Lead him into a reindeer!",
     "Glow Stick":    "80s blacklight party! Your beam reveals hidden sticks, the boombox beat flashes the board, and shadow monsters lurk. Find the golden cassette for a Throwback Stick!",
     "Spell Stick":   "Matching portals link up — and the hole won't sit still.",
     "Sea Stick":     "Sharks are circling — don't get caught out.",
@@ -17812,20 +18376,10 @@ function sfxMonsterVictoryStreak(){
         }
         frame(col);
       },
-      // 5. Stick Monster, drawn like the in-game monster: a red X of sticks with spikes, glowing eyes and a
-      //    jagged mouth, shaking with anger (scaled up from drawStickMonster)
+      // 5. Stick Monster (v4.23): the game's nemesis, the corrupted stick figure, drawn with the real in-game art
       function(t){
-        bg('#12021c', '#040008', null, 50, t); glow(440, 300, 230 + wave(t, 3, 20), '#ff1f3a', 0.38); glow(170, 330, 180, '#4dd0ff', 0.22);
-        const k = 7.5, mx = 440, my = 300 + wave(t, 5, 6), anger = 0.6 + 0.4 * Math.sin(t * 1.3), shake = Math.sin(t * 10) * anger * 2 * k / 3;
-        neon(() => { X.moveTo(mx - 12*k + shake, my - 12*k); X.lineTo(mx + 12*k - shake, my + 12*k);
-                     X.moveTo(mx + 12*k - shake, my - 12*k); X.lineTo(mx - 12*k + shake, my + 12*k); }, '#ff1f3a', 3 * k / 2.2);
-        neon(() => { X.moveTo(mx - 15*k, my); X.lineTo(mx - 22*k + shake, my - 3*k); X.moveTo(mx + 15*k, my); X.lineTo(mx + 22*k - shake, my - 3*k);
-                     X.moveTo(mx, my - 15*k); X.lineTo(mx + 3*k, my - 22*k - shake); X.moveTo(mx, my + 15*k); X.lineTo(mx - 3*k, my + 22*k + shake); }, '#ff1f3a', 2 * k / 2.2);
-        const blink = (t % 3.2) < 0.15 ? 0.2 : 1;
-        [-5, 5].forEach(ex => { X.fillStyle = '#ff5a6a'; X.shadowColor = '#ff1f3a'; X.shadowBlur = 24;
-          X.beginPath(); X.ellipse(mx + ex*k, my - 5*k, 3*k, 3*k * blink, 0, 0, TAU); X.fill();
-          X.shadowBlur = 0; X.fillStyle = '#1a0005'; X.beginPath(); X.ellipse(mx + ex*k + wave(t, 1.2, k*0.6), my - 5*k, 1.5*k, 1.5*k * blink, 0, 0, TAU); X.fill(); });
-        neon(() => { X.moveTo(mx - 6*k, my + 4*k); X.lineTo(mx - 3*k, my + 7*k); X.lineTo(mx, my + 4*k); X.lineTo(mx + 3*k, my + 7*k); X.lineTo(mx + 6*k, my + 4*k); }, '#ff5a6a', 2 * k / 2.2);
+        bg('#12021c', '#040008', null, 50, t); glow(440, 300, 230 + wave(t, 3, 20), '#b0102a', 0.34); glow(170, 330, 180, '#4dd0ff', 0.22);
+        { const mc = ctx; ctx = X; try { X.save(); X.translate(455, 445); X.scale(5.4, 5.4); drawMonsterGloat(t); X.restore(); } catch(_){} finally { ctx = mc; } }
         figure(160, 230 + wave(t, 3, 5), 34, '#ffffff', { lArm:[-160, -200 + wave(t, 6, 15)], rArm:[-30, -80 + wave(t, 6, 15, 2)], lLeg:[120, 100], rLeg:[60, 80] });
         const rollT = t % 2; die(300, 470 - (rollT < 0.8 ? Math.abs(Math.sin(rollT * 8)) * 25 : 0), 70, rollT < 0.8 ? 1 + Math.floor(t * 10) % 5 : 4, '#ffd54a', 0.15 + (rollT < 0.8 ? Math.sin(t * 15) * 0.5 : 0));
         text('STICK MONSTER', 320, 70, 48, '#ff4d6d', { spacing:3 });
@@ -18200,6 +18754,8 @@ function sfxMonsterVictoryStreak(){
         // the player hurries right; the snowman closes the gap faster and faster
         const run = Math.min(p, CATCH), px = caught ? 420 : 300 + run * 48, st = caught ? 0 : Math.sin(p * 11);
         const k = Math.min(1, p / CATCH), sx = caught ? px - 175 : 40 + (px - 175 - 40) * (k * k);
+        // v4.20: a reindeer grazing off to the side
+        { const mc = ctx; ctx = X; try { X.fillStyle = 'rgba(30,60,90,0.25)'; X.beginPath(); X.ellipse(560, 487, 46, 8, 0, 0, TAU); X.fill(); snReindeer(560, 485, 2.4, t, { pose: (t % 7) < 4.2 ? 'graze' : 'stand', flip: true }); } catch(_){} finally { ctx = mc; } }
         // the real snowman art, big
         { const mc = ctx; ctx = X;
           try { snowUrgOverride = Math.min(1, 0.2 + k); snowman = snowman || null;
@@ -18222,7 +18778,7 @@ function sfxMonsterVictoryStreak(){
             X.fillText("Brr... I'm a stick-sicle.", bx + 190, 78); X.restore(); }
         }
         text('ICE STICK', 320, 560, 40, '#87ceeb', { spacing:4 });
-        text('the snowman speeds up as the sticks run out', 320, 602, 18, '#e6f7ff', { weight:700, alpha:0.9 });
+        text('outrun the snowman, or lead him into a reindeer', 320, 602, 18, '#e6f7ff', { weight:700, alpha:0.9 });
         frame('#4da6ff');
       },
       // 6b. Glow Stick (v3.64): an 80s blacklight party. The purple beam reveals hidden sticks, the boombox
@@ -18561,6 +19117,7 @@ function sfxMonsterVictoryStreak(){
     const api = {
       onColor: null,   // set by the game: called with the current slide's colour
       count: SCENES.length,
+      slideMs: Math.round(SLIDE * 1000),   // v4.30: the slideshow timer uses this, so a slide never replays its start
       attach: function(cv){ if (canvas === cv) return; canvas = cv; X = cv.getContext('2d'); cv.width = W; cv.height = H; },
       show: function(i){ scene = ((i % SCENES.length) + SCENES.length) % SCENES.length; t0 = performance.now(); reportedFrame = null; },
       start: function(){ if (!raf){ t0 = performance.now(); lastDraw = 0; raf = requestAnimationFrame(draw); } },
@@ -18612,7 +19169,7 @@ function sfxMonsterVictoryStreak(){
     previewTimer = setInterval(() => {
       if (!previewMode || !previewPlaying) return;
       showPreviewImage(previewIdx + 1);
-    }, 6875);   // v3.31: 6.875 s per slide; 24 slides run as long as the 22 x 7.5 s did
+    }, PreviewArt.slideMs);   // v4.30: matches each slide's own length (6.6 s; 25 slides = the song's 165 s)
   }
 
   function stopPreviewSlideshow(){
@@ -19852,6 +20409,7 @@ Clear all sticks to advance — watch out for obstacles.`;
           spawnSparks(game.playerX, game.playerY, 18, true);
 
           game.monsterWinStreak = 0;
+          monsterTaunt();   // v4.20: the monster gloats at your stick
 
           logEvent("monster","Monster wins! Lost 1 life. (Streak reset)");
           setHud("MONSTER WINS! -1 LIFE");
@@ -20243,6 +20801,8 @@ Clear all sticks to advance — watch out for obstacles.`;
     
     // v3.27: Mountain Stick's sky strip
     if (mtnSky(newX, newY)){ setHud("☁️ That's the sky up there!"); return; }
+    // v4.27: you can't walk through a reindeer
+    if (deerAt(newX, newY)){ setHud("🦌 A reindeer's in the way!"); return; }
     // v3.20: the bulldozer is solid
     if (forest && currentLevelTheme().name === FOREST_LEVEL && forestDozerAt(newX, newY)){
       setHud("🚜 The bulldozer's in the way!"); return;
@@ -20625,6 +21185,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
         setHud("+1 LIFE");
         logEvent("bonus","Tree grants +1 life.");
         sfxExtraLife();
+        talkLifeCut("THE TREE GAVE YOU A LIFE!");   // v4.29
       } else {
         // v3.79 bug fix: this used TREE_MAXLIFE_POINTS, which didn't exist, so at full lives the game crashed
         // quietly here (the stick was lost, no points, and the tree stayed). The constant is TREE_FEED_MAX_POINTS.
@@ -20748,6 +21309,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
           logEvent("bonus","Secret life tile! +1 life.");
           setHud("+1 LIFE");
           sfxExtraLife();
+          talkLifeCut("SECRET LIFE TILE! +1 LIFE");   // v4.29
           startCelebrationMusic(6500);
         } else {
           const tilePts = maxLifeBonusRoll();   // v3.80: random 10-50, same as the Mystery Tree
@@ -20794,7 +21356,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
 
     burstFx(ui.loseFx, "🪵", 40);
 
-    let message = "";
+    let message = "", t = "";   // v4.24: t lives out here so the log line below can use it (it used to crash here)
     
     if(game.level === 15){
       const finalTaunts = [
@@ -20803,7 +21365,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
         "Level 15 proved fatal. Almost had it all.",
         "The final challenge crushed you. Better luck next time."
       ];
-      const t = finalTaunts[randInt(0, finalTaunts.length-1)];
+      t = finalTaunts[randInt(0, finalTaunts.length-1)];
       message = `💀 DIED ON LEVEL 15! 💀\n${player.name} • Score: ${game.score}\n\n${t}`;
     } else {
       const taunts = [
@@ -20812,7 +21374,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
         "The monster does a little dance. It's disrespectful.",
         "The hole sighs. The monster cackles."
       ];
-      const t = taunts[randInt(0, taunts.length-1)];
+      t = taunts[randInt(0, taunts.length-1)];
       message = `${player.name} • Score: ${game.score} • Level ${game.level}/15\n\n${t}`;
     }
 
@@ -21913,7 +22475,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     }
     if (game.lives < fx.lastLives){ fx.shake = 1; fx.flash = 1; talk.lastHurt = performance.now(); talk.bubble = null;
       // v4.16: frozen by the snowman? skip the quick hurt line; the ice-block close-up says it instead
-      const frozenHit = (typeof iceEncase !== "undefined") && iceEncase && performance.now() - iceEncase.t0 < 1000;
+      const frozenHit = ((typeof iceEncase !== "undefined") && iceEncase && performance.now() - iceEncase.t0 < 1000) || (typeof monsterTauntAt !== "undefined" && performance.now() - monsterTauntAt < 1500);
       if (!frozenHit){
         const hl = talkPick("hurt").split("|"); fxPop(hl[0], "#ff5a6a", 18);
         if (hl[1]){ const hp = fx.pops[fx.pops.length - 1]; hp.sub = hl[1]; }
@@ -21974,6 +22536,8 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       beat:   ["Monster down! I'll stick with it.", "Nobody messes with my sticks!", "And stay down!", "Another one bites the stick!"],
       smash:  ["Champion's Stick: one. Bad guys: zero.", "Now THAT'S sticking with it!"],   // v3.93: after blowing something up with the Champion's Stick
       frozen: ["Brr... I'm a stick-sicle.", "Somebody get me a hair dryer."],   // v4.10: frozen solid by the Ice Stick snowman
+      taunt:  ["Plain old stick. Plain old loss.", "Back to basics? Back to zero."],   // v4.20: the Stick Monster gloating after it beats you
+      life:   ["Extra life? I'll stick around.", "Back from the brink, baby."],   // v4.29: picking up an extra life (the tree or the secret tile)
       start:  ["I'll stick with it.", "Another day, another stick.", "Sticks won't pick themselves up!", "Ready, steady, stick!", "Let's do this. Team me!"],
       win:    ["One level down, a bunch to go!", "Stuck the landing!", "That's how you stick it!", "All in a day's work.", "Easy peasy, stick squeezy!"],
       hurt:   ["Ow! Still sticking with it!", "Just a scratch!", "That stung!", "I'm okay!"],
@@ -21985,6 +22549,8 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       beat:   ["Be at peace, monster.", "Light always wins.", "Forgiven... and defeated.", "Heaven had my back!"],
       smash:  ["Smitten by the Champion's Stick!", "Heaven's own trophy did that."],   // v3.93: after blowing something up with the Champion's Stick
       frozen: ["Even my halo has frostbite.", "Heaven is warmer than this."],   // v4.10: frozen solid by the Ice Stick snowman
+      taunt:  ["Pray harder next time, halo-head.", "Heaven can't help you down here."],   // v4.20: the Stick Monster gloating after it beats you
+      life:   ["Heaven sent me back for more.", "A blessing, right on time."],   // v4.29: picking up an extra life (the tree or the secret tile)
       start:  ["Bless this level.", "Heaven sent, ready to go.", "Let there be sticks!", "Have faith, friend."],
       win:    ["A blessing in disguise!", "Hallelujah!", "Heaven smiles on us.", "Divine work, if I say so."],
       hurt:   ["I forgive you.", "Oh, heavens!", "Ouch... still blessed."],
@@ -21996,6 +22562,8 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       beat:   ["Earth monster: neutralized.", "We have bigger ones on Zorb.", "Probe successful!", "Take that, Earthling!"],
       smash:  ["Earth trophy: surprisingly explosive.", "Even on Zorb, that's impressive!"],   // v3.93: after blowing something up with the Champion's Stick
       frozen: ["Your planet's hospitality is... chilly.", "Note to mothership: bring a coat."],   // v4.10: frozen solid by the Ice Stick snowman
+      taunt:  ["Take me to your leader? I AM the leader.", "Phone home. Tell them you lost."],   // v4.20: the Stick Monster gloating after it beats you
+      life:   ["Bonus life form acquired.", "My species regenerates. Kind of."],   // v4.29: picking up an extra life (the tree or the secret tile)
       start:  ["Greetings, Earth sticks.", "Take me to your hole.", "Earth level... fascinating.", "Beam me in."],
       win:    ["Mission report: crushed it.", "Earthlings, be amazed!", "Phoning home: we won!", "On Zorb this is easy."],
       hurt:   ["Earth hurts!", "Bleep! Ow!", "Is that a welcome?"],
@@ -22007,6 +22575,8 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       beat:   ["THREAT ELIMINATED.", "MONSTER HAS STOPPED WORKING.", "WIN RATE: 100%.", "BEEP BOOP. YOU LOSE."],
       smash:  ["THREAT DELETED. TROPHY EFFECTIVE.", "CHAMPION PROTOCOL: SUCCESSFUL."],   // v3.93: after blowing something up with the Champion's Stick
       frozen: ["SYSTEM FROZEN. PLEASE RESTART.", "CORE TEMPERATURE: NOT GREAT."],   // v4.10: frozen solid by the Ice Stick snowman
+      taunt:  ["ERROR 404: VICTORY NOT FOUND.", "Reboot all you want. Still mine."],   // v4.20: the Stick Monster gloating after it beats you
+      life:   ["BATTERY RECHARGED. +1 LIFE.", "BACKUP COPY LOADED."],   // v4.29: picking up an extra life (the tree or the secret tile)
       start:  ["SYSTEMS ONLINE.", "STICK PROTOCOL ENGAGED.", "LOADING... DONE.", "BEEP. LET'S GO."],
       win:    ["MISSION COMPLETE.", "EFFICIENCY: 100%.", "VICTORY PROTOCOL RUNNING.", "ERROR: TOO GOOD."],
       hurt:   ["DAMAGE: MINOR.", "PRIDE: DENTED.", "RECALCULATING..."],
@@ -22018,6 +22588,8 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       beat:   ["GRRR-WOOF!|(translation: and STAY away.)", "*victory zoomies*|(translation: I won! I won! I won!)", "Bark!|(translation: bad monster. BAD.)", "WOOF!|(translation: I got the red dot. finally.)"],
       smash:  ["AROOO! WOOF!|(translation: best game of fetch EVER.)", "GRRR... WOOF!|(translation: I buried it. In scrap.)"],   // v3.93: after blowing something up with the Champion's Stick
       frozen: ["Arf... arf...|(translation: my nose is SO cold.)", "*shivers*|(translation: I want my blanket.)"],   // v4.10: frozen solid by the Ice Stick snowman
+      taunt:  ["Bad dog. No stick for you.", "Fetch THIS. Oh wait, you can't."],   // v4.20: the Stick Monster gloating after it beats you
+      life:   ["Woof!|(translation: best treat EVER.)", "*happy tail wag*|(translation: I get to keep playing!)"],   // v4.29: picking up an extra life (the tree or the secret tile)
       start:  ["WOOF! WOOF WOOF!|(translation: a WHOLE field of sticks?!)", "Arf!|(translation: I was born for this.)", "*sniff sniff* WOOF!|(translation: sticks. I smell sticks.)", "Woof woof!|(translation: is it fetch time? it's fetch time.)"],
       win:    ["AROOOOO!|(translation: best. level. ever.)", "Woof!|(translation: who's a good boy? me. I am.)", "*happy tail wag*|(translation: treat now, please.)", "ARF ARF!|(translation: again! again!)"],
       hurt:   ["Yelp!|(translation: that was rude.)", "*whimper*|(translation: I need a belly rub.)", "Grrr...|(translation: I'm telling.)"],
@@ -22029,6 +22601,8 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       beat:   ["Was that supposed to be hard?", "Too easy.", "Next.", "Rick never loses."],
       smash:  ["Was there ever any doubt?", "Champions don't dodge. They smash."],   // v3.93: after blowing something up with the Champion's Stick
       frozen: ["Not cool. Okay, very cool. Too cool.", "I'm chilling. Against my will."],   // v4.10: frozen solid by the Ice Stick snowman
+      taunt:  ["Spiky hair, sloppy rolls.", "Nice try, Rick. Not nice enough."],   // v4.20: the Stick Monster gloating after it beats you
+      life:   ["One more life? Rick rolls on.", "Still got it."],   // v4.29: picking up an extra life (the tree or the secret tile)
       start:  ["Watch and learn.", "Too easy already.", "Rick's in the house.", "Try to keep up."],
       win:    ["Too easy.", "Was that it?", "Rick never misses.", "Hold your applause."],
       hurt:   ["Didn't hurt.", "Lucky shot.", "Meant to do that."],
@@ -22040,6 +22614,8 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       beat:   ["Careful planning pays off.", "Phew. Stayed calm, won.", "Smart over scary.", "Well, that was risky."],
       smash:  ["Phew! Everyone's safe now.", "Sorry, robot. You had it coming."],   // v3.93: after blowing something up with the Champion's Stick
       frozen: ["Okay. Note to self: avoid the snowman.", "This is why we wear layers."],   // v4.10: frozen solid by the Ice Stick snowman
+      taunt:  ["Sorry, Sally. This stick is mine now.", "Better luck next roll, sweetie."],   // v4.20: the Stick Monster gloating after it beats you
+      life:   ["Ooh, a spare life. Don't mind if I do.", "Fresh start. Let's go."],   // v4.29: picking up an extra life (the tree or the secret tile)
       start:  ["Let's think this through.", "Slow and steady.", "Okay, plan first.", "Eyes open, everyone."],
       win:    ["That went to plan.", "See? Careful pays.", "Nicely done, team.", "Smart moves win."],
       hurt:   ["Careful next time.", "Lesson learned.", "That was risky."],
@@ -22051,6 +22627,8 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       beat:   ["I beat it... *cough* barely.", "ACHOO! You lose!", "Need a nap after that.", "Too sick to lose!"],
       smash:  ["*achoo* ...oh, did I do that?", "Feeling better already!"],   // v3.93: after blowing something up with the Champion's Stick
       frozen: ["*achoo* Great. Now I have a cold. Literally.", "My fever finally broke... into ice."],   // v4.10: frozen solid by the Ice Stick snowman
+      taunt:  ["You look sick. Oh wait, you always do.", "Take two losses and call me in the morning."],   // v4.20: the Stick Monster gloating after it beats you
+      life:   ["I feel... slightly less sick.", "Doctor says I'll live. Barely."],   // v4.29: picking up an extra life (the tree or the secret tile)
       start:  ["*cough* Ready...", "I should be in bed.", "Ugh... let's go.", "ACHOO! Okay, go."],
       win:    ["Did we win? *sniff*", "Feeling better already!", "ACHOO! Victory!", "Time for a nap."],
       hurt:   ["ACHOO!", "*cough cough*", "Ugh, so dizzy."],
@@ -22062,6 +22640,8 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       beat:   ["Evil never wins!", "All in a hero's day!", "Up, up, and victory!", "Citizens, you're safe!"],
       smash:  ["Justice, served gold-plated!", "Just another day saving the arena."],   // v3.93: after blowing something up with the Champion's Stick
       frozen: ["My one weakness... being an ice cube.", "Even heroes need a thaw."],   // v4.10: frozen solid by the Ice Stick snowman
+      taunt:  ["Faster than a speeding bullet? Not faster than me.", "Some hero. Zero."],   // v4.20: the Stick Monster gloating after it beats you
+      life:   ["Heroes always get back up.", "Powered up and ready."],   // v4.29: picking up an extra life (the tree or the secret tile)
       start:  ["Up, up, and stick!", "Have no fear!", "A hero is here!", "Cape on. Let's go!"],
       win:    ["Another day saved!", "The day is saved!", "Faster than a falling stick!", "Heroes never quit!"],
       hurt:   ["Merely a flesh wound!", "Heroes don't cry!", "My cape!"],
@@ -22073,6 +22653,8 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       beat:   ["Wait, I won? I WON!", "I meant to do that!", "Did I hit it? I hit it!", "Monster go bye-bye!"],
       smash:  ["Wait, the trophy EXPLODES?!", "I meant to do that. Probably."],   // v3.93: after blowing something up with the Champion's Stick
       frozen: ["Is this a popsicle? Am I the popsicle?", "Why is everything so... slippy?"],   // v4.10: frozen solid by the Ice Stick snowman
+      taunt:  ["Huh? HUH? Yeah, you lost.", "Duh. Monster wins."],   // v4.20: the Stick Monster gloating after it beats you
+      life:   ["Wait, I have MORE lives? Cool!", "Huh. Neat. Extra me."],   // v4.29: picking up an extra life (the tree or the secret tile)
       start:  ["Wait, which way is up?", "I'm ready! For what?", "Is this the bathroom?", "Hi! I'm Dip!"],
       win:    ["We won? I won!", "I meant to do that!", "Duh-winning!", "Did I do the thing?"],
       hurt:   ["Ow! Why'd I do that?", "Who put that there?", "Duh..."],
@@ -22084,6 +22666,8 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       beat:   ["I foresaw your defeat.", "My eyes saw this coming.", "The prophecy is fulfilled.", "Magic revealed the way."],
       smash:  ["I foresaw your doom, metal one.", "The stars said: smash."],   // v3.93: after blowing something up with the Champion's Stick
       frozen: ["I foresaw snow. Not THIS much snow.", "The crystal ball is now an ice ball."],   // v4.10: frozen solid by the Ice Stick snowman
+      taunt:  ["Didn't see THAT coming, did you?", "Your crystal ball needs a refund."],   // v4.20: the Stick Monster gloating after it beats you
+      life:   ["I saw this coming.", "The spirits granted another."],   // v4.29: picking up an extra life (the tree or the secret tile)
       start:  ["I predicted this.", "Magic will reveal the way.", "The stars told me you'd come.", "I have foreseen this level."],
       win:    ["As I foresaw.", "My eyes see all.", "The prophecy is fulfilled.", "I knew it all along."],
       hurt:   ["I didn't see that one coming.", "A minor vision error.", "The spirits lied!"],
@@ -22095,6 +22679,8 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       beat:   ["You hit a wall. Me.", "Solid. As. Brick.", "Never skip arm day.", "That's what a foundation does."],
       smash:  ["You just got bricked.", "Rock solid. You? Rubble."],   // v3.93: after blowing something up with the Champion's Stick
       frozen: ["Can't move. Still flexing, though.", "Bricks don't freeze. Bricks endure."],   // v4.10: frozen solid by the Ice Stick snowman
+      taunt:  ["Big arms. Small luck.", "Knocked down a brick. Easy."],   // v4.20: the Stick Monster gloating after it beats you
+      life:   ["Rebuilt. Stronger.", "Another brick in the wall... of me."],   // v4.29: picking up an extra life (the tree or the secret tile)
       start:  ["I don't dodge. Things dodge me.", "Let's lay some foundation.", "Built for this.", "Time to put in work."],
       win:    ["Built different.", "Solid work.", "Another rep in the books.", "Brick by brick, baby."],
       hurt:   ["Barely felt that.", "Just a chip.", "Hey! I'm load-bearing!"],
@@ -22106,6 +22692,8 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       beat:   ["Rock beats monster. Every time.", "Encore? Nah, you're done.", "Monster just got booed off stage.", "That's what I call a breakdown."],
       smash:  ["Now that's a smash hit!", "Thank you, thank you very much!"],   // v3.93: after blowing something up with the Champion's Stick
       frozen: ["Frozen in my prime. Like a legend.", "Ice, ice, baby. Not like this."],   // v4.10: frozen solid by the Ice Stick snowman
+      taunt:  ["Encore? Nah. You're done.", "That roll was off-key."],   // v4.20: the Stick Monster gloating after it beats you
+      life:   ["Encore! Encore!", "The show goes on."],   // v4.29: picking up an extra life (the tree or the secret tile)
       start:  ["Oh, this ole song and dance.", "This looks like a new tune.", "One, two, three, four!", "Let's rock this joint.", "Hit it!"],
       win:    ["Thank you, goodnight!", "That's a hit record!", "Another chart-topper.", "Rock and roll, baby!"],
       hurt:   ["Ouch! Sour note!", "Broke a string!", "Who threw that?!"],
@@ -22117,6 +22705,8 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       beat:   ["Outran AND outfought you!", "Feel the burn, monster!", "Personal best!", "Jogging is fun!"],
       smash:  ["Personal best: one pile of scrap!", "Didn't even break stride!"],   // v3.93: after blowing something up with the Champion's Stick
       frozen: ["Cramp! Full-body cramp!", "Can't... feel... my legs."],   // v4.10: frozen solid by the Ice Stick snowman
+      taunt:  ["Run all you want. I'm faster.", "Out of breath AND out of luck."],   // v4.20: the Stick Monster gloating after it beats you
+      life:   ["Second wind! Let's go!", "Fresh legs, baby."],   // v4.29: picking up an extra life (the tree or the secret tile)
       start:  ["Jogging is fun!", "Let's go for a run!", "Stretch... and GO!", "Warm-up done!"],
       win:    ["Personal best!", "Jogging is fun!", "Finish line!", "Runner's high!"],
       hurt:   ["Pulled a hammy!", "Side stitch!", "Tripped on my laces!"],
@@ -22128,6 +22718,8 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       beat:   ["You're under arrest.", "Case closed.", "Crime doesn't pay, monster.", "Book 'em!"],
       smash:  ["Case closed. Permanently.", "You have the right to remain scrap."],   // v3.93: after blowing something up with the Champion's Stick
       frozen: ["Freezing an officer? That's a felony.", "You're under arrest... once I thaw."],   // v4.10: frozen solid by the Ice Stick snowman
+      taunt:  ["Arrest THIS, officer.", "You have the right to remain a loser."],   // v4.20: the Stick Monster gloating after it beats you
+      life:   ["Back on duty.", "Life restored. Order restored."],   // v4.29: picking up an extra life (the tree or the secret tile)
       start:  ["Nobody move.", "Sticks, you're under arrest.", "Stick 'em up!", "This level's on lockdown."],
       win:    ["Case closed.", "Justice is served.", "Book 'em.", "Crime doesn't pay."],
       hurt:   ["That's assault!", "You're going down!", "That's a criminal offense!"],
@@ -22563,16 +23155,20 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     ctx.fillStyle = "rgba(4,7,14," + (0.78 * ease) + ")"; ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
     const p = fxPlayerPx(), ps = camW2S(p.x, p.y), tx = CANVAS_W / 2, ty = CANVAS_H * 0.64;
     const cx = ps.x + (tx - ps.x) * ease, cy = ps.y + (ty - ps.y) * ease, s = cam.z + (4.6 - cam.z) * ease;
-    const theme = currentLevelTheme(), col = theme.accent || "#3aa7ff";
+    const theme = currentLevelTheme(), col = c.monster ? "#ff3a55" : c.snow ? "#bfe6ff" : (theme.accent || "#3aa7ff");
     const sg = ctx.createRadialGradient(cx, cy, 4, cx, cy, 150 * ease + 1);
     sg.addColorStop(0, "rgba(255,255,255," + (0.16 * ease) + ")"); sg.addColorStop(1, "rgba(255,255,255,0)");
     ctx.fillStyle = sg; ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
-    // the stick, big
+    // the stick, big (v4.20: or the Stick Monster, gloating)
+    if (c.monster){ ctx.save(); ctx.translate(cx, cy + 22 * ease); ctx.scale(s * 0.8, s * 0.8); try { drawMonsterGloat(now / 1000); } catch(_){} ctx.restore(); }
+    else if (c.snow){ ctx.save(); ctx.translate(cx, cy + 10 * ease); ctx.scale(s * 1.05, s * 1.05); try { drawSnowHeapTalk(now / 1000); } catch(_){} ctx.restore(); }
+    else {
     ctx.save(); ctx.translate(cx, cy); ctx.scale(s, s); ctx.translate(-p.x, -p.y);
     talkZooming = true;
     try { drawPlayer(); } catch(_){}
     talkZooming = false;
     ctx.restore();
+    }
     // label and the line
     if (ease > 0.6){
       const a = (ease - 0.6) / 0.4;
@@ -22581,7 +23177,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       ctx.shadowColor = col; ctx.shadowBlur = 16; ctx.fillStyle = col;
       ctx.fillText(c.label, CANVAS_W / 2, CANVAS_H * 0.13); ctx.shadowBlur = 0;
       ctx.globalAlpha = 1;
-      talkBubble(cx, cy - 26 * s, c.text, 22, a, 380);
+      talkBubble(cx, c.monster ? cy + 22 - 56 * s * 0.8 : c.snow ? cy + 10 - 19 * s * 1.05 : cy - 26 * s, c.text, 22, a, 380);
       ctx.globalAlpha = a * 0.7; ctx.font = "700 12px ui-monospace, Menlo, Consolas, monospace"; ctx.fillStyle = "#cbd5e1";
       ctx.fillText("press any key", CANVAS_W / 2, CANVAS_H * 0.94);
     }
@@ -25434,6 +26030,7 @@ ctx.restore();
     if (currentLevelTheme().name === "Ice Stick" && snowman){
       updateSnowman();
     }
+    if (currentLevelTheme().name === "Ice Stick") updateIceDeer();   // v4.20: reindeer
     
     // Update snowflakes for Ice Stick
     if (currentLevelTheme().name === "Ice Stick" && snowflakes.length > 0){
@@ -25576,6 +26173,7 @@ ctx.restore();
     drawMonkeys();
     
     // Draw freeze zones
+    if (theme.name === "Ice Stick") drawIceLichen();   // v4.25: lichen patches the reindeer graze on
     if (theme.name === "Ice Stick" && freezeTiles.length > 0){
       drawFreezeTiles();
     }
@@ -25589,6 +26187,7 @@ ctx.restore();
     if (theme.name === "Cursed Stick"){
       drawCursedStick();
     }
+    drawMonsterPanelArt();   // v4.23: the Stick Monster in the battle pop-up
     
     // Draw sharks for Sea Stick (they fade out where they pass under an island)
     if (theme.name === "Sea Stick" && sharks.length > 0){
@@ -25601,6 +26200,7 @@ ctx.restore();
     }
     
     // Draw snowman for Ice Stick
+    if (theme.name === "Ice Stick") drawIceDeer();   // v4.20: reindeer
     if (theme.name === "Ice Stick" && snowman){
       drawSnowman();
     }
