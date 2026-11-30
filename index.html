@@ -1004,7 +1004,7 @@
 
       <div class="headerBlock">
         <div class="title">
-          <div>STICKS <span class="badge">v4.32</span></div>
+          <div>STICKS <span class="badge">v4.52</span></div>
           <div class="titleBtns">
             <button id="btnSkipLevel" class="btn-mini" aria-label="Skip to Level" title="Skip to Level" style="background:linear-gradient(180deg,#3aa7ff,#2d8ccc); color:#fff;">Level</button>
             <button class="btn-info btn-mini" id="btnInfo" title="How to Play">Info</button>
@@ -1401,7 +1401,7 @@
     if (fireDemon.grace > 0){ fireDemon.grace--; return true; }
     return false;
   }
-  function demonFree(x, y){ return x >= 0 && y >= 0 && x < GRID_W && y < GRID_H && !(x === game.holeX && y === game.holeY); }
+  function demonFree(x, y){ return x >= 0 && y >= 0 && x < GRID_W && y < GRID_H && !(x === game.holeX && y === game.holeY) && !(x === game.playerX && y === game.playerY); }
   function demonStep(toward){
     const dx = game.playerX - fireDemon.x, dy = game.playerY - fireDemon.y, sg = toward ? 1 : -1;
     const ax = { x: fireDemon.x + sg * (dx > 0 ? 1 : dx < 0 ? -1 : (Math.random() < 0.5 ? 1 : -1)), y: fireDemon.y };
@@ -8398,7 +8398,7 @@ function initWildHorse(){
           const opts = [{dx:1,dy:0},{dx:-1,dy:0},{dx:0,dy:1},{dx:0,dy:-1}].map(d => {
             const nx = clamp(ram.x + d.dx, 0, GRID_W - 1), ny = clamp(ram.y + d.dy, 0, GRID_H - 1);
             const away = Math.abs(nx - game.playerX) + Math.abs(ny - game.playerY);
-            return { nx, ny, dx: d.dx, score: away * 2 - (mtnSolid(nx, ny) ? 3 : 0) - (mtnAt(nx, ny) ? 2 : 0) + Math.random() };
+            return { nx, ny, dx: d.dx, score: away * 2 - (mtnSolid(nx, ny) ? 3 : 0) - (mtnAt(nx, ny) ? 2 : 0) - ((nx === game.holeX && ny === game.holeY) ? 100 : 0) + Math.random() };
           }).sort((a, b) => b.score - a.score);
           ram.x = opts[0].nx; ram.y = opts[0].ny; if (opts[0].dx) ram.facing = opts[0].dx;
         }
@@ -8447,6 +8447,7 @@ function initWildHorse(){
       }
       
       if (mtnSky(ram.x, ram.y)){ ram.x = ramOX; ram.y = ramOY; }   // v3.27: no grazing in the sky
+      if (ram.x === game.holeX && ram.y === game.holeY){ ram.x = ramOX; ram.y = ramOY; }   // v4.33: the hole is sacred
       // v2.97: rams are mountain goats: they climb anywhere on the rock. The Bigfoot stick keeps them off you.
       if(ram.x === game.playerX && ram.y === game.playerY && !inSanctuary() && bigfootProtected()){
         if (performance.now() - bigfootProtectNote > 4000){
@@ -10533,7 +10534,16 @@ function initWildHorse(){
   // v4.20 THE STICK MONSTER GLOATS. When the monster wins a stick battle, the camera zooms in on it,
   // shaking with laughter, and it taunts the stick you're playing as.
   // ================================================================
-  let monsterTauntAt = 0;
+  let monsterTauntAt = 0, spiderBiteAt = 0;
+  // v4.41: losing a life to a spider gets a zoom-in on your stick, with its own line (after the bite sound lands)
+  function spiderBiteCut(momma){
+    spiderBiteAt = performance.now();
+    setTimeout(() => { try {
+      if (game.lives <= 0 || talk.cut || talkOverlayOpen() || levelIntro.active) return;
+      talkStartCut("bitten");
+      if (talk.cut){ talk.cut.label = momma ? "BITTEN BY MOMMA SPIDER!" : "SPIDER BITE!"; talk.cut.small = false; }
+    } catch(_){} }, 700);
+  }
   function drawMonsterGloat(t){
     // v4.22: THE STICK MONSTER, the game's nemesis: a corrupted stick figure. Same lines and circle head as
     // your stick, but wrong: too tall, gaunt and hunched, too many joints, legs that bend backward, broken
@@ -10769,14 +10779,17 @@ function initWildHorse(){
     
     // Create webs of various sizes - spider's den!
     // 1-2 large webs (3x3)
-    const numLarge = randInt(1, 2);
+    const numLarge = 1;   // v4.35: one big web, and it's Momma's (v4.36: 5x5, twice the old size)
+    let bigX = 0, bigY = 0;
     for(let i = 0; i < numLarge; i++){
-      const centerX = randInt(2, GRID_W - 3); // Leave room for 3x3
-      const centerY = randInt(2, GRID_H - 3);
+      let centerX, centerY, tries = 0;
+      do { centerX = randInt(3, GRID_W - 4); centerY = randInt(3, GRID_H - 4); tries++; }
+      while (tries < 40 && (Math.max(Math.abs(centerX - game.holeX), Math.abs(centerY - game.holeY)) <= 3 || Math.max(Math.abs(centerX - game.playerX), Math.abs(centerY - game.playerY)) <= 3));
+      bigX = centerX; bigY = centerY;
       spiderWebs.push({
         centerX: centerX,
         centerY: centerY,
-        size: 3,
+        size: 5,
         pulse: Math.random() * Math.PI * 2,
         zones: [] // Will track which zones are broken
       });
@@ -10785,8 +10798,9 @@ function initWildHorse(){
     // 2-3 medium webs (2x2)
     const numMedium = randInt(2, 3);
     for(let i = 0; i < numMedium; i++){
-      const centerX = randInt(1, GRID_W - 2); // Leave room for 2x2
-      const centerY = randInt(1, GRID_H - 2);
+      let centerX, centerY, tries = 0;
+      do { centerX = randInt(1, GRID_W - 2); centerY = randInt(1, GRID_H - 2); tries++; }
+      while (tries < 40 && Math.max(Math.abs(centerX - bigX), Math.abs(centerY - bigY)) <= 4);   // v4.36: clear of Momma's web
       spiderWebs.push({
         centerX: centerX,
         centerY: centerY,
@@ -10799,9 +10813,11 @@ function initWildHorse(){
     // 2-3 small webs (1x1)
     const numSmall = randInt(2, 3);
     for(let i = 0; i < numSmall; i++){
+      let sx, sy, tries = 0;
+      do { sx = randInt(0, GRID_W - 1); sy = randInt(0, GRID_H - 1); tries++; } while (tries < 40 && Math.max(Math.abs(sx - bigX), Math.abs(sy - bigY)) <= 3);
       spiderWebs.push({
-        centerX: randInt(0, GRID_W - 1),
-        centerY: randInt(0, GRID_H - 1),
+        centerX: sx,
+        centerY: sy,
         size: 1,
         pulse: Math.random() * Math.PI * 2,
         zones: []
@@ -10842,7 +10858,8 @@ function initWildHorse(){
     // First pass: try to place in a web
     for (const w of webs){
       let candidates = [];
-      if (w.size === 3){
+      if (w.size === 5){ candidates = [{x:w.centerX, y:w.centerY}]; }   // v4.36: she sits in the centre
+      else if (w.size === 3){
         // 3x3: center is iconic, but allow adjacent tiles if center is blocked
         candidates = [
           {x:w.centerX, y:w.centerY},
@@ -10866,7 +10883,7 @@ function initWildHorse(){
       } else {
         candidates = [{x:w.centerX, y:w.centerY}];
       }
-      shuffle(candidates);
+      if (w.size !== 5) shuffle(candidates);
       for (const c of candidates){
         if (c.x < 0 || c.x >= GRID_W || c.y < 0 || c.y >= GRID_H) continue;
         if (isBlocked(c.x, c.y)) continue;
@@ -10922,49 +10939,44 @@ function initWildHorse(){
 
     mommaSpider.pulse = (mommaSpider.pulse + 0.08) % (Math.PI * 2);
     if (mommaSpider.cooldown > 0) mommaSpider.cooldown--;
-    
-    // Initialize move timer if not set
-    if (!mommaSpider.moveTimer) mommaSpider.moveTimer = 60;
-    mommaSpider.moveTimer--;
-    
-    // Crawl around within her web
-    if (mommaSpider.moveTimer <= 0 && mommaSpider.webRef){
-      mommaSpider.moveTimer = randInt(45, 90); // Move every 0.75-1.5 seconds
-      
-      const web = mommaSpider.webRef;
-      let validTiles = [];
-      
-      // Get all tiles in the web
-      if (web.size === 3){
-        for (let dx = -1; dx <= 1; dx++){
-          for (let dy = -1; dy <= 1; dy++){
-            validTiles.push({x: web.centerX + dx, y: web.centerY + dy});
-          }
-        }
-      } else if (web.size === 2){
-        validTiles = [
-          {x: web.centerX, y: web.centerY},
-          {x: web.centerX + 1, y: web.centerY},
-          {x: web.centerX, y: web.centerY + 1},
-          {x: web.centerX + 1, y: web.centerY + 1}
-        ];
-      } else {
-        validTiles = [{x: web.centerX, y: web.centerY}];
-      }
-      
-      // Filter to adjacent tiles only (spider crawls, doesn't teleport)
-      const adjacent = validTiles.filter(t => {
-        const dx = Math.abs(t.x - mommaSpider.x);
-        const dy = Math.abs(t.y - mommaSpider.y);
-        return (dx + dy === 1) && // Adjacent
-               t.x >= 0 && t.x < GRID_W && t.y >= 0 && t.y < GRID_H && // In bounds
-               !(t.x === game.holeX && t.y === game.holeY); // Not the hole
-      });
-      
-      if (adjacent.length > 0){
-        const target = adjacent[randInt(0, adjacent.length - 1)];
-        mommaSpider.x = target.x;
-        mommaSpider.y = target.y;
+    // v4.39: she hangs belly-up in the centre of her big web (real widows move around their webs upside down).
+    // Step onto her web and she comes at you: slow at first, faster with every step. Get off it and she goes home.
+    const M = mommaSpider, web = M.webRef;
+    const onWeb = !!web && isInWeb(game.playerX, game.playerY, web);
+    // v4.43: one square off her web, she notices you: legs flex and tap the silk, she sways toward you (a warning)
+    let edge = false;
+    if (web && !onWeb) for (let ox = -1; ox <= 1 && !edge; ox++) for (let oy = -1; oy <= 1; oy++) if (isInWeb(game.playerX + ox, game.playerY + oy, web)){ edge = true; break; }
+    const wasAlert = M.alert; M.alert = edge && !inSanctuary() && !(M.cooldown > 45);
+    if (M.alert && !wasAlert && performance.now() - (M.alertSfxAt || 0) > 4000){ M.alertSfxAt = performance.now(); try { playMommaAlertSfx(); } catch(_){} }
+    const backingOff = M.cooldown > 45;
+    M.hunting = onWeb && !inSanctuary() && !backingOff;
+    M.flip = M.hunting ? 1 : 0;   // (no more rolling over: one pose)
+    if (!M.hunting) M.chaseN = 0;
+    if (M.hunting && !M.wasHunting) M.moveTimer = 8;   // v4.44: no hesitation the moment you touch her web
+    M.wasHunting = M.hunting;
+    if (web){
+      const home = webHome(web);
+      const steps = [[1,0],[-1,0],[0,1],[0,-1]].map(d => ({ x: M.x + d[0], y: M.y + d[1] }))
+        .filter(t => t.x >= 0 && t.x < GRID_W && t.y >= 0 && t.y < GRID_H && isInWeb(t.x, t.y, web) && !(t.x === game.holeX && t.y === game.holeY));
+      const dP = q => Math.abs(q.x - game.playerX) + Math.abs(q.y - game.playerY), dH = q => Math.abs(q.x - home.x) + Math.abs(q.y - home.y);
+      M.moveTimer = (M.moveTimer || 0) - 1;
+      // v4.50: a fly stuck in her web? (only when she isn't after you) she crawls over and wraps it, then goes home
+      const fly = (!M.hunting && !backingOff && typeof flies !== "undefined") ? flies.find(f => f.stuck && f.stuck.web === web && !f.stuck.escaped) : null;
+      if (M.wrapping && (M.hunting || !flies.includes(M.wrapping))) M.wrapping = null;   // you stepped on: drop everything
+      if (fly){ const ft = flyTile(fly, web);
+        if (!M.wrapping && M.x === ft.x && M.y === ft.y){ M.wrapping = fly; fly.wrapBy = M; fly.wrapT = 0; } }
+      if (M.wrapping){ /* holding still, spinning silk around it (see updateFlies) */ }
+      else if (M.moveTimer <= 0 && steps.length){
+        let target = null;
+        if (M.hunting){   // you're on her web: she comes for you, slow at first, then faster with every step (v4.37)
+          M.chaseN = (M.chaseN || 0) + 1; M.moveTimer = 13;   // v4.44: on her web she LUNGES, about 0.2 s a square
+          steps.sort((a, b) => dP(a) - dP(b)); if (dP(steps[0]) < dP(M)) target = steps[0]; }
+        else if (backingOff){ M.moveTimer = 40; steps.sort((a, b) => dP(b) - dP(a)); if (dP(steps[0]) > dP(M)) target = steps[0]; }
+        else if (fly){ const ft = flyTile(fly, web), dF = q => Math.abs(q.x - ft.x) + Math.abs(q.y - ft.y);   // v4.50: off to the fly
+          M.moveTimer = 34; steps.sort((a, b) => dF(a) - dF(b)); if (dF(steps[0]) < dF(M)) target = steps[0]; }
+        else if (!M.hunting){ M.moveTimer = 70; steps.sort((a, b) => dH(a) - dH(b)); if (dH(steps[0]) < dH(M)) target = steps[0]; }   // back home to the centre
+        else M.moveTimer = 10;
+        if (target && !(target.x === game.playerX && target.y === game.playerY && M.cooldown > 0)){ M.x = target.x; M.y = target.y; }
       }
     }
 
@@ -10978,6 +10990,13 @@ function initWildHorse(){
         !(game.playerX === game.holeX && game.playerY === game.holeY)) {
 
       mommaSpider.cooldown = 45; // prevents chain bites
+      // v4.35: one bite, then she lets go: you're cut free of the web, it can't grab you for 4 s,
+      // and she backs off belly-up for 6 s before she'll hunt again
+      if (!(activeShield > 0)){
+        mommaSpider.cooldown = 360; mommaSpider.hunting = false;
+        game.webStuck = false; game.webZone = null; game.webLocation = null; game.webGrace = 240;
+        setTimeout(() => { try { logEvent("info", "🕷️ She let go! Get out of her web!"); } catch(_){} }, 50);
+      }
 
       if (activeShield > 0){
         logEvent('info', 'Shield blocked Momma Spider!');
@@ -11005,217 +11024,186 @@ function initWildHorse(){
         }
 
         logEvent('bad', 'Momma spider wrapped ' + stolen + ' sticks! (threw them back on the board)');
-        setHud('MOMMA SPIDER!');
-
-        // Wrap sound (slightly heavier than small spider)
-        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-        const osc = audioCtx.createOscillator();
-        const gain = audioCtx.createGain();
-        osc.connect(gain);
-        gain.connect(audioCtx.destination);
-        osc.type = 'sawtooth';
-        osc.frequency.setValueAtTime(520, audioCtx.currentTime);
-        osc.frequency.exponentialRampToValueAtTime(120, audioCtx.currentTime + 0.28);
-        gain.gain.setValueAtTime(0.22, audioCtx.currentTime);
-        gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.28);
-        osc.start(audioCtx.currentTime);
-        osc.stop(audioCtx.currentTime + 0.28);
-
-        spawnSparks(game.playerX, game.playerY, 26, true);
+        // v4.42: near the end of the game, Momma doesn't stop at your sticks: she takes them AND bites (falls through)
         updateUI();
-        return;
       }
       game.lives--;
       logEvent('bad', 'Momma spider bite! -1 life');
-      setHud('MOMMA BITE!');
-          // Extra nasty spider-bite sting (doom chord + hiss + thump)
-          const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-
-          // Noise hiss (bite texture)
-          const dur = 0.28;
-          const buffer = audioCtx.createBuffer(1, Math.floor(audioCtx.sampleRate * dur), audioCtx.sampleRate);
-          const data = buffer.getChannelData(0);
-          for (let j = 0; j < data.length; j++){
-            data[j] = (Math.random() * 2 - 1) * (1 - (j / data.length));
-          }
-          const noise = audioCtx.createBufferSource();
-          noise.buffer = buffer;
-          const bp = audioCtx.createBiquadFilter();
-          bp.type = "bandpass";
-          bp.frequency.setValueAtTime(1200, audioCtx.currentTime);
-          bp.Q.setValueAtTime(0.9, audioCtx.currentTime);
-          const nGain = audioCtx.createGain();
-          noise.connect(bp);
-          bp.connect(nGain);
-          nGain.connect(audioCtx.destination);
-          nGain.gain.setValueAtTime(0.18, audioCtx.currentTime);
-          nGain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
-
-          // Quick low thump
-          const th = audioCtx.createOscillator();
-          const thG = audioCtx.createGain();
-          th.connect(thG);
-          thG.connect(audioCtx.destination);
-          th.type = "triangle";
-          th.frequency.setValueAtTime(110, audioCtx.currentTime);
-          th.frequency.exponentialRampToValueAtTime(55, audioCtx.currentTime + 0.12);
-          thG.gain.setValueAtTime(0.22, audioCtx.currentTime);
-          thG.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.12);
-
-          // Low ominous tone
-          const osc1 = audioCtx.createOscillator();
-          const gain1 = audioCtx.createGain();
-          osc1.connect(gain1);
-          gain1.connect(audioCtx.destination);
-          osc1.type = "sawtooth";
-          osc1.frequency.setValueAtTime(75, audioCtx.currentTime);
-          osc1.frequency.exponentialRampToValueAtTime(35, audioCtx.currentTime + 0.65);
-          gain1.gain.setValueAtTime(0.22, audioCtx.currentTime);
-          gain1.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.65);
-
-          // Mid creepy tone
-          const osc2 = audioCtx.createOscillator();
-          const gain2 = audioCtx.createGain();
-          osc2.connect(gain2);
-          gain2.connect(audioCtx.destination);
-          osc2.type = "square";
-          osc2.frequency.setValueAtTime(210, audioCtx.currentTime);
-          osc2.frequency.exponentialRampToValueAtTime(90, audioCtx.currentTime + 0.55);
-          gain2.gain.setValueAtTime(0.16, audioCtx.currentTime);
-          gain2.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.55);
-
-          // High screech (short)
-          const osc3 = audioCtx.createOscillator();
-          const gain3 = audioCtx.createGain();
-          osc3.connect(gain3);
-          gain3.connect(audioCtx.destination);
-          osc3.type = "sine";
-          osc3.frequency.setValueAtTime(1200, audioCtx.currentTime);
-          osc3.frequency.exponentialRampToValueAtTime(160, audioCtx.currentTime + 0.33);
-          gain3.gain.setValueAtTime(0.12, audioCtx.currentTime);
-          gain3.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.33);
-
-          noise.start(audioCtx.currentTime);
-          noise.stop(audioCtx.currentTime + dur);
-          th.start(audioCtx.currentTime);
-          th.stop(audioCtx.currentTime + 0.12);
-          osc1.start(audioCtx.currentTime);
-          osc1.stop(audioCtx.currentTime + 0.65);
-          osc2.start(audioCtx.currentTime);
-          osc2.stop(audioCtx.currentTime + 0.55);
-          osc3.start(audioCtx.currentTime);
-          osc3.stop(audioCtx.currentTime + 0.33);
+      setHud('MOMMA BITE!'); spiderBiteCut(true);
+          playSpiderBiteSfx(true);   // v4.39: new spider bite sound
       spawnSparks(game.playerX, game.playerY, 34, true);
       if (game.lives <= 0) gameOver();
       else updateUI();
     }
   }
 
-  function drawMommaSpider(){
-    // 2026-10-19 redraw: jointed legs with raised knees, big abdomen with an hourglass,
-    // fangs, and an 8-eye cluster. Same palette as the babies so she reads as their mom.
-    if (!mommaSpider) return;
-    const x = mommaSpider.x * TILE + TILE / 2;
-    const y = mommaSpider.y * TILE + TILE / 2;
-    const ph = mommaSpider.pulse;
-    const S = 2.2;                       // overall size (same footprint as before)
-    const breathe = 1 + Math.sin(ph * 0.5) * 0.03;
-
-    ctx.save();
-    ctx.translate(x, y);
-
-    // ground shadow
-    ctx.globalAlpha = 0.32;
-    ctx.fillStyle = '#000';
-    ctx.beginPath(); ctx.ellipse(0, 5 * S, 11 * S, 6 * S, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.globalAlpha = 1;
-
-    // ---- 8 jointed legs: hip -> knee (raised) -> foot ----
-    // [hipY, kneeX, kneeY, footX, footY] for the left side; right side mirrors.
-    const legs = [
-      [-4.5, -7.5, -10.5, -10.0, -14.0],   // front pair reaches forward
-      [-3.0, -9.5,  -6.0, -13.5,  -4.5],
-      [-1.0, -9.5,  -2.0, -13.5,   3.5],
-      [ 0.5, -7.5,   1.5, -10.5,  10.5]    // back pair trails behind
-    ];
-    ctx.lineCap = "round"; ctx.lineJoin = "round";
+  // v4.33 SPIDER GLOW-UP: realistic widow seen from above, head toward -y. Leg span ~±15 local units.
+  // kind "momma": glossy black widow with a red hourglass. kind "baby": a juvenile widow (tan, cream and orange bands).
+  // view: "back" (seen from above) or "belly" (momma hanging upside down in her web: hourglass and sternum showing)
+  // o (optional): { gait: leg-cycle phase (only advances while walking), walk: 0..1 how much she's walking,
+  //                curl: 0..1 legs drawn in (used mid-roll when Momma turns over) }
+  function drawSpiderArt(t, kind, view, o){
+    o = o || {}; const walk = o.walk === undefined ? 1 : o.walk, curl = o.curl || 0;
+    const P = ctx, baby = kind === "baby", belly = !baby && view === "belly";
+    // v4.38 roll: angle of her belly away from the viewer (0 = belly-up, PI = on her feet). The body stays round;
+    // only the legs swing over, and the markings slide around the curve of the body like a ball turning.
+    const RA = baby ? Math.PI : (o.roll !== undefined ? o.roll * Math.PI : (belly ? 0 : Math.PI));
+    const aBelly = RA, aBack = RA - Math.PI;
+    const mark = (a, W, fn) => { const c = Math.cos(a); if (c <= 0.03) return; P.save(); P.translate(Math.sin(a) * W, 0); P.scale(c, 1);
+      P.globalAlpha *= Math.min(1, c * 1.8); fn(); P.restore(); };
+    const cr = Math.cos(RA), legSX = baby ? 1 : (cr >= 0 ? 1 : -1) * Math.max(0.34, Math.abs(cr));
+    const legCol = baby ? "#6b4a2e" : "#101014", legHi = baby ? "#b8875a" : "#6a6a7c", joint = baby ? "#c9aa78" : "#34343f";
+    const taper = (a, b, w0, w1, col) => {
+      const ang = Math.atan2(b[1] - a[1], b[0] - a[0]) + Math.PI / 2, c = Math.cos(ang), s = Math.sin(ang);
+      P.fillStyle = col; P.beginPath();
+      P.moveTo(a[0] + c * w0 / 2, a[1] + s * w0 / 2); P.lineTo(b[0] + c * w1 / 2, b[1] + s * w1 / 2);
+      P.lineTo(b[0] - c * w1 / 2, b[1] - s * w1 / 2); P.lineTo(a[0] - c * w0 / 2, a[1] - s * w0 / 2); P.closePath(); P.fill();
+      P.beginPath(); P.arc(b[0], b[1], w1 / 2, 0, Math.PI * 2); P.fill();
+    };
+    // legs: [hipY, angle (deg, 0 = straight out, + = forward), femur, tibia, bend(deg)]
+    const LEGS = [[-4.0, 52, 7.2, 8.6, 26], [-3.0, 18, 6.6, 7.6, 22], [-1.8, -14, 6.4, 7.4, -18], [-0.8, -46, 7.2, 8.8, -24]];
+    const rot = (a, d) => [Math.cos(a) * d, Math.sin(a) * d];
+    P.save(); P.scale(legSX, 1);   // legs swing over as she rolls
     for (let side = -1; side <= 1; side += 2){
       for (let i = 0; i < 4; i++){
-        const L = legs[i];
-        const phase = ph + i * Math.PI / 2 + (side > 0 ? Math.PI : 0);
-        const lift = Math.sin(phase) * 1.2;          // walking bob at the knee
-        const sx = -side * 2.4 * S, sy = L[0] * S;   // hip on the body edge
-        const kx = -side * L[1] * S, ky = (L[2] - Math.abs(lift)) * S;
-        const fx = -side * L[3] * S + Math.cos(phase) * 0.6 * S, fy = L[4] * S;
-        // dark outline, then light leg on top (matches the babies' white legs)
-        ctx.strokeStyle = "rgba(10,4,16,0.9)"; ctx.lineWidth = 3.2;
-        ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(kx, ky); ctx.lineTo(fx, fy); ctx.stroke();
-        ctx.strokeStyle = "#e9e6f2"; ctx.lineWidth = 1.8;
-        ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(kx, ky); ctx.lineTo(fx, fy); ctx.stroke();
-        // knee joint
-        ctx.fillStyle = "#c9b8ff";
-        ctx.beginPath(); ctx.arc(kx, ky, 1.3, 0, Math.PI * 2); ctx.fill();
+        const L = LEGS[i], group = ((i + (side > 0 ? 1 : 0)) % 2), ph = (o.gait !== undefined ? o.gait : t * 5) + group * Math.PI;
+        const swing = Math.sin(ph) * 9 * walk, lift = Math.max(0, Math.cos(ph)) * 0.08 * walk;   // tetrapod gait (still when she's still)
+        const tapA = (o.tap && i === 0) ? o.tap * (10 + 14 * Math.max(0, Math.sin((o.tapT || 0) * 2.3 + (side > 0 ? 1.6 : 0)))) : (o.tap ? o.tap * 3 * Math.sin((o.tapT || 0) * 3.1 + i + side) : 0);
+        const a0 = (180 - (L[1] * (1 - 0.35 * curl) + swing + tapA)) * Math.PI / 180;      // left side points -x
+        const base = side < 0 ? a0 : Math.PI - a0, sgn = side < 0 ? 1 : -1;
+        const hip = [side * 2.4, L[0]];
+        const kd = rot(base, L[2] * (1 - lift) * (1 - 0.42 * curl)), knee = [hip[0] + kd[0], hip[1] - Math.abs(kd[1]) * Math.sign(Math.sin(a0)) * -1 * 0 + kd[1] * -1];
+        const a2 = base + sgn * (L[4] * (1 + 2.2 * curl) * Math.PI / 180) * -1;
+        const fd = rot(a2, L[3] * (1 - lift * 0.5) * (1 - 0.5 * curl)), foot = [knee[0] + fd[0], knee[1] - fd[1]];
+        if (!baby){ const rc = o.bold ? "rgba(190,160,245,.85)" : "rgba(165,130,225,.5)", rw = o.bold ? 0.5 : 0;
+          taper(hip, knee, 2.5 + rw, 2.1 + rw, rc); taper(knee, foot, 2.0 + rw, 1.1 + rw * 0.6, rc); }   // rim light so black legs read on the dark board
+        taper(hip, knee, baby ? 1.5 : 1.7, baby ? 1.2 : 1.35, legCol);
+        taper(knee, foot, baby ? 1.15 : 1.3, 0.45, legCol);
+        // top-light along the femur, joint bands
+        P.strokeStyle = legHi; P.lineWidth = 0.4; P.globalAlpha = 0.8;
+        P.beginPath(); P.moveTo(hip[0], hip[1] - 0.3); P.lineTo(knee[0], knee[1] - 0.3); P.stroke(); P.globalAlpha = 1;
+        P.fillStyle = joint; P.beginPath(); P.arc(knee[0], knee[1], baby ? 0.55 : 0.7, 0, Math.PI * 2); P.fill();
+        if (baby){ const m = [(knee[0] + foot[0]) / 2, (knee[1] + foot[1]) / 2]; P.beginPath(); P.arc(m[0], m[1], 0.4, 0, Math.PI * 2); P.fill(); }
+        // fine hairs
+        P.strokeStyle = baby ? "rgba(230,200,150,.55)" : "rgba(120,120,140,.5)"; P.lineWidth = 0.2;
+        for (let k = 1; k < 4; k++){ const q = k / 4, hx = knee[0] + (foot[0] - knee[0]) * q, hy = knee[1] + (foot[1] - knee[1]) * q;
+          P.beginPath(); P.moveTo(hx, hy); P.lineTo(hx + side * 0.6, hy - 0.5); P.stroke(); }
       }
     }
-
-    // ---- abdomen (big, behind) ----
-    ctx.save();
-    ctx.translate(0, 4.5 * S);
-    ctx.scale(breathe, breathe);
-    const ab = ctx.createRadialGradient(-2 * S, -2 * S, 1, 0, 0, 7 * S);
-    ab.addColorStop(0, "#3b2257");
-    ab.addColorStop(1, "#140a1d");
-    ctx.fillStyle = ab;
-    ctx.strokeStyle = "#8b5cf6";
-    ctx.lineWidth = 2;
-    ctx.shadowColor = "#8b5cf6"; ctx.shadowBlur = 8;
-    ctx.beginPath(); ctx.ellipse(0, 0, 6.2 * S, 7 * S, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    ctx.shadowBlur = 0;
-    // fuzz
-    ctx.strokeStyle = "rgba(139,92,246,0.55)"; ctx.lineWidth = 1;
-    for (let k = 0; k < 22; k++){
-      const a = (Math.PI * 2 / 22) * k;
-      const r1 = 6.4 * S, r2 = 7.4 * S;
-      ctx.beginPath();
-      ctx.moveTo(Math.cos(a) * r1 * 0.94, Math.sin(a) * r1);
-      ctx.lineTo(Math.cos(a) * r2 * 0.94, Math.sin(a) * r2);
-      ctx.stroke();
+    P.restore();
+    // abdomen
+    const AY = baby ? 4.6 : 5.6, RX = baby ? 4.0 : 5.6, RY = baby ? 5.0 : 6.8, br = 1 + Math.sin(t * 1.3) * 0.02;
+    P.save(); P.translate(0, AY); P.scale(br, br);
+    if (!baby){ P.shadowColor = "rgba(139,92,246,.55)"; P.shadowBlur = 6; }
+    const ag = P.createRadialGradient(-RX * 0.35, -RY * 0.35, 0.5, 0, 0, RY * 1.1);
+    if (baby){ ag.addColorStop(0, "#c9a170"); ag.addColorStop(0.6, "#8a6038"); ag.addColorStop(1, "#4a3018"); }
+    else { ag.addColorStop(0, "#3a3a44"); ag.addColorStop(0.35, "#121216"); ag.addColorStop(1, "#050507"); }
+    P.fillStyle = ag; P.beginPath(); P.ellipse(0, 0, RX, RY, 0, 0, Math.PI * 2); P.fill(); P.shadowBlur = 0;
+    if (baby){
+      // juvenile widow banding: cream stripes and orange-red dots down the back
+      P.strokeStyle = "rgba(245,230,200,.85)"; P.lineWidth = 0.7;
+      for (let k = -2; k <= 2; k++){ P.beginPath(); P.ellipse(0, k * 1.8, RX * 0.85 * Math.sqrt(1 - (k * 1.8 / RY) ** 2), 0.6, 0, Math.PI * 0.1, Math.PI * 0.9); P.stroke(); }
+      P.fillStyle = "#e0582a"; for (let k = -1; k <= 2; k++){ P.beginPath(); P.arc(0, k * 1.8 + 0.4, 0.55, 0, Math.PI * 2); P.fill(); }
+      P.strokeStyle = "rgba(240,220,180,.45)"; P.lineWidth = 0.2;
+      for (let k = 0; k < 26; k++){ const a = k / 26 * Math.PI * 2; P.beginPath(); P.moveTo(Math.cos(a) * RX * 0.95, Math.sin(a) * RY * 0.95); P.lineTo(Math.cos(a) * RX * 1.12, Math.sin(a) * RY * 1.08); P.stroke(); }
+    } else {
+      // glossy highlight and the red hourglass
+      P.fillStyle = "rgba(255,255,255,.22)"; P.beginPath(); P.ellipse(-RX * 0.35, -RY * 0.4, RX * 0.32, RY * 0.18, -0.5, 0, Math.PI * 2); P.fill();
+      P.fillStyle = "rgba(255,255,255,.55)"; P.beginPath(); P.ellipse(-RX * 0.42, -RY * 0.46, RX * 0.1, RY * 0.05, -0.5, 0, Math.PI * 2); P.fill();
+      const hg = 0.85 + 0.15 * Math.sin(t * 2);
+      P.save(); P.beginPath(); P.ellipse(0, 0, RX, RY, 0, 0, Math.PI * 2); P.clip();
+      P.fillStyle = `rgba(220,24,32,${hg})`; P.shadowColor = "rgba(255,40,40,.6)";
+      mark(aBack, RX * 0.85, () => {   // her back: the small red patch above the spinnerets (true to life)
+        P.shadowBlur = 1.5; P.beginPath(); P.moveTo(0, RY - 2.6); P.quadraticCurveTo(0.75, RY - 1.9, 0, RY - 1.2); P.quadraticCurveTo(-0.75, RY - 1.9, 0, RY - 2.6); P.fill();
+        P.globalAlpha *= 0.8; P.beginPath(); P.arc(0, RY - 3.4, 0.32, 0, Math.PI * 2); P.fill(); P.shadowBlur = 0; });
+      mark(aBelly, RX * 0.85, () => {   // her belly: the hourglass
+        P.shadowBlur = 3;
+        P.beginPath(); P.moveTo(-1.6, -2.4); P.quadraticCurveTo(0, -1.6, 1.6, -2.4); P.quadraticCurveTo(0.3, -0.4, 0, 0); P.quadraticCurveTo(0.3, 0.4, 1.6, 2.4);
+        P.quadraticCurveTo(0, 1.6, -1.6, 2.4); P.quadraticCurveTo(-0.3, 0.4, 0, 0); P.quadraticCurveTo(-0.3, -0.4, -1.6, -2.4); P.closePath(); P.fill(); P.shadowBlur = 0; });
+      P.restore();
     }
-    // hourglass marking
-    const glow = 0.75 + 0.25 * Math.sin(ph * 2);
-    ctx.fillStyle = `rgba(196,140,255,${glow})`;
-    ctx.beginPath();
-    ctx.moveTo(-2.2 * S, -3 * S); ctx.lineTo(2.2 * S, -3 * S); ctx.lineTo(0, 0);
-    ctx.lineTo(2.2 * S, 3 * S); ctx.lineTo(-2.2 * S, 3 * S); ctx.lineTo(0, 0);
-    ctx.closePath(); ctx.fill();
-    ctx.restore();
+    P.fillStyle = baby ? "#3a2410" : "#000"; P.beginPath(); P.ellipse(0, RY - 0.3, 0.8, 0.6, 0, 0, Math.PI * 2); P.fill();   // spinnerets
+    P.restore();
+    // pedicel
+    P.fillStyle = baby ? "#4a3018" : "#0a0a0c"; P.beginPath(); P.ellipse(0, -0.6, 0.9, 0.8, 0, 0, Math.PI * 2); P.fill();
+    // cephalothorax
+    const cg = P.createRadialGradient(-0.8, -4.2, 0.3, 0, -2.8, 4);
+    if (baby){ cg.addColorStop(0, "#a07848"); cg.addColorStop(1, "#4a3018"); } else { cg.addColorStop(0, "#3c3c46"); cg.addColorStop(1, "#08080a"); }
+    P.fillStyle = cg; P.beginPath(); P.ellipse(0, -3.0, 2.9, 3.3, 0, 0, Math.PI * 2); P.fill();
+    P.save(); P.beginPath(); P.ellipse(0, -3.0, 2.9, 3.3, 0, 0, Math.PI * 2); P.clip();
+    mark(baby ? -9 : aBelly, 2.3, () => {
+      // underside: heart-shaped sternum ringed by the leg bases (coxae); no eyes from below
+      P.fillStyle = "#1d1d24"; P.beginPath(); P.moveTo(0, -5.2); P.bezierCurveTo(2.4, -5.0, 2.2, -1.8, 0, -0.9); P.bezierCurveTo(-2.2, -1.8, -2.4, -5.0, 0, -5.2); P.fill();
+      P.fillStyle = "rgba(255,255,255,.12)"; P.beginPath(); P.ellipse(-0.6, -3.9, 0.6, 1.0, -0.3, 0, Math.PI * 2); P.fill();
+      P.fillStyle = "#16161c"; for (const hy of [-4.0, -3.0, -1.8, -0.8]) for (const sd of [-1, 1]){ P.beginPath(); P.ellipse(sd * 2.3, hy, 0.75, 0.5, 0, 0, Math.PI * 2); P.fill(); }
+    });
+    mark(aBack, 2.3, () => {
+    P.strokeStyle = baby ? "rgba(60,35,15,.6)" : "rgba(90,90,110,.35)"; P.lineWidth = 0.25;   // radial grooves
+    for (let k = 0; k < 6; k++){ const a = -Math.PI / 2 + (k - 2.5) * 0.55; P.beginPath(); P.moveTo(0, -2.6); P.lineTo(Math.cos(a) * 2.4, -2.6 + Math.sin(a) * 2.6 + 0.6); P.stroke(); }
+    });
+    P.restore();
+    // pedipalps (little feelers)
+    const pw = Math.sin(t * 3) * 0.4 * walk;
+    for (let sd = -1; sd <= 1; sd += 2){ taper([sd * 1.1, -5.4], [sd * 2.0, -7.0 + pw * sd], 0.9, 0.7, legCol); taper([sd * 2.0, -7.0 + pw * sd], [sd * 1.7, -8.2 + pw * sd], 0.7, 0.55, legCol); }
+    // chelicerae + fangs
+    P.fillStyle = baby ? "#5a3a1c" : "#0c0c10";
+    for (let sd = -1; sd <= 1; sd += 2){ P.beginPath(); P.ellipse(sd * 0.6, -6.0, 0.75, 1.0, 0, 0, Math.PI * 2); P.fill(); }
+    P.strokeStyle = baby ? "#d9b98a" : "#7a7a86"; P.lineWidth = 0.35;
+    for (let sd = -1; sd <= 1; sd += 2){ P.beginPath(); P.moveTo(sd * 0.7, -6.8); P.quadraticCurveTo(sd * 0.9, -7.6, sd * 0.25, -7.7); P.stroke(); }
+    // eyes: 8, two rows; glossy with a glint
+    if (Math.cos(aBack) <= 0.03) return;
+    P.save(); P.translate(Math.sin(aBack) * 1.8, 0); P.scale(Math.cos(aBack), 1); P.globalAlpha *= Math.min(1, Math.cos(aBack) * 1.8);
+    const eyes = [[-0.55, -5.2, 0.42], [0.55, -5.2, 0.42], [-1.35, -5.0, 0.3], [1.35, -5.0, 0.3], [-0.5, -4.5, 0.3], [0.5, -4.5, 0.3], [-1.25, -4.4, 0.26], [1.25, -4.4, 0.26]];
+    P.fillStyle = baby ? "#1a0a08" : "#b0101a"; if (!baby){ P.shadowColor = "rgba(255,0,0,.8)"; P.shadowBlur = 2.5; }
+    for (const e of eyes){ P.beginPath(); P.arc(e[0], e[1], e[2], 0, Math.PI * 2); P.fill(); }
+    P.shadowBlur = 0; P.fillStyle = "rgba(255,255,255,.85)";
+    for (const e of eyes.slice(0, 4)){ P.beginPath(); P.arc(e[0] - e[2] * 0.3, e[1] - e[2] * 0.3, e[2] * 0.32, 0, Math.PI * 2); P.fill(); }
+    P.restore();
+  }
 
-    // ---- head / cephalothorax ----
-    ctx.fillStyle = "#24132f";
-    ctx.strokeStyle = "#8b5cf6";
-    ctx.lineWidth = 1.5;
-    ctx.beginPath(); ctx.ellipse(0, -3.2 * S, 3.4 * S, 3.0 * S, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-
-    // fangs
-    ctx.strokeStyle = "#e9e6f2"; ctx.lineWidth = 1.6;
-    for (let side = -1; side <= 1; side += 2){
-      ctx.beginPath();
-      ctx.moveTo(side * 1.0 * S, -5.6 * S);
-      ctx.quadraticCurveTo(side * 1.6 * S, -7.0 * S, side * 0.6 * S, -7.6 * S);
-      ctx.stroke();
+  function drawMommaSpider(){
+    // v4.33: realistic black widow (drawSpiderArt). Same footprint as before (~2.5 squares of leg span).
+    if (!mommaSpider) return;
+    const M = mommaSpider;
+    if (M.rx === undefined || Math.abs(M.x - M.rx) + Math.abs(M.y - M.ry) > 3){ M.rx = M.x; M.ry = M.y; M.rot = M.rot || 0; }
+    const mdx = M.x - M.rx, mdy = M.y - M.ry, moving = Math.abs(mdx) + Math.abs(mdy) > 0.03;
+    // v4.35: she turns to face where she's crawling, or faces you while she's hunting
+    let want = M.rot;
+    if (moving) want = Math.atan2(mdy, mdx) + Math.PI / 2;
+    else if (M.hunting || M.alert) want = Math.atan2(game.playerY - M.y, game.playerX - M.x) + Math.PI / 2;
+    let dr = ((want - M.rot + Math.PI * 3) % (Math.PI * 2)) - Math.PI; if (!M.wrapping) M.rot += dr * (M.alert && !M.hunting ? 0.06 : 0.18);   // v4.43: a slow, deliberate turn toward you
+    const gk = M.hunting ? 0.32 : 0.06; if (!M.wrapping){ M.rx += mdx * gk; M.ry += mdy * gk; }   // v4.44: a fast lunge when she hunts
+    if (M.wrapping && flies.includes(M.wrapping)){   // v4.52: she turns her back to the fly and wraps it with her hind legs and spinnerets
+      const fx = M.wrapping.x / TILE - 0.5, fy = M.wrapping.y / TILE - 0.5;
+      const want = Math.atan2(fy - M.ry, fx - M.rx) + Math.PI / 2 + Math.PI;   // head pointing AWAY from the fly
+      M.rot += (((want - M.rot + Math.PI * 3) % (Math.PI * 2)) - Math.PI) * 0.1;
+      const tail = 1.12, tx = Math.sin(M.rot) * tail, ty = -Math.cos(M.rot) * tail;   // the abdomen tip sits on the fly
+      M.rx += (fx + tx - M.rx) * 0.1; M.ry += (fy + ty - M.ry) * 0.1;
+      M.spinX = (M.rx + 0.5) * TILE - Math.sin(M.rot) * 31; M.spinY = (M.ry + 0.5) * TILE + Math.cos(M.rot) * 31; }
+    const x = M.rx * TILE + TILE / 2, y = M.ry * TILE + TILE / 2;
+    ctx.save(); ctx.translate(x, y);
+    ctx.globalAlpha = 0.3; ctx.fillStyle = '#000'; ctx.beginPath(); ctx.ellipse(0, 6, 22, 14, 0, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1;
+    // v4.37: an organic turn: she draws her legs in, rolls over (with a slight tilt and lift), then spreads them again.
+    // Legs only walk while she's actually moving; sitting in the web she's dead still.
+    const p = M.flip || 0, e = p * p * (3 - 2 * p), mid = Math.sin(e * Math.PI);
+    const moved = Math.abs(mdx * gk) + Math.abs(mdy * gk);
+    M.gait = (M.gait || 0) + moved * Math.PI * 2 * 1.3;
+    M.walkAmt = (M.walkAmt || 0) + (Math.min(1, moved * 40) - (M.walkAmt || 0)) * 0.15;
+    // v4.43: agitated (you're one square off her web): legs flex in place, front legs tap, body sways toward you
+    M.agit = (M.agit || 0) + (((M.alert || M.wrapping) && !moving ? 1 : 0) - (M.agit || 0)) * 0.06;   // v4.50: legs busy while she wraps
+    let agX = 0, agY = 0;
+    if (M.agit > 0.01){
+      M.agitT = (M.agitT || 0) + 0.11;
+      const ang = Math.atan2(game.playerY - M.y, game.playerX - M.x), lean = M.wrapping ? 0 : (0.25 + 0.12 * Math.sin(M.agitT * 0.7)) * TILE * M.agit;   // no lean while wrapping
+      agX = Math.cos(ang) * lean + Math.sin(M.agitT * 1.7) * 1.2 * M.agit; agY = Math.sin(ang) * lean + Math.cos(M.agitT * 1.3) * 1.2 * M.agit;
     }
-
-    // 8 red eyes: two big, six small
-    ctx.fillStyle = "#ff2a2a"; ctx.shadowColor = "#ff0000"; ctx.shadowBlur = 6;
-    const eyes = [[-1.1,-4.5,0.75],[1.1,-4.5,0.75],[-2.2,-3.9,0.45],[2.2,-3.9,0.45],
-                  [-0.5,-3.6,0.4],[0.5,-3.6,0.4],[-1.7,-3.0,0.35],[1.7,-3.0,0.35]];
-    for (const e of eyes){ ctx.beginPath(); ctx.arc(e[0] * S, e[1] * S, e[2] * S, 0, Math.PI * 2); ctx.fill(); }
-    ctx.shadowBlur = 0;
-    // tiny eye glints
-    ctx.fillStyle = "rgba(255,255,255,0.8)";
-    ctx.beginPath(); ctx.arc(-1.3 * S, -4.7 * S, 0.22 * S, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.arc(0.9 * S, -4.7 * S, 0.22 * S, 0, Math.PI * 2); ctx.fill();
-
+    // v4.39: a soft dark halo under her so her black legs read against the bright silk
+    const halo = ctx.createRadialGradient(0, 0, 4, 0, 0, 44); halo.addColorStop(0, "rgba(6,4,12,0.75)"); halo.addColorStop(0.6, "rgba(6,4,12,0.45)"); halo.addColorStop(1, "rgba(6,4,12,0)");
+    ctx.translate(agX, agY);
+    ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(0, 0, 44, 0, Math.PI * 2); ctx.fill();
+    ctx.rotate(M.rot); ctx.scale(2.6, 2.6);
+    drawSpiderArt(M.pulse * 0.25, "momma", "belly", { gait: M.gait + (M.agitT || 0) * 0.9 * M.agit, walk: Math.max(M.walkAmt, 0.45 * M.agit), bold: true,
+      tap: M.agit, tapT: M.agitT || 0 });
     ctx.restore();
   }
 
@@ -11223,6 +11211,7 @@ function updateSpiderWebs(){
     for(let web of spiderWebs){
       web.pulse = (web.pulse + 0.05) % (Math.PI * 2);
     }
+    if (game.webGrace > 0){ game.webGrace--; return; }   // v4.35: just bitten: the web can't grab you for a moment
     
     // Check if player is in any web
     for(let web of spiderWebs){
@@ -11251,7 +11240,7 @@ function updateSpiderWebs(){
       }
       
       // Determine if center or edge
-      const isCenter = (web.size === 3 && 
+      const isCenter = ((web.size === 3 || web.size === 5) && 
                        game.playerX === web.centerX && 
                        game.playerY === web.centerY);
       
@@ -11280,7 +11269,9 @@ function updateSpiderWebs(){
     }
   }
   
+  function webHome(web){ return web.size === 2 ? { x: web.centerX, y: web.centerY } : { x: web.centerX, y: web.centerY }; }
   function isInWeb(x, y, web){
+    if (web.size === 5) return x >= web.centerX - 2 && x <= web.centerX + 2 && y >= web.centerY - 2 && y <= web.centerY + 2;   // v4.36: Momma's big web
     if(web.size === 1){
       return x === web.centerX && y === web.centerY;
     } else if(web.size === 2){
@@ -11295,32 +11286,348 @@ function updateSpiderWebs(){
     return false;
   }
   
-  function drawSpiderWebs(){
-    for(let web of spiderWebs){
-      const pulse = Math.sin(web.pulse) * 0.3 + 0.7;
-      const shimmer = Math.sin(web.pulse * 2) * 0.15 + 0.85;
-      
-      ctx.save();
-      
-      if(web.size === 1){
-        // Small 1x1 web - elegant corner web
-        const x = web.centerX * TILE + TILE / 2;
-        const y = web.centerY * TILE + TILE / 2;
-        const zoneKey = `${web.centerX},${web.centerY}`;
-        
-        if(!web.zones.includes(zoneKey)){
-          drawSmallWeb(x, y, pulse, shimmer, web.pulse);
-        }
-      } else if(web.size === 2){
-        drawLargeWeb(web, pulse, shimmer, 2);
-      } else if(web.size === 3){
-        drawLargeWeb(web, pulse, shimmer, 3);
+  // v4.35 NATURAL WEBS: each web gets its own irregular orb (uneven spokes, sagging capture spiral with gaps,
+  // anchor threads, dew). Drawn once to an offscreen canvas and cached; redrawn only when a patch gets torn.
+  function webRand(seed){ let s = seed >>> 0 || 1; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
+  function webGeom(web){
+    if (web.geo) return web.geo;
+    const R = webRand((web.centerX * 73856093) ^ (web.centerY * 19349663) ^ (web.size * 83492791));
+    const momma = mommaSpider && mommaSpider.webRef === web;
+    const tiles = web.size, cx = (web.size === 2 ? web.centerX + 1 : web.centerX + 0.5) * TILE, cy = (web.size === 2 ? web.centerY + 1 : web.centerY + 0.5) * TILE;
+    const bigWeb = web.size === 5;
+    const base = web.size === 5 ? TILE * 3.3 : web.size === 3 ? TILE * 1.95 : web.size === 2 ? TILE * 1.05 * (0.85 + R() * 0.3) : TILE * 0.5 * (0.8 + R() * 0.4);
+    const n = web.size === 5 ? 28 : web.size === 3 ? 22 : web.size === 2 ? 15 + Math.floor(R() * 4) : 9 + Math.floor(R() * 4);
+    const rot = R() * Math.PI * 2, squash = 0.82 + R() * 0.3, hubX = web.size === 5 ? 0 : (R() - 0.5) * base * 0.18, hubY = web.size === 5 ? 0 : (R() - 0.5) * base * 0.18 - base * 0.05;
+    const spokes = [];
+    for (let i = 0; i < n; i++){
+      const a = rot + (i + (R() - 0.5) * 0.55) / n * Math.PI * 2;
+      const len = base * (0.72 + R() * 0.34) * (1 + 0.12 * Math.sin(a * 2 + rot));
+      spokes.push({ a, x: Math.cos(a) * len, y: Math.sin(a) * len * squash, len });
+    }
+    const rings = web.size === 5 ? 22 : web.size === 3 ? 15 : web.size === 2 ? 9 + Math.floor(R() * 3) : 5 + Math.floor(R() * 2);
+    const gaps = new Set(); for (let k = 0; k < rings * n * (web.size === 1 ? 0.1 : 0.06); k++) gaps.add(Math.floor(R() * rings) * 100 + Math.floor(R() * n));
+    const anchors = []; for (let i = 0; i < n; i += 2 + Math.floor(R() * 3)) anchors.push({ i, ext: base * (0.25 + R() * 0.45), bend: (R() - 0.5) * 0.4 });
+    const dew = []; for (let k = 0; k < (web.size === 5 ? 14 : web.size === 3 ? 8 : web.size === 2 ? 4 : 0); k++) dew.push({ i: Math.floor(R() * n), f: 0.25 + R() * 0.7, ph: R() * 6.28 });   // v4.48: subtler dew
+    const pad = base * 1.8;
+    return (web.geo = { cx, cy, base, n, spokes, hubX, hubY, rings, gaps, anchors, dew, pad, momma, zonesKey: "" });
+  }
+  function webRenderCache(web){
+    const G = webGeom(web), key = web.zones.join("|");
+    if (G.cv && G.zonesKey === key) return G;
+    const SC = 2, W = Math.ceil(G.pad * 2 * SC), cv = G.cv || document.createElement("canvas"); cv.width = W; cv.height = W;
+    const g = cv.getContext("2d"); g.setTransform(SC, 0, 0, SC, G.pad * SC, G.pad * SC); g.clearRect(-G.pad, -G.pad, G.pad * 2, G.pad * 2);
+    const R = webRand(web.centerX * 31 + web.centerY * 977 + 5);
+    // torn patches: clip them out, so the gap is real
+    // v4.42: torn patches are ragged holes (not neat squares): a jagged blob per tear, seeded so it doesn't flicker
+    const tearShape = (zx, zy) => { const r = webRand(zx * 7919 + zy * 104729 + 11), cx0 = (zx + 0.5) * TILE - G.cx + (r() - 0.5) * 6, cy0 = (zy + 0.5) * TILE - G.cy + (r() - 0.5) * 6, pts = [];
+      const n = 13, rad = TILE * (0.5 + r() * 0.2);
+      for (let k = 0; k < n; k++){ const a = k / n * Math.PI * 2 + (r() - 0.5) * 0.35, rr = rad * (0.62 + r() * 0.62); pts.push([cx0 + Math.cos(a) * rr, cy0 + Math.sin(a) * rr * (0.8 + r() * 0.3)]); }
+      return pts; };
+    const tears = web.zones.map(z => { const [zx, zy] = z.split(",").map(Number); return tearShape(zx, zy); });
+    if (tears.length){
+      g.save(); g.beginPath(); g.rect(-G.pad, -G.pad, G.pad * 2, G.pad * 2);
+      for (const pts of tears){ g.moveTo(pts[0][0], pts[0][1]); for (const q of pts.slice(1)) g.lineTo(q[0], q[1]); g.closePath(); }
+      g.clip("evenodd");
+    }
+    const thread = G.momma ? "rgba(232,230,245,0.62)" : "rgba(222,222,238,0.5)", lw = G.momma ? 0.55 : 0.45;
+    g.lineCap = "round"; g.strokeStyle = thread; g.lineWidth = lw;
+    const S = G.spokes, n = G.n, hx = G.hubX, hy = G.hubY;
+    // frame threads between spoke ends, and anchor lines out to the "branches"
+    g.beginPath(); for (let i = 0; i <= n; i++){ const p = S[i % n]; i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y); } g.stroke();
+    g.lineWidth = lw * 1.1;
+    for (const an of G.anchors){ const p = S[an.i], a = p.a + an.bend; g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(p.x + Math.cos(a) * an.ext, p.y + Math.sin(a) * an.ext); g.stroke(); }
+    // spokes (radials)
+    g.lineWidth = lw; g.beginPath(); for (const p of S){ g.moveTo(hx, hy); g.lineTo(p.x, p.y); } g.stroke();
+    // capture spiral: sagging arcs between neighbouring spokes, a few gaps where it broke or was never finished
+    g.lineWidth = lw * 0.85; g.strokeStyle = G.momma ? "rgba(236,234,248,0.55)" : "rgba(225,225,240,0.45)";
+    g.beginPath();
+    for (let k = 0; k < G.rings; k++){
+      const f0 = 0.2 + (k / G.rings) * 0.78;
+      for (let i = 0; i < n; i++){
+        if (G.gaps.has(k * 100 + i)) continue;
+        const a = S[i], b = S[(i + 1) % n], fa = f0 + (R() - 0.5) * 0.025, fb = f0 + (R() - 0.5) * 0.025 + 0.78 / G.rings / n;
+        const ax = hx + (a.x - hx) * fa, ay = hy + (a.y - hy) * fa, bx = hx + (b.x - hx) * fb, by = hy + (b.y - hy) * fb;
+        const mx = (ax + bx) / 2, my = (ay + by) / 2, sag = 0.9 - 0.06 * R();
+        g.moveTo(ax, ay); g.quadraticCurveTo(hx + (mx - hx) * sag, hy + (my - hy) * sag + 0.25, bx, by);
       }
-      
-      ctx.restore();
+    }
+    g.stroke();
+    // hub: a small tangled mesh
+    g.lineWidth = lw * 0.8; g.beginPath();
+    for (let k = 0; k < 7; k++){ const a1 = R() * 6.28, a2 = a1 + 1 + R() * 2, r1 = G.base * 0.05 + R() * G.base * 0.1, r2 = G.base * 0.05 + R() * G.base * 0.1;
+      g.moveTo(hx + Math.cos(a1) * r1, hy + Math.sin(a1) * r1); g.lineTo(hx + Math.cos(a2) * r2, hy + Math.sin(a2) * r2); }
+    g.stroke();
+    if (tears.length){
+      g.restore();
+      // loose silk: broken strands curling into each hole from its ragged edge
+      g.strokeStyle = G.momma ? "rgba(232,230,245,0.5)" : "rgba(222,222,238,0.42)"; g.lineWidth = lw * 0.8;
+      tears.forEach((pts, ti) => { const r = webRand(ti * 977 + 3);
+        let cx0 = 0, cy0 = 0; pts.forEach(q => { cx0 += q[0]; cy0 += q[1]; }); cx0 /= pts.length; cy0 /= pts.length;
+        for (let k = 0; k < pts.length; k++){ if (r() < 0.45) continue; const q = pts[k], f = 0.25 + r() * 0.35;
+          const ex = q[0] + (cx0 - q[0]) * f, ey = q[1] + (cy0 - q[1]) * f + 1.5 + r() * 2.5;
+          g.beginPath(); g.moveTo(q[0], q[1]); g.quadraticCurveTo((q[0] + ex) / 2 + (r() - 0.5) * 3, (q[1] + ey) / 2 + 2, ex, ey); g.stroke(); } });
+    }
+    G.zonesKey = key; G.cv = cv; G.SC = SC; return G;
+  }
+  function drawNaturalWeb(web){
+    if (web.size > 1 && checkAllZonesBroken(web, web.size)) return;
+    if (web.size === 1 && web.zones.includes(`${web.centerX},${web.centerY}`)) return;
+    const G = webRenderCache(web), sh = 0.85 + 0.15 * Math.sin(web.pulse * 2);
+    ctx.save();
+    if (G.momma){ ctx.globalAlpha = 0.10; const gl = ctx.createRadialGradient(G.cx, G.cy, 0, G.cx, G.cy, G.base * 1.1); gl.addColorStop(0, "rgba(139,92,246,0.6)"); gl.addColorStop(1, "rgba(139,92,246,0)"); ctx.fillStyle = gl; ctx.fillRect(G.cx - G.base * 1.2, G.cy - G.base * 1.2, G.base * 2.4, G.base * 2.4); }
+    ctx.globalAlpha = sh; ctx.drawImage(G.cv, G.cx - G.pad, G.cy - G.pad, G.pad * 2, G.pad * 2);
+    // dew drops catching the light
+    for (const d of G.dew){
+      const p = G.spokes[d.i], x = G.cx + G.hubX + (p.x - G.hubX) * d.f, y = G.cy + G.hubY + (p.y - G.hubY) * d.f;
+      if (web.zones.includes(`${Math.floor(x / TILE)},${Math.floor(y / TILE)}`)) continue;
+      const tw = Math.max(0, Math.sin(web.pulse * 1.2 + d.ph));
+      ctx.globalAlpha = 0.18 + 0.45 * tw * tw; ctx.fillStyle = "rgba(225,238,255,0.9)"; ctx.beginPath(); ctx.arc(x, y, 0.45 + tw * 0.3, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // ================================================================
+  // v4.48 FLIES (Spider Stick): a couple of houseflies zig-zag around the board, just for flavour and distraction.
+  // Blunder into a web and a fly gets stuck, struggles and buzzes for a few seconds, then ends up as a silk-wrapped
+  // bundle hanging in that web. If it's Momma's web, she turns toward it and her legs twitch. A new fly turns up later.
+  // ================================================================
+  let flies = [], flyRespawnT = 0, flyBuzzAt = 0;
+  function newFly(){
+    const edge = randInt(0, 3), W = GRID_W * TILE, H = GRID_H * TILE;
+    const x = edge === 0 ? -8 : edge === 1 ? W + 8 : randInt(20, W - 20), y = edge === 2 ? -8 : edge === 3 ? H + 8 : randInt(20, H - 20);
+    return { x, y, vx: 0, vy: 0, tx: randInt(40, W - 40), ty: randInt(40, H - 40), hover: 0, t: Math.random() * 10, stuck: null, ignoreWebT: 90 };
+  }
+  function initFlies(){ flies = [newFly(), newFly()]; flyRespawnT = 0; }
+  function updateFlies(){
+    if (!flies.length && flyRespawnT <= 0 && currentLevelTheme().name === "Spider Stick") initFlies();
+    const W = GRID_W * TILE, H = GRID_H * TILE;
+    for (let i = flies.length - 1; i >= 0; i--){
+      const f = flies[i]; f.t += 1 / 60;
+      if (f.stuck){
+        f.stuck.t++;
+        // v4.50: a spider has to wrap it. While a spider sits on it, the silk builds up over ~2.5 s.
+        const sp = f.wrapBy, ft = flyTile(f, f.stuck.web);
+        if (sp && sp.x === ft.x && sp.y === ft.y && (sp.wrapping === f)){
+          f.wrapT = (f.wrapT || 0) + 1;
+          if (f.wrapT >= 150){
+            const w = f.stuck.web; w.prey = w.prey || []; if (w.prey.length >= 3) w.prey.shift();
+            w.prey.push({ x: f.x, y: f.y, rot: Math.random() * 6.28, s: 0.9 + Math.random() * 0.3 });
+            sp.wrapping = null; flies.splice(i, 1); flyRespawnT = randInt(360, 720); continue;
+          }
+        } else if (f.wrapT > 0) f.wrapT = Math.max(0, f.wrapT - 0.5);
+        // nobody came for it in ~20 s: it tears free and buzzes off
+        if (f.stuck.t > (f.wrapBy ? 2700 : 1200) && !(f.wrapT > 0)){ if (f.wrapBy) f.wrapBy.wrapping = null; f.wrapBy = null; f.stuck = null; f.ignoreWebT = 240; f.vy = -2; f.tx = randInt(40, W - 40); f.ty = randInt(40, H - 40); }   // 20 s alone, or 45 s if a spider is on its way
+        continue;
+      }
+      if (f.ignoreWebT > 0) f.ignoreWebT--;
+      // housefly flight: dart toward a point, hover a moment, pick a new point; plus a constant jitter
+      if (f.hover > 0){ f.hover--; f.vx *= 0.8; f.vy *= 0.8; }
+      else {
+        const dx = f.tx - f.x, dy = f.ty - f.y, d = Math.hypot(dx, dy);
+        if (d < 10){ f.hover = Math.random() < 0.5 ? randInt(20, 70) : 0; f.tx = Math.max(20, Math.min(W - 20, f.x + randInt(-160, 160))); f.ty = Math.max(20, Math.min(H - 20, f.y + randInt(-160, 160))); }
+        else { f.vx += dx / d * 0.35; f.vy += dy / d * 0.35; }
+      }
+      f.vx += (Math.random() - 0.5) * 0.9; f.vy += (Math.random() - 0.5) * 0.9;
+      const sp = Math.hypot(f.vx, f.vy), mx = 3.2; if (sp > mx){ f.vx *= mx / sp; f.vy *= mx / sp; }
+      f.vx *= 0.94; f.vy *= 0.94; f.x += f.vx; f.y += f.vy;
+      // webs catch flies (not instantly: a chance each frame while it's over the silk)
+      if (!f.ignoreWebT) for (const w of spiderWebs){
+        const G = webGeom(w); if (Math.hypot(f.x - G.cx, f.y - G.cy) < G.base * 0.75 && !(w.zones || []).includes(`${Math.floor(f.x / TILE)},${Math.floor(f.y / TILE)}`) && Math.random() < 0.035){
+          f.stuck = { web: w, t: 0 }; f.vx = f.vy = 0; break; }
+      }
+      // a faint buzz now and then when one flies close to you
+      const px = (game.playerX + 0.5) * TILE, py = (game.playerY + 0.5) * TILE, pd = Math.hypot(f.x - px, f.y - py);
+      f.pd = pd;   // v4.51: distance to you, for the hum
+    }
+    if (flies.length < 2 && flyRespawnT > 0 && --flyRespawnT <= 0) flies.push(newFly());
+    flyHumUpdate();
+  }
+  // v4.51 FLY HUM: a soft, constant buzz (about a tenth of the old blips): louder the nearer the closest flying fly is,
+  // fading to nothing far off; a stuck fly adds a frantic, higher buzz that fades as it's wrapped. Goes silent on its
+  // own if the game stops updating (pause, level change, game over).
+  let flyHum = null, flyHumSeen = 0;
+  function flyHumVoice(A, f0, am){
+    const g = A.createGain(); g.gain.value = 0; g.connect(A.destination);
+    const bp = A.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.value = 950; bp.Q.value = 1.1; bp.connect(g);
+    const o1 = A.createOscillator(), o2 = A.createOscillator(); o1.type = o2.type = "sawtooth"; o1.frequency.value = f0; o2.frequency.value = f0 * 1.013;
+    const amO = A.createOscillator(), amG = A.createGain(), mix = A.createGain(); amO.frequency.value = am; amG.gain.value = 0.35; mix.gain.value = 0.65;
+    amO.connect(amG); amG.connect(mix.gain); o1.connect(mix); o2.connect(mix); mix.connect(bp);
+    [o1, o2, amO].forEach(n => n.start());
+    return { g, o1, o2, nodes: [o1, o2, amO] };
+  }
+  function flyHumUpdate(){
+    try{
+      ensureAudio(); const A = audioCtx; if (!A || A.state !== "running") return;
+      if (!flyHum){ flyHum = { fly: flyHumVoice(A, 190, 17), stuck: flyHumVoice(A, 245, 29) };
+        setInterval(() => { try { if (flyHum && performance.now() - flyHumSeen > 300){ const t = audioCtx.currentTime; flyHum.fly.g.gain.setTargetAtTime(0, t, 0.05); flyHum.stuck.g.gain.setTargetAtTime(0, t, 0.05); } } catch(_){} }, 250); }
+      flyHumSeen = performance.now();
+      const t = A.currentTime, quiet = (typeof talk !== "undefined" && talk.cut);
+      let near = 1e9, nf = null; for (const f of flies) if (!f.stuck && f.pd !== undefined && f.pd < near){ near = f.pd; nf = f; }
+      const k = Math.max(0, 1 - near / (TILE * 7));
+      flyHum.fly.g.gain.setTargetAtTime(quiet ? 0 : 0.0024 * k * k, t, 0.08);   // v4.52: up a notch
+      if (nf){ const sp = Math.hypot(nf.vx, nf.vy); flyHum.fly.o1.frequency.setTargetAtTime(178 + sp * 9, t, 0.1); flyHum.fly.o2.frequency.setTargetAtTime((178 + sp * 9) * 1.013, t, 0.1); }
+      let sk = 0; for (const f of flies) if (f.stuck){ const px = (game.playerX + 0.5) * TILE, py = (game.playerY + 0.5) * TILE, d = Math.hypot(f.x - px, f.y - py);
+        sk = Math.max(sk, Math.max(0.35, 1 - d / (TILE * 9)) * (1 - Math.min(1, (f.wrapT || 0) / 150))); }
+      flyHum.stuck.g.gain.setTargetAtTime(quiet ? 0 : 0.0033 * sk * (0.7 + 0.3 * Math.random()), t, 0.04);
+    } catch(e){}
+  }
+  function flyTile(f, web){   // the web square a stuck fly sits on (clamped into the web)
+    let tx = Math.floor(f.x / TILE), ty = Math.floor(f.y / TILE);
+    if (web && !isInWeb(tx, ty, web)){
+      let best = null, bd = 1e9;
+      for (let x = tx - 3; x <= tx + 3; x++) for (let y = ty - 3; y <= ty + 3; y++){ if (isInWeb(x, y, web)){ const d = Math.abs(x - tx) + Math.abs(y - ty); if (d < bd){ bd = d; best = { x, y }; } } }
+      if (best) return best;
+    }
+    return { x: tx, y: ty };
+  }
+  function playFlyBuzz(k){
+    try{
+      ensureAudio(); const A = audioCtx, t0 = A.currentTime + 0.01, d = 0.45 + Math.random() * 0.25;
+      const o = A.createOscillator(), o2 = A.createOscillator(), g = A.createGain(), bp = A.createBiquadFilter(), am = A.createOscillator(), ag = A.createGain();
+      o.type = "sawtooth"; o2.type = "sawtooth"; const f0 = 180 + Math.random() * 40;
+      o.frequency.setValueAtTime(f0, t0); o.frequency.linearRampToValueAtTime(f0 * (0.85 + Math.random() * 0.3), t0 + d); o2.frequency.setValueAtTime(f0 * 1.012, t0);
+      bp.type = "bandpass"; bp.frequency.value = 900; bp.Q.value = 1.2;
+      am.frequency.value = 18; ag.gain.value = 0.35; am.connect(ag); ag.connect(g.gain);
+      const v = 0.014 * Math.max(0.3, k);   // v4.50: much quieter g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(v, t0 + 0.08); g.gain.setValueAtTime(v, t0 + d - 0.15); g.gain.exponentialRampToValueAtTime(0.0001, t0 + d);
+      o.connect(bp); o2.connect(bp); bp.connect(g); g.connect(A.destination);
+      [o, o2, am].forEach(n => { n.start(t0); n.stop(t0 + d + 0.02); });
+    } catch(e){}
+  }
+  // v4.49 FLY GLOW-UP: a real housefly from above (local units; ~1 unit = 1 px before the 1.45 scale).
+  // mode: "fly" (wings blurred, legs tucked, shadow), "stuck" (struggling: legs kicking, wings buzzing).
+  function drawFlyArt(x, y, ang, t, struggle){
+    const P = ctx; P.save(); P.translate(x, y);
+    if (!struggle){ P.save(); P.globalAlpha = 0.22; P.fillStyle = "#000"; P.beginPath(); P.ellipse(3, 5, 2.6, 1.6, 0, 0, Math.PI * 2); P.fill(); P.restore(); }   // shadow on the ground
+    P.rotate(ang); P.scale(1.45, 1.45);
+    if (struggle){ P.translate(Math.sin(t * 60) * 0.7, Math.cos(t * 47) * 0.5); }
+    const R = webRand(77);   // fixed pattern so it never flickers
+    // legs (thin, jointed, dark): kicking when stuck, tucked under in flight
+    P.strokeStyle = "#141417"; P.lineWidth = 0.28; P.lineCap = "round";
+    for (let k = 0; k < 3; k++) for (const sd of [-1, 1]){
+      const w = struggle ? Math.sin(t * 25 + k * 2 + sd) : 0, y0 = -0.5 + k * 0.75, spread = struggle ? 1 : 0.45;
+      const kx = sd * (1.5 + 0.7 * spread + 0.35 * w), ky = y0 + (k - 1) * 0.9 * spread - 0.25 + w * 0.45;
+      const fx = sd * (1.9 + 1.2 * spread + 0.5 * w), fy = y0 + (k - 1) * 1.9 * spread + w * 0.7;
+      P.beginPath(); P.moveTo(sd * 0.7, y0); P.lineTo(kx, ky); P.lineTo(fx, fy); P.stroke(); }
+    // abdomen: grey, checkered (tessellated) pattern, hairs
+    P.save(); P.translate(0, 2.3);
+    const ab = P.createRadialGradient(-0.4, -0.5, 0.2, 0, 0, 2.3); ab.addColorStop(0, "#6d6b66"); ab.addColorStop(1, "#22211f");
+    P.fillStyle = ab; P.beginPath(); P.ellipse(0, 0, 1.55, 2.05, 0, 0, Math.PI * 2); P.fill();
+    P.save(); P.beginPath(); P.ellipse(0, 0, 1.55, 2.05, 0, 0, Math.PI * 2); P.clip();
+    for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) if ((r + c) % 2){ P.fillStyle = `rgba(20,20,22,${0.35 + R() * 0.25})`; P.fillRect(-1.6 + c * 0.8, -2.0 + r * 1.0, 0.8, 1.0); }
+    P.fillStyle = "rgba(190,160,90,0.25)"; P.fillRect(-1.6, -1.5, 0.45, 2.4); P.fillRect(1.15, -1.5, 0.45, 2.4);   // yellowish flanks
+    P.restore();
+    P.strokeStyle = "rgba(10,10,10,0.6)"; P.lineWidth = 0.12; for (let k = 0; k < 10; k++){ const a = R() * 6.28; P.beginPath(); P.moveTo(Math.cos(a) * 1.4, Math.sin(a) * 1.9); P.lineTo(Math.cos(a) * 1.75, Math.sin(a) * 2.3); P.stroke(); }
+    P.restore();
+    // thorax: grey with four dark stripes, bristles
+    const th = P.createRadialGradient(-0.3, -0.6, 0.2, 0, -0.2, 1.6); th.addColorStop(0, "#8b8a86"); th.addColorStop(1, "#3a3936");
+    P.fillStyle = th; P.beginPath(); P.ellipse(0, -0.2, 1.4, 1.35, 0, 0, Math.PI * 2); P.fill();
+    P.strokeStyle = "rgba(25,25,25,0.75)"; P.lineWidth = 0.22; for (const sx of [-0.75, -0.25, 0.25, 0.75]){ P.beginPath(); P.moveTo(sx, -1.25); P.lineTo(sx * 0.9, 0.85); P.stroke(); }
+    P.strokeStyle = "rgba(10,10,10,0.7)"; P.lineWidth = 0.1; for (let k = 0; k < 8; k++){ const a = R() * 6.28; P.beginPath(); P.moveTo(Math.cos(a) * 1.25, -0.2 + Math.sin(a) * 1.2); P.lineTo(Math.cos(a) * 1.6, -0.2 + Math.sin(a) * 1.5); P.stroke(); }
+    // wings: clear membranes with veins; blurred into a motion arc when beating
+    // v4.50 wings: in flight they stand out to the sides and beat so fast you see a blurred fan;
+    // stuck in silk they buzz in short, frantic arcs closer to the body
+    const flap = Math.sin(t * 95);
+    const wingAt = (sd, ang, alpha, main) => {
+      P.save(); P.translate(sd * 0.6, -0.1); P.rotate(sd * ang); P.globalAlpha = alpha;
+      const wg = P.createLinearGradient(0, 0, sd * 1.5, 4.6); wg.addColorStop(0, "rgba(215,220,232,0.62)"); wg.addColorStop(0.6, "rgba(232,236,246,0.42)"); wg.addColorStop(1, "rgba(205,225,240,0.34)");
+      P.fillStyle = wg; P.beginPath(); P.moveTo(0, 0); P.bezierCurveTo(sd * 1.9, 0.6, sd * 2.1, 3.6, sd * 0.9, 4.9); P.bezierCurveTo(sd * 0.1, 5.0, -sd * 0.3, 2.4, 0, 0); P.fill();
+      if (main){
+        P.strokeStyle = "rgba(60,62,70,0.55)"; P.lineWidth = 0.13;
+        P.beginPath(); P.moveTo(0, 0); P.quadraticCurveTo(sd * 1.6, 1.6, sd * 1.25, 4.4); P.moveTo(0, 0.2); P.quadraticCurveTo(sd * 0.9, 2.2, sd * 0.75, 4.7);
+        P.moveTo(0, 0.3); P.quadraticCurveTo(sd * 0.3, 2.6, sd * 0.3, 4.5); P.moveTo(sd * 0.55, 2.0); P.lineTo(sd * 1.0, 2.3); P.stroke();
+        P.globalAlpha = alpha * 0.25; P.fillStyle = "rgba(160,120,255,1)"; P.beginPath(); P.ellipse(sd * 0.9, 2.6, 0.35, 1.0, sd * 0.2, 0, Math.PI * 2); P.fill();
+        P.fillStyle = "rgba(120,255,200,1)"; P.beginPath(); P.ellipse(sd * 1.1, 3.4, 0.25, 0.6, sd * 0.2, 0, Math.PI * 2); P.fill();
+      }
+      P.restore(); };
+    for (const sd of [-1, 1]){
+      if (!struggle){
+        P.save(); P.filter = "grayscale(1) brightness(0.75)";
+        for (let k = 0; k < 5; k++) wingAt(sd, 1.0 + k * 0.17, 0.05, false);           // v4.51: a faint grey blur of a beating wing
+        wingAt(sd, 1.3 + flap * 0.3, 0.16, false);                                        // the wing, a ghost mid-beat
+        P.restore();
+      } else {
+        for (let k = 0; k < 3; k++) wingAt(sd, 0.35 + k * 0.18, 0.14, false);
+        wingAt(sd, 0.5 + flap * 0.22, 0.65, true);
+      }
+    }
+    // head: grey face between two big compound eyes (dark red-brown, faceted sheen)
+    P.fillStyle = "#57554f"; P.beginPath(); P.ellipse(0, -1.75, 1.15, 0.75, 0, 0, Math.PI * 2); P.fill();
+    for (const sd of [-1, 1]){
+      const eg = P.createRadialGradient(sd * 0.55, -2.15, 0.1, sd * 0.7, -1.95, 0.9); eg.addColorStop(0, "#b0332a"); eg.addColorStop(0.6, "#6a1610"); eg.addColorStop(1, "#2a0806");
+      P.fillStyle = eg; P.beginPath(); P.ellipse(sd * 0.72, -1.95, 0.72, 0.82, sd * 0.3, 0, Math.PI * 2); P.fill();
+      P.strokeStyle = "rgba(0,0,0,0.25)"; P.lineWidth = 0.06;   // facets
+      for (let k = -2; k <= 2; k++){ P.beginPath(); P.moveTo(sd * (0.2 + 0.25 * (k + 2)) , -2.6); P.lineTo(sd * (0.25 + 0.25 * (k + 2)), -1.3); P.stroke(); }
+      P.fillStyle = "rgba(255,255,255,0.55)"; P.beginPath(); P.ellipse(sd * 0.5, -2.3, 0.2, 0.12, -0.5, 0, Math.PI * 2); P.fill();
+    }
+    P.strokeStyle = "#2a2826"; P.lineWidth = 0.14; P.beginPath(); P.moveTo(-0.15, -2.45); P.lineTo(-0.3, -2.85); P.moveTo(0.15, -2.45); P.lineTo(0.3, -2.85); P.stroke();   // antennae
+    P.restore();
+  }
+  // v4.49 SILK-WRAPPED PREY: a lumpy, uneven bundle; silk crisscrossed at messy angles; the fly faintly showing through
+  // (dark body, a hint of red eye, a wing tip poking out); loose threads tying it into the web. Seeded so it's stable.
+  function drawWrappedPrey(q){
+    const P = ctx, R = webRand(Math.floor(q.x * 31 + q.y * 17 + 5));
+    P.save(); P.translate(q.x, q.y); P.rotate(q.rot); P.scale(q.s * 1.35, q.s * 1.35);
+    // loose anchor threads out into the web
+    P.strokeStyle = "rgba(225,225,240,0.45)"; P.lineWidth = 0.18;
+    for (let k = 0; k < 4; k++){ const a = R() * 6.28, L = 3.5 + R() * 3; P.beginPath(); P.moveTo(Math.cos(a) * 1.2, Math.sin(a) * 2.0); P.quadraticCurveTo(Math.cos(a) * L * 0.6, Math.sin(a) * L * 0.6 + 0.6, Math.cos(a) * L, Math.sin(a) * L); P.stroke(); }
+    // lumpy cocoon: one elongated body with a few uneven lumps
+    const blobs = [[0, 0, 1.55, 2.55, 0]]; for (let k = 0; k < 4; k++) blobs.push([(R() - 0.5) * 1.6, -1.8 + R() * 3.6, 0.6 + R() * 0.5, 0.55 + R() * 0.5, (R() - 0.5) * 0.6]);
+    const path = () => { P.beginPath(); for (const b of blobs){ P.moveTo(b[0] + b[2], b[1]); P.ellipse(b[0], b[1], b[2], b[3], b[4], 0, Math.PI * 2); } };
+    // the fly inside, seen through the silk
+    P.save(); P.globalAlpha = 0.75; P.fillStyle = "#26251f"; P.beginPath(); P.ellipse(0, 0.5, 1.15, 1.9, 0, 0, Math.PI * 2); P.fill();
+    P.fillStyle = "#5a1510"; P.beginPath(); P.arc(-0.45, -1.45, 0.42, 0, Math.PI * 2); P.fill(); P.beginPath(); P.arc(0.5, -1.4, 0.38, 0, Math.PI * 2); P.fill(); P.restore();
+    // a dull, semi-clear silk skin over it
+    path(); const sk = P.createLinearGradient(-1.6, -2.5, 1.6, 2.5); sk.addColorStop(0, "rgba(214,210,198,0.62)"); sk.addColorStop(1, "rgba(160,156,148,0.55)"); P.fillStyle = sk; P.fill();
+    P.save(); path(); P.clip();
+    // fine silk: many thin strands crisscrossing at uneven angles
+    for (let k = 0; k < 46; k++){
+      const yy = -2.8 + R() * 5.6, a = (R() - 0.5) * 1.6, len = 2.2 + R() * 1.4, br = 200 + R() * 45;
+      P.strokeStyle = `rgba(${br},${br - 4},${br - 12},${0.22 + R() * 0.38})`; P.lineWidth = 0.05 + R() * 0.13;
+      P.beginPath(); P.moveTo(-len * Math.cos(a), yy - len * Math.sin(a)); P.quadraticCurveTo((R() - 0.5) * 0.8, yy + (R() - 0.5) * 1.0, len * Math.cos(a), yy + len * Math.sin(a)); P.stroke(); }
+    // dull sheen and a shadowed side
+    const hl = P.createRadialGradient(-0.7, -1.0, 0.1, -0.5, -0.7, 1.8); hl.addColorStop(0, "rgba(255,255,250,0.28)"); hl.addColorStop(1, "rgba(255,255,250,0)");
+    P.fillStyle = hl; P.fillRect(-3, -3.5, 6, 7);
+    const sh = P.createLinearGradient(-1.6, 0, 1.8, 0); sh.addColorStop(0, "rgba(0,0,0,0)"); sh.addColorStop(1, "rgba(0,0,0,0.28)"); P.fillStyle = sh; P.fillRect(-3, -3.5, 6, 7);
+    P.restore();
+    // a wing tip poking out of the silk
+    P.fillStyle = "rgba(210,215,228,0.45)"; P.beginPath(); P.ellipse(1.5, 1.2, 0.45, 1.1, 0.5, 0, Math.PI * 2); P.fill();
+    P.strokeStyle = "rgba(80,80,90,0.35)"; P.lineWidth = 0.08; P.beginPath(); P.moveTo(1.2, 0.5); P.lineTo(1.75, 2.0); P.stroke();
+    P.restore();
+  }
+  function drawWebPrey(){
+    for (const w of spiderWebs){ if (!w.prey) continue; for (const q of w.prey) drawWrappedPrey(q); }
+  }
+  function drawFlies(onTop){
+    if (!onTop) drawWebPrey();
+    for (const f of flies){
+      if (!!onTop !== !!(f.wrapT > 0)) continue;   // v4.50: flies being wrapped draw over the spider's front legs
+      // v4.51: heading follows the flight path smoothly (no spinning with every jitter)
+      if (!f.stuck && Math.hypot(f.vx, f.vy) > 0.6){ const want = Math.atan2(f.vy, f.vx) + Math.PI / 2; f.head = (f.head ?? want); f.head += (((want - f.head + Math.PI * 3) % (Math.PI * 2)) - Math.PI) * 0.08; }
+      const ang = f.head ?? 0;
+      const wp = Math.min(1, (f.wrapT || 0) / 150);
+      drawFlyArt(f.x, f.y, f.stuck ? (f.angStuck = f.angStuck ?? Math.random() * 6.28) : ang, f.t * (1 - wp * 0.7), !!f.stuck);
+      if (wp > 0){   // v4.50: silk building up as the spider wraps it
+        f.angStuck = (f.angStuck || 0) + 0.06;   // v4.52: the spider turns it over and over as it wraps
+        const sp = f.wrapBy;
+        if (sp && sp.spinX !== undefined){   // fine threads streaming from the spinnerets onto it
+          ctx.save(); ctx.lineWidth = 0.35;
+          for (let k = 0; k < 4; k++){ const j = Math.sin(f.t * 9 + k * 1.7) * 2.2;
+            ctx.strokeStyle = `rgba(238,238,248,${0.35 + 0.25 * Math.sin(f.t * 14 + k)})`;
+            ctx.beginPath(); ctx.moveTo(sp.spinX, sp.spinY); ctx.quadraticCurveTo((sp.spinX + f.x) / 2 + j, (sp.spinY + f.y) / 2 - j, f.x + Math.cos(k * 1.6) * 2.5, f.y + Math.sin(k * 1.6) * 3.5); ctx.stroke(); }
+          ctx.restore(); }
+        ctx.save(); ctx.globalAlpha = Math.min(1, wp * 1.25);
+        drawWrappedPrey({ x: f.x, y: f.y, rot: f.angStuck || 0, s: 0.75 + 0.3 * wp }); ctx.restore();
+        ctx.save(); ctx.strokeStyle = "rgba(235,235,245,0.6)"; ctx.lineWidth = 0.4;   // fresh threads being drawn round it
+        for (let k = 0; k < 3; k++){ const a = f.t * 6 + k * 2.1; ctx.beginPath(); ctx.ellipse(f.x, f.y, 4 + k, 6 + k, a, 0, Math.PI * (0.6 + wp)); ctx.stroke(); }
+        ctx.restore();
+      }
     }
   }
-  
+
+  function drawSpiderWebs(){
+    for (const web of spiderWebs) drawNaturalWeb(web);   // v4.35: natural, irregular webs (Momma's is the big one)
+  }
+
   function drawSmallWeb(x, y, pulse, shimmer, webPulse){
     const radius = TILE * 0.45;
     const numRadials = 12;
@@ -11568,44 +11875,90 @@ function updateSpiderWebs(){
   // ================================================================
   // SPIDERS - Spider Stick (fast chasers)
   // ================================================================
-  let spiders = [];
+  let spiders = [], spiderGraceT = 150, spiderStickStart = 0, spiderSpeedUps = 0;
   
   function initSpiders(){
     spiders = [];
+    spiderStickStart = Math.max(1, (game.sticks || []).length); spiderSpeedUps = 0;   // v4.46: babies speed up as the board empties, one at a time
     const num = randInt(2, 3);
     for (let i = 0; i < num; i++){
       let x, y;
       do {
         x = randInt(0, GRID_W - 1);
         y = randInt(0, GRID_H - 1);
-      } while ((x === game.playerX && y === game.playerY) || 
+      } while ((Math.abs(x - game.playerX) + Math.abs(y - game.playerY) < 6) || 
                (x === game.holeX && y === game.holeY) ||
                (snowman && x === snowman.x && y === snowman.y) ||
-               (mommaSpider && x === mommaSpider.x && y === mommaSpider.y));
-      spiders.push({ x, y, moveTimer: 90, legTimer: 0 });
+               (mommaSpider && mommaSpider.webRef && Math.max(Math.abs(x - mommaSpider.webRef.centerX), Math.abs(y - mommaSpider.webRef.centerY)) <= 3));   // v4.40: never in or at Momma's web
+      spiders.push({ x, y, moveTimer: 90 + randInt(0, 60), legTimer: 0, pace: randInt(112, 132) });   // v4.46: each has its own pace
     }
   }
   
   function updateSpiders(){
     if (game.pendingMonster) return;
+    // v4.46: as the sticks run out, the babies get quicker ONE AT A TIME: every ~12% of the board cleared, one random baby
+    // (that isn't already at top speed) shaves ~9 frames off its pace. Top speed: ~1.3 s a square.
+    { const prog = Math.max(0, Math.min(1, 1 - (game.sticks || []).length / Math.max(1, spiderStickStart)));
+      const due = Math.floor(prog / 0.12);
+      while (spiderSpeedUps < due){
+        spiderSpeedUps++;
+        const pool = spiders.filter(sp => (sp.pace || 120) > 80);
+        if (pool.length){ const sp = pool[randInt(0, pool.length - 1)]; sp.pace = Math.max(78, (sp.pace || 120) - randInt(7, 11)); }
+      } }
     
     for (let i = spiders.length - 1; i >= 0; i--){
       const spider = spiders[i];
       spider.legTimer = (spider.legTimer + 0.2) % (Math.PI * 2);
-      spider.moveTimer--;
-      
-      if (spider.moveTimer <= 0){
-        spider.moveTimer = 90;
-        const dx = game.playerX - spider.x;
-        const dy = game.playerY - spider.y;
-        if (Math.abs(dx) > Math.abs(dy)){
-          spider.x = clamp(spider.x + Math.sign(dx), 0, GRID_W - 1);
-        } else {
-          spider.y = clamp(spider.y + Math.sign(dy), 0, GRID_W - 1);
+      // v4.39 fairer babies: they freeze while you roll (and for a moment after a zero roll), while you're stuck in a web,
+      // and during battles/zoom-ins; only chase when you're within 5 squares, step every 2 s, never into the hole or onto
+      // each other; and after a bite or a theft they scurry off and leave you alone for 8 s.
+      if (spider.cool > 0) spider.cool--;
+      // v4.47: duck into the hole and they lose interest: each wanders off for 4-7 s (and keeps clear of the hole)
+      if (inSanctuary()) spider.bored = Math.max(spider.bored || 0, randInt(240, 420));
+      else if (spider.bored > 0) spider.bored--;
+      const frozen = game.inputLocked || game.webStuck || (typeof talk !== "undefined" && talk.cut) || (typeof levelIntro !== "undefined" && levelIntro.active);
+      if (frozen || game.actions > 0) spiderGraceT = 150;
+      const waitRoll = !frozen && game.actions <= 0 && spiderGraceT > 0;
+      if (!frozen && !waitRoll){
+        spider.moveTimer--;
+        if (spider.moveTimer <= 0){
+          const d0 = Math.abs(game.playerX - spider.x) + Math.abs(game.playerY - spider.y);
+          const bored = spider.bored > 0;
+          // v4.50: a fly stuck in one of the small webs (not Momma's)? the nearest free baby goes to wrap it
+          let preyFly = null;
+          if (typeof flies !== "undefined" && !(spider.flee > 0)){
+            preyFly = flies.find(f => f.stuck && f.wrapBy === spider);
+            if (!preyFly){ const cand = flies.filter(f => f.stuck && !f.wrapBy && !(mommaSpider && f.stuck.web === mommaSpider.webRef));
+              for (const f of cand){ const ft = flyTile(f, f.stuck.web), dMe = Math.abs(ft.x - spider.x) + Math.abs(ft.y - spider.y);
+                if (!spiders.some(o2 => o2 !== spider && !o2.wrapping && Math.abs(ft.x - o2.x) + Math.abs(ft.y - o2.y) < dMe)){ f.wrapBy = spider; preyFly = f; break; } } }
+          }
+          const fleeing = spider.flee > 0, chasing = !fleeing && !bored && !(spider.cool > 0) && d0 <= 5 && !(preyFly && spider.wrapping === preyFly);
+          if (chasing && preyFly && spider.wrapping !== preyFly){ preyFly.wrapBy = null; preyFly = null; }   // you're closer to its mind than the fly
+          // v4.46: each baby keeps its own pace (about 2 s a square), with a little randomness every step so they never move in lockstep
+          if (!spider.pace) spider.pace = randInt(112, 132);
+          spider.moveTimer = fleeing ? 22 : chasing ? spider.pace + randInt(-12, 12) : spider.pace + 20 + randInt(-15, 15);
+          const opts = [[1,0],[-1,0],[0,1],[0,-1]].map(d => ({ x: spider.x + d[0], y: spider.y + d[1] }))
+            .filter(q => q.x >= 0 && q.y >= 0 && q.x < GRID_W && q.y < GRID_H && !(q.x === game.holeX && q.y === game.holeY)
+              && !spiders.some(o2 => o2 !== spider && o2.x === q.x && o2.y === q.y) && !(mommaSpider && mommaSpider.x === q.x && mommaSpider.y === q.y)
+              && !(mommaSpider && mommaSpider.webRef && isInWeb(q.x, q.y, mommaSpider.webRef)));   // v4.40: babies keep out of Momma's web
+          const dist = q => Math.abs(q.x - game.playerX) + Math.abs(q.y - game.playerY);
+          let pick = null;
+          if (fleeing){ opts.sort((a2, b2) => dist(b2) - dist(a2)); pick = opts[0]; spider.flee--; }
+          else if (chasing){ opts.sort((a2, b2) => dist(a2) - dist(b2)); pick = opts[0]; }
+          else if (preyFly){
+            const ft = flyTile(preyFly, preyFly.stuck.web);
+            if (spider.x === ft.x && spider.y === ft.y){ spider.wrapping = preyFly; pick = null; spider.moveTimer = 20; }   // on it: wrap
+            else { const dF = q => Math.abs(q.x - ft.x) + Math.abs(q.y - ft.y); opts.sort((a2, b2) => dF(a2) - dF(b2)); pick = opts[0] && dF(opts[0]) < dF(spider) ? opts[0] : null; spider.moveTimer = Math.round(spider.pace * 0.45); }
+          }
+          else if (bored && opts.length){   // drifting off: away from the hole, a little aimless
+            const dh = q => Math.abs(q.x - game.holeX) + Math.abs(q.y - game.holeY);
+            opts.sort((a2, b2) => dh(b2) - dh(a2)); pick = opts[Math.min(opts.length - 1, Math.random() < 0.7 ? 0 : 1)]; }
+          else if (Math.random() < 0.6) pick = opts[randInt(0, Math.max(0, opts.length - 1))];
+          if (pick && !(spider.cool > 0 && pick.x === game.playerX && pick.y === game.playerY)){ spider.x = pick.x; spider.y = pick.y; }
         }
       }
       
-      if (spider.x === game.playerX && spider.y === game.playerY &&
+      if (spider.x === game.playerX && spider.y === game.playerY && !(spider.cool > 0) &&
           !(game.playerX === game.holeX && game.playerY === game.holeY)){
         if (activeShield > 0){
           logEvent("info", "Shield crushed spider!");
@@ -11634,183 +11987,44 @@ function updateSpiderWebs(){
           
           spawnSparks(game.playerX, game.playerY, 25, true);
           updateUI();
-          spiders.splice(i, 1);
-          if (spiders.length === 0) initSpiders();
+          spider.flee = 6; spider.cool = 480; spider.moveTimer = 10;   // v4.39: scurries off with your sticks
         } else {
           game.lives--;
           logEvent("bad", "Spider bite! -1 life");
-          setHud("SPIDER BITE!");
-          // Extra nasty spider-bite sting (doom chord + hiss + thump)
-          const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-
-          // Noise hiss (bite texture)
-          const dur = 0.28;
-          const buffer = audioCtx.createBuffer(1, Math.floor(audioCtx.sampleRate * dur), audioCtx.sampleRate);
-          const data = buffer.getChannelData(0);
-          for (let j = 0; j < data.length; j++){
-            data[j] = (Math.random() * 2 - 1) * (1 - (j / data.length));
-          }
-          const noise = audioCtx.createBufferSource();
-          noise.buffer = buffer;
-          const bp = audioCtx.createBiquadFilter();
-          bp.type = "bandpass";
-          bp.frequency.setValueAtTime(1200, audioCtx.currentTime);
-          bp.Q.setValueAtTime(0.9, audioCtx.currentTime);
-          const nGain = audioCtx.createGain();
-          noise.connect(bp);
-          bp.connect(nGain);
-          nGain.connect(audioCtx.destination);
-          nGain.gain.setValueAtTime(0.18, audioCtx.currentTime);
-          nGain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
-
-          // Quick low thump
-          const th = audioCtx.createOscillator();
-          const thG = audioCtx.createGain();
-          th.connect(thG);
-          thG.connect(audioCtx.destination);
-          th.type = "triangle";
-          th.frequency.setValueAtTime(110, audioCtx.currentTime);
-          th.frequency.exponentialRampToValueAtTime(55, audioCtx.currentTime + 0.12);
-          thG.gain.setValueAtTime(0.22, audioCtx.currentTime);
-          thG.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.12);
-
-          // Low ominous tone
-          const osc1 = audioCtx.createOscillator();
-          const gain1 = audioCtx.createGain();
-          osc1.connect(gain1);
-          gain1.connect(audioCtx.destination);
-          osc1.type = "sawtooth";
-          osc1.frequency.setValueAtTime(75, audioCtx.currentTime);
-          osc1.frequency.exponentialRampToValueAtTime(35, audioCtx.currentTime + 0.65);
-          gain1.gain.setValueAtTime(0.22, audioCtx.currentTime);
-          gain1.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.65);
-
-          // Mid creepy tone
-          const osc2 = audioCtx.createOscillator();
-          const gain2 = audioCtx.createGain();
-          osc2.connect(gain2);
-          gain2.connect(audioCtx.destination);
-          osc2.type = "square";
-          osc2.frequency.setValueAtTime(210, audioCtx.currentTime);
-          osc2.frequency.exponentialRampToValueAtTime(90, audioCtx.currentTime + 0.55);
-          gain2.gain.setValueAtTime(0.16, audioCtx.currentTime);
-          gain2.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.55);
-
-          // High screech (short)
-          const osc3 = audioCtx.createOscillator();
-          const gain3 = audioCtx.createGain();
-          osc3.connect(gain3);
-          gain3.connect(audioCtx.destination);
-          osc3.type = "sine";
-          osc3.frequency.setValueAtTime(1200, audioCtx.currentTime);
-          osc3.frequency.exponentialRampToValueAtTime(160, audioCtx.currentTime + 0.33);
-          gain3.gain.setValueAtTime(0.12, audioCtx.currentTime);
-          gain3.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.33);
-
-          noise.start(audioCtx.currentTime);
-          noise.stop(audioCtx.currentTime + dur);
-          th.start(audioCtx.currentTime);
-          th.stop(audioCtx.currentTime + 0.12);
-          osc1.start(audioCtx.currentTime);
-          osc1.stop(audioCtx.currentTime + 0.65);
-          osc2.start(audioCtx.currentTime);
-          osc2.stop(audioCtx.currentTime + 0.55);
-          osc3.start(audioCtx.currentTime);
-          osc3.stop(audioCtx.currentTime + 0.33);
+          setHud("SPIDER BITE!"); spiderBiteCut(false);
+          playSpiderBiteSfx(false);   // v4.39: new spider bite sound
           spawnSparks(game.playerX, game.playerY, 30, true);
           if (game.lives <= 0) gameOver();
           else updateUI();
-          spiders.splice(i, 1);
-          if (spiders.length === 0) initSpiders();
+          spider.flee = 6; spider.cool = 480; spider.moveTimer = 10;   // v4.39: scurries off and leaves you be for 8 s
         }
       }
     }
   }
   
   function drawSpiders(){
+    // v4.33: realistic juvenile widows (drawSpiderArt "baby"), about one square of leg span
     for (let spider of spiders){
-      const x = spider.x * TILE + TILE / 2;
-      const y = spider.y * TILE + TILE / 2;
-      const legWave = Math.sin(spider.legTimer);
-      
-      ctx.save();
-      ctx.translate(x, y);
-      
-      // 8 animated legs (4 pairs)
-      ctx.strokeStyle = "#f0f0f0";
-      ctx.lineWidth = 2;
-      ctx.lineCap = "round";
-      for (let i = 0; i < 4; i++){
-        // Alternate leg movement for walking effect
-        const leftPhase = legWave + (i * Math.PI / 2);
-        const rightPhase = legWave + (i * Math.PI / 2) + Math.PI;
-        const leftWiggle = Math.sin(leftPhase) * 2;
-        const rightWiggle = Math.sin(rightPhase) * 2;
-        
-        // Left legs (bent at joint)
-        ctx.beginPath();
-        ctx.moveTo(-3, -1 + i);
-        ctx.lineTo(-6, -3 + i * 2 + leftWiggle);
-        ctx.lineTo(-10, -1 + i * 2.5);
-        ctx.stroke();
-        
-        // Right legs (bent at joint)
-        ctx.beginPath();
-        ctx.moveTo(3, -1 + i);
-        ctx.lineTo(6, -3 + i * 2 + rightWiggle);
-        ctx.lineTo(10, -1 + i * 2.5);
-        ctx.stroke();
+      // v4.35: glide square to square and face the way it's walking
+      if (spider.rx === undefined || Math.abs(spider.x - spider.rx) + Math.abs(spider.y - spider.ry) > 3){ spider.rx = spider.x; spider.ry = spider.y; spider.rot = spider.rot || 0; }
+      const sdx = spider.x - spider.rx, sdy = spider.y - spider.ry;
+      if (!spider.wrapping && Math.abs(sdx) + Math.abs(sdy) > 0.03){ const want = Math.atan2(sdy, sdx) + Math.PI / 2; spider.rot += (((want - spider.rot + Math.PI * 3) % (Math.PI * 2)) - Math.PI) * 0.25; }
+      if (!spider.wrapping){ spider.rx += sdx * 0.1; spider.ry += sdy * 0.1; }
+      if (spider.wrapping && flies.includes(spider.wrapping)){   // v4.52: back the tail onto the fly
+        const fx = spider.wrapping.x / TILE - 0.5, fy = spider.wrapping.y / TILE - 0.5;
+        const want = Math.atan2(fy - spider.ry, fx - spider.rx) + Math.PI / 2 + Math.PI;
+        spider.rot += (((want - spider.rot + Math.PI * 3) % (Math.PI * 2)) - Math.PI) * 0.12;
+        spider.rx += (fx + Math.sin(spider.rot) * 0.3 - spider.rx) * 0.12; spider.ry += (fy - Math.cos(spider.rot) * 0.3 - spider.ry) * 0.12;
+        spider.spinX = (spider.rx + 0.5) * TILE - Math.sin(spider.rot) * 7.5; spider.spinY = (spider.ry + 0.5) * TILE + Math.cos(spider.rot) * 7.5;
       }
-      
-      // Body (round, hairy spider)
-      ctx.fillStyle = "#1a0d24";
-      ctx.strokeStyle = "#8b5cf6";
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.arc(0, 0, 5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      
-      // Add some hair texture
-      ctx.strokeStyle = "#4c1d95";
-      ctx.lineWidth = 1;
-      for (let i = 0; i < 8; i++){
-        const angle = (Math.PI * 2 / 8) * i;
-        ctx.beginPath();
-        ctx.moveTo(Math.cos(angle) * 3, Math.sin(angle) * 3);
-        ctx.lineTo(Math.cos(angle) * 5, Math.sin(angle) * 5);
-        ctx.stroke();
-      }
-      
-      // Head (smaller segment)
-      ctx.fillStyle = "#2d1a3d";
-      ctx.strokeStyle = "#8b5cf6";
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.arc(0, -6, 3, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      
-      // Multiple red eyes (spider-like)
-      ctx.fillStyle = "#ff0000";
-      ctx.shadowColor = "#ff0000";
-      ctx.shadowBlur = 3;
-      // Top eyes
-      ctx.beginPath();
-      ctx.arc(-1.5, -7, 0.8, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.arc(1.5, -7, 0.8, 0, Math.PI * 2);
-      ctx.fill();
-      // Bottom eyes (smaller)
-      ctx.beginPath();
-      ctx.arc(-1, -5.5, 0.6, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.arc(1, -5.5, 0.6, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.shadowBlur = 0;
-      
+      const smoved = (Math.abs(sdx) + Math.abs(sdy)) * 0.1;   // v4.41: legs only walk while it's actually moving
+      spider.gait = (spider.gait || 0) + smoved * Math.PI * 2 * 1.4;
+      spider.walkAmt = (spider.walkAmt || 0) + (Math.min(1, smoved * 40) - (spider.walkAmt || 0)) * 0.2;
+      if (spider.wrapping){ spider.gait += 0.22; spider.walkAmt = Math.max(spider.walkAmt, 0.55); }   // v4.50: busy legs while wrapping
+      const x = spider.rx * TILE + TILE / 2, y = spider.ry * TILE + TILE / 2;
+      ctx.save(); ctx.translate(x, y);
+      ctx.globalAlpha = 0.25; ctx.fillStyle = '#000'; ctx.beginPath(); ctx.ellipse(0, 3, 8, 6, 0, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1;
+      ctx.rotate(spider.rot); ctx.scale(0.78, 0.78); drawSpiderArt(spider.legTimer * 0.35, "baby", null, { gait: spider.gait, walk: spider.walkAmt });
       ctx.restore();
     }
   }
@@ -16323,6 +16537,74 @@ async function playBgTrack(fromStart=false){
   }
 
 
+
+  // v4.40 SPIDER BITES: two different sounds.
+  //  Momma: a slow heavy crawl, a deep wet CRUNCH of big fangs, a low growling drone that sinks, and a slow
+  //         two-beat heart toll with a dark echo. Big and ominous.
+  //  Baby:  a frantic high chitter, a tiny sharp nip, a quick squeaky slide down, and one soft thump. Small and fast.
+  function spiderSfxKit(){
+    ensureAudio(); const A = audioCtx;
+    const out = A.createGain(); out.connect(A.destination);
+    const noise = (dur) => { const b = A.createBuffer(1, Math.max(1, Math.floor(A.sampleRate * dur)), A.sampleRate), d = b.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; return b; };
+    const burst = (when, dur, type, f, q, g, dest) => { const n = A.createBufferSource(); n.buffer = noise(dur);
+      const fl = A.createBiquadFilter(); fl.type = type; fl.frequency.value = f; fl.Q.value = q;
+      const gg = A.createGain(); gg.gain.setValueAtTime(g, when); gg.gain.exponentialRampToValueAtTime(0.0008, when + dur);
+      n.connect(fl); fl.connect(gg); gg.connect(dest || out); n.start(when); n.stop(when + dur + 0.02); return fl; };
+    const tone = (when, dur, type, f0, f1, g, atk, dest, lp) => { const o = A.createOscillator(), og = A.createGain();
+      o.type = type; o.frequency.setValueAtTime(f0, when); o.frequency.exponentialRampToValueAtTime(f1, when + dur);
+      og.gain.setValueAtTime(0.0001, when); og.gain.exponentialRampToValueAtTime(g, when + (atk || 0.01)); og.gain.exponentialRampToValueAtTime(0.0008, when + dur);
+      let node = o; if (lp){ const l = A.createBiquadFilter(); l.type = "lowpass"; l.frequency.value = lp; o.connect(l); node = l; }
+      node.connect(og); og.connect(dest || out); o.start(when); o.stop(when + dur + 0.02); return o; };
+    return { A, out, burst, tone };
+  }
+  function playMommaBiteSfx(){
+    // v4.45 Momma's kill, "Venom Drain": a rattle of clicking fangs, a dull wet bite, a gurgling slurp that rises over
+    // a sinking moan, and a heartbeat that slows... and stops.
+    try{
+    const { A, out, burst, tone } = spiderSfxKit(), t0 = A.currentTime + 0.01; out.gain.value = 0.75;
+    // mandible chatter: a fast rattle of clicks (amplitude-chopped noise)
+    const cn = burst(t0, 0.45, "bandpass", 2600, 5, 0.6); const ch = A.createGain(); ch.gain.value = 0;
+    // chop with a square LFO via a gain node
+    const lf = A.createOscillator(), lg = A.createGain(); lf.type = "square"; lf.frequency.setValueAtTime(34, t0); lf.frequency.linearRampToValueAtTime(22, t0 + 0.45); lg.gain.value = 0.5;
+    cn.disconnect(); cn.connect(ch); ch.connect(out); lf.connect(lg); lg.connect(ch.gain); ch.gain.setValueAtTime(0.5, t0); lf.start(t0); lf.stop(t0 + 0.46);
+    // the bite: a dull wet punch
+    tone(t0 + 0.42, 0.25, "sine", 120, 45, 0.85, 0.004); burst(t0 + 0.42, 0.08, "lowpass", 900, 1, 0.7);
+    // sucking slurp: filtered noise sweeping UP, gurgling
+    const sl = burst(t0 + 0.5, 0.7, "bandpass", 300, 6, 0.5); sl.frequency.setValueAtTime(300, t0 + 0.5); sl.frequency.exponentialRampToValueAtTime(2200, t0 + 1.2);
+    const gl = A.createOscillator(), gg = A.createGain(); gl.frequency.value = 17; gg.gain.value = 260; gl.connect(gg); gg.connect(sl.frequency); gl.start(t0 + 0.5); gl.stop(t0 + 1.2);
+    // a sinking moan underneath
+    tone(t0 + 0.5, 1.6, "triangle", 196, 62, 0.22, 0.2, null, 900); tone(t0 + 0.5, 1.6, "triangle", 207, 65, 0.16, 0.2, null, 900);
+    // the heart slows... and stops
+    [0, 0.42, 0.95, 1.65].forEach((d, i) => { const w = t0 + 0.9 + d; tone(w, 0.3, "sine", 80, 45, 0.7 - i * 0.14, 0.01); tone(w + 0.16, 0.25, "sine", 70, 40, 0.45 - i * 0.1, 0.01); });
+  
+    } catch(e){}
+  }
+  function playBabyBiteSfx(){
+    try{
+      const { A, out, burst, tone } = spiderSfxKit(), t0 = A.currentTime + 0.01; out.gain.value = 1.45;
+      // frantic high chitter: a dozen tiny clicks in a rush
+      for (let k = 0; k < 12; k++){ const w = t0 + k * 0.016 + Math.random() * 0.006; burst(w, 0.008, "bandpass", 5200 + Math.random() * 2200, 8, 0.25); }
+      // the nip: one tiny sharp click with a high blip
+      const n = t0 + 0.22; burst(n, 0.015, "highpass", 6500, 1, 0.55); tone(n, 0.05, "square", 2400, 1500, 0.08, 0.004);
+      // a quick squeaky slide down (two detuned sines) and a little hiss
+      tone(n + 0.03, 0.32, "sine", 1700, 380, 0.16, 0.01); tone(n + 0.03, 0.32, "sine", 1790, 400, 0.1, 0.01);
+      const hs = burst(n + 0.03, 0.22, "bandpass", 4200, 4, 0.14); hs.frequency.setValueAtTime(4200, n + 0.03); hs.frequency.exponentialRampToValueAtTime(1400, n + 0.25);
+      // one soft thump as the life goes
+      tone(n + 0.3, 0.2, "sine", 130, 70, 0.45, 0.01);
+    } catch(e){}
+  }
+  // v4.43: Momma notices you: a quiet, creepy double click and a low breath
+  function playMommaAlertSfx(){
+    try{
+      const { A, out, burst, tone } = spiderSfxKit(), t0 = A.currentTime + 0.01; out.gain.value = 0.55;
+      burst(t0, 0.02, "bandpass", 1500, 3, 0.5); burst(t0 + 0.11, 0.02, "bandpass", 1300, 3, 0.45);
+      tone(t0, 0.7, "sine", 46, 38, 0.4, 0.2);
+      const h = burst(t0 + 0.05, 0.6, "bandpass", 700, 1.5, 0.12); h.frequency.setValueAtTime(700, t0 + 0.05); h.frequency.exponentialRampToValueAtTime(260, t0 + 0.65);
+    } catch(e){}
+  }
+  function playSpiderBiteSfx(momma){ if (momma) playMommaBiteSfx(); else playBabyBiteSfx(); }
+
   // Dramatic Snake Stick bite sound (plays whenever a rattler bites you)
   function playSnakeBiteSfx(){
     try{
@@ -19006,13 +19288,17 @@ function sfxMonsterVictoryStreak(){
           for (let a = 0; a <= 4; a++){ const an = a / 4 * Math.PI / 2; neon(() => { X.moveTo(c[0], c[1]); X.lineTo(c[0] + c[2] * Math.cos(an) * 210, c[1] + c[3] * Math.sin(an) * 210); }, 'rgba(220,220,255,0.5)', 1); } });
         const p = t % SLIDE;
         const drop = p < 2.2 ? p / 2.2 : (p < 3.2 ? 1 : Math.max(0, 1 - (p - 3.2) / 2)), sx = 380, sy = 40 + drop * 240;
-        neon(() => { X.moveTo(sx, 0); X.lineTo(sx, sy - 20); }, 'rgba(230,230,255,0.7)', 1.2);
-        X.fillStyle = '#2a1a3a'; X.strokeStyle = '#8b5cf6'; X.lineWidth = 3; X.shadowColor = '#8b5cf6'; X.shadowBlur = 16;
-        X.beginPath(); X.ellipse(sx, sy, 26, 30, 0, 0, TAU); X.fill(); X.stroke(); X.beginPath(); X.arc(sx, sy - 34, 15, 0, TAU); X.fill(); X.stroke(); X.shadowBlur = 0;
-        for (let i = 0; i < 4; i++){ const a = -0.9 + i * 0.6, kick = wave(t, 10, 0.15, i);
-          neon(() => { X.moveTo(sx - 20, sy - 6 + i * 6); X.lineTo(sx - 58, sy - 30 + i * 22 + kick * 40); X.lineTo(sx - 70, sy + 4 + i * 18);
-                       X.moveTo(sx + 20, sy - 6 + i * 6); X.lineTo(sx + 58, sy - 30 + i * 22 - kick * 40); X.lineTo(sx + 70, sy + 4 + i * 18); }, '#8b5cf6', 3); }
-        X.fillStyle = '#ff3b3b'; X.shadowColor = '#ff3b3b'; X.shadowBlur = 10; for (let i = 0; i < 4; i++){ X.beginPath(); X.arc(sx - 9 + (i % 2) * 18, sy - 38 + Math.floor(i / 2) * 8, 3, 0, TAU); X.fill(); } X.shadowBlur = 0;
+        neon(() => { X.moveTo(sx, 0); X.lineTo(sx, sy - 40); }, 'rgba(230,230,255,0.7)', 1.2);
+        // v4.34: the real black widow (game art). She drops head-first on her line, belly showing the hourglass,
+        // flips over to snatch the stick, then flips back as she climbs away. Two juvenile widows crawl the corner webs.
+        { const mc = ctx; ctx = X;
+          try {
+            [[60 + (p * 18) % 120, 70 + Math.sin(t) * 6, 0.9, 0.4], [600 - (p * 14) % 110, 80 + Math.cos(t * 0.8) * 8, 0.8, -0.5]].forEach((b, i) => {
+              X.save(); X.translate(b[0], b[1]); X.rotate(Math.PI / 2 + b[3]); X.scale(2.6, 2.6); drawSpiderArt(t * 1.2 + i, "baby"); X.restore(); });
+            const f0 = p < 1.4 ? 0 : p < 2.2 ? (p - 1.4) / 0.8 : p < 3.2 ? 1 : p < 4.0 ? 1 - (p - 3.2) / 0.8 : 0, f = f0 * f0 * (3 - 2 * f0);
+            X.save(); X.translate(sx, sy - 8 - Math.sin(f * Math.PI) * 8); X.rotate(Math.PI + Math.sin(f * Math.PI) * 0.3); X.scale(5.2, 5.2);
+            drawSpiderArt(t * 0.8, "momma", null, { roll: f, curl: Math.sin(f * Math.PI), walk: 0.35 }); X.restore();
+          } catch(_){} finally { ctx = mc; } }
         const stolen = p >= 2.2;
         figure(240, 230, 26, '#ffffff', { lArm:[-140, -170], rArm: stolen ? [-60, -100] : [-10, 20], lLeg:[112, 100], rLeg:[68, 82] });
         if (!stolen) stick(320, 300 - drop * 6, 30, 0.6, '#ffd54a', 3); else stick(sx, sy + 40, 30, 0.6 + t, '#ffd54a', 3);
@@ -20841,6 +21127,7 @@ Clear all sticks to advance — watch out for obstacles.`;
     if (mtnSky(newX, newY)){ setHud("☁️ That's the sky up there!"); return; }
     // v4.27: you can't walk through a reindeer
     if (deerAt(newX, newY)){ setHud("🦌 A reindeer's in the way!"); return; }
+    if (fireDemon.active && currentLevelTheme().name === "Fire Stick" && fireDemon.x === newX && fireDemon.y === newY){ setHud("😈 The demon's in the way!"); return; }   // v4.33: no walking through it
     // v3.20: the bulldozer is solid
     if (forest && currentLevelTheme().name === FOREST_LEVEL && forestDozerAt(newX, newY)){
       setHud("🚜 The bulldozer's in the way!"); return;
@@ -22513,7 +22800,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     }
     if (game.lives < fx.lastLives){ fx.shake = 1; fx.flash = 1; talk.lastHurt = performance.now(); talk.bubble = null;
       // v4.16: frozen by the snowman? skip the quick hurt line; the ice-block close-up says it instead
-      const frozenHit = ((typeof iceEncase !== "undefined") && iceEncase && performance.now() - iceEncase.t0 < 1000) || (typeof monsterTauntAt !== "undefined" && performance.now() - monsterTauntAt < 1500);
+      const frozenHit = ((typeof iceEncase !== "undefined") && iceEncase && performance.now() - iceEncase.t0 < 1000) || (typeof monsterTauntAt !== "undefined" && performance.now() - monsterTauntAt < 1500) || (typeof spiderBiteAt !== "undefined" && performance.now() - spiderBiteAt < 1500);
       if (!frozenHit){
         const hl = talkPick("hurt").split("|"); fxPop(hl[0], "#ff5a6a", 18);
         if (hl[1]){ const hp = fx.pops[fx.pops.length - 1]; hp.sub = hl[1]; }
@@ -22574,6 +22861,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       beat:   ["Monster down! I'll stick with it.", "Nobody messes with my sticks!", "And stay down!", "Another one bites the stick!"],
       smash:  ["Champion's Stick: one. Bad guys: zero.", "Now THAT'S sticking with it!"],   // v3.93: after blowing something up with the Champion's Stick
       frozen: ["Brr... I'm a stick-sicle.", "Somebody get me a hair dryer."],   // v4.10: frozen solid by the Ice Stick snowman
+      bitten: ["Eight legs, zero manners.", "Ow! Who keeps leaving spiders around?"],   // v4.41: bitten by a Spider Stick spider (zoom-in)
       taunt:  ["Plain old stick. Plain old loss.", "Back to basics? Back to zero."],   // v4.20: the Stick Monster gloating after it beats you
       life:   ["Extra life? I'll stick around.", "Back from the brink, baby."],   // v4.29: picking up an extra life (the tree or the secret tile)
       start:  ["I'll stick with it.", "Another day, another stick.", "Sticks won't pick themselves up!", "Ready, steady, stick!", "Let's do this. Team me!"],
@@ -22587,6 +22875,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       beat:   ["Be at peace, monster.", "Light always wins.", "Forgiven... and defeated.", "Heaven had my back!"],
       smash:  ["Smitten by the Champion's Stick!", "Heaven's own trophy did that."],   // v3.93: after blowing something up with the Champion's Stick
       frozen: ["Even my halo has frostbite.", "Heaven is warmer than this."],   // v4.10: frozen solid by the Ice Stick snowman
+      bitten: ["I forgive everyone. Except spiders.", "Even my halo got the creepy-crawlies."],   // v4.41: bitten by a Spider Stick spider (zoom-in)
       taunt:  ["Pray harder next time, halo-head.", "Heaven can't help you down here."],   // v4.20: the Stick Monster gloating after it beats you
       life:   ["Heaven sent me back for more.", "A blessing, right on time."],   // v4.29: picking up an extra life (the tree or the secret tile)
       start:  ["Bless this level.", "Heaven sent, ready to go.", "Let there be sticks!", "Have faith, friend."],
@@ -22600,6 +22889,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       beat:   ["Earth monster: neutralized.", "We have bigger ones on Zorb.", "Probe successful!", "Take that, Earthling!"],
       smash:  ["Earth trophy: surprisingly explosive.", "Even on Zorb, that's impressive!"],   // v3.93: after blowing something up with the Champion's Stick
       frozen: ["Your planet's hospitality is... chilly.", "Note to mothership: bring a coat."],   // v4.10: frozen solid by the Ice Stick snowman
+      bitten: ["Your planet's tiny creatures are... bitey.", "Note to mothership: eight legs, very rude."],   // v4.41: bitten by a Spider Stick spider (zoom-in)
       taunt:  ["Take me to your leader? I AM the leader.", "Phone home. Tell them you lost."],   // v4.20: the Stick Monster gloating after it beats you
       life:   ["Bonus life form acquired.", "My species regenerates. Kind of."],   // v4.29: picking up an extra life (the tree or the secret tile)
       start:  ["Greetings, Earth sticks.", "Take me to your hole.", "Earth level... fascinating.", "Beam me in."],
@@ -22613,6 +22903,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       beat:   ["THREAT ELIMINATED.", "MONSTER HAS STOPPED WORKING.", "WIN RATE: 100%.", "BEEP BOOP. YOU LOSE."],
       smash:  ["THREAT DELETED. TROPHY EFFECTIVE.", "CHAMPION PROTOCOL: SUCCESSFUL."],   // v3.93: after blowing something up with the Champion's Stick
       frozen: ["SYSTEM FROZEN. PLEASE RESTART.", "CORE TEMPERATURE: NOT GREAT."],   // v4.10: frozen solid by the Ice Stick snowman
+      bitten: ["ALERT: ORGANIC VENOM DETECTED.", "ERROR 8-LEGS: UNSCHEDULED BITE."],   // v4.41: bitten by a Spider Stick spider (zoom-in)
       taunt:  ["ERROR 404: VICTORY NOT FOUND.", "Reboot all you want. Still mine."],   // v4.20: the Stick Monster gloating after it beats you
       life:   ["BATTERY RECHARGED. +1 LIFE.", "BACKUP COPY LOADED."],   // v4.29: picking up an extra life (the tree or the secret tile)
       start:  ["SYSTEMS ONLINE.", "STICK PROTOCOL ENGAGED.", "LOADING... DONE.", "BEEP. LET'S GO."],
@@ -22626,6 +22917,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       beat:   ["GRRR-WOOF!|(translation: and STAY away.)", "*victory zoomies*|(translation: I won! I won! I won!)", "Bark!|(translation: bad monster. BAD.)", "WOOF!|(translation: I got the red dot. finally.)"],
       smash:  ["AROOO! WOOF!|(translation: best game of fetch EVER.)", "GRRR... WOOF!|(translation: I buried it. In scrap.)"],   // v3.93: after blowing something up with the Champion's Stick
       frozen: ["Arf... arf...|(translation: my nose is SO cold.)", "*shivers*|(translation: I want my blanket.)"],   // v4.10: frozen solid by the Ice Stick snowman
+      bitten: ["Yelp!|(translation: the fuzzy thing BIT me!)", "Grrr... arf!|(translation: I'm telling on you.)"],   // v4.41: bitten by a Spider Stick spider (zoom-in)
       taunt:  ["Bad dog. No stick for you.", "Fetch THIS. Oh wait, you can't."],   // v4.20: the Stick Monster gloating after it beats you
       life:   ["Woof!|(translation: best treat EVER.)", "*happy tail wag*|(translation: I get to keep playing!)"],   // v4.29: picking up an extra life (the tree or the secret tile)
       start:  ["WOOF! WOOF WOOF!|(translation: a WHOLE field of sticks?!)", "Arf!|(translation: I was born for this.)", "*sniff sniff* WOOF!|(translation: sticks. I smell sticks.)", "Woof woof!|(translation: is it fetch time? it's fetch time.)"],
@@ -22639,6 +22931,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       beat:   ["Was that supposed to be hard?", "Too easy.", "Next.", "Rick never loses."],
       smash:  ["Was there ever any doubt?", "Champions don't dodge. They smash."],   // v3.93: after blowing something up with the Champion's Stick
       frozen: ["Not cool. Okay, very cool. Too cool.", "I'm chilling. Against my will."],   // v4.10: frozen solid by the Ice Stick snowman
+      bitten: ["Not the spider. Anything but the spider.", "Spiders: one. Rick: zero."],   // v4.41: bitten by a Spider Stick spider (zoom-in)
       taunt:  ["Spiky hair, sloppy rolls.", "Nice try, Rick. Not nice enough."],   // v4.20: the Stick Monster gloating after it beats you
       life:   ["One more life? Rick rolls on.", "Still got it."],   // v4.29: picking up an extra life (the tree or the secret tile)
       start:  ["Watch and learn.", "Too easy already.", "Rick's in the house.", "Try to keep up."],
@@ -22652,6 +22945,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       beat:   ["Careful planning pays off.", "Phew. Stayed calm, won.", "Smart over scary.", "Well, that was risky."],
       smash:  ["Phew! Everyone's safe now.", "Sorry, robot. You had it coming."],   // v3.93: after blowing something up with the Champion's Stick
       frozen: ["Okay. Note to self: avoid the snowman.", "This is why we wear layers."],   // v4.10: frozen solid by the Ice Stick snowman
+      bitten: ["Rude. And hairy. Mostly rude.", "New rule: no webs. Ever."],   // v4.41: bitten by a Spider Stick spider (zoom-in)
       taunt:  ["Sorry, Sally. This stick is mine now.", "Better luck next roll, sweetie."],   // v4.20: the Stick Monster gloating after it beats you
       life:   ["Ooh, a spare life. Don't mind if I do.", "Fresh start. Let's go."],   // v4.29: picking up an extra life (the tree or the secret tile)
       start:  ["Let's think this through.", "Slow and steady.", "Okay, plan first.", "Eyes open, everyone."],
@@ -22665,6 +22959,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       beat:   ["I beat it... *cough* barely.", "ACHOO! You lose!", "Need a nap after that.", "Too sick to lose!"],
       smash:  ["*achoo* ...oh, did I do that?", "Feeling better already!"],   // v3.93: after blowing something up with the Champion's Stick
       frozen: ["*achoo* Great. Now I have a cold. Literally.", "My fever finally broke... into ice."],   // v4.10: frozen solid by the Ice Stick snowman
+      bitten: ["Great. Now I'm sick AND bitten.", "*cough* Was that a spider or my fever?"],   // v4.41: bitten by a Spider Stick spider (zoom-in)
       taunt:  ["You look sick. Oh wait, you always do.", "Take two losses and call me in the morning."],   // v4.20: the Stick Monster gloating after it beats you
       life:   ["I feel... slightly less sick.", "Doctor says I'll live. Barely."],   // v4.29: picking up an extra life (the tree or the secret tile)
       start:  ["*cough* Ready...", "I should be in bed.", "Ugh... let's go.", "ACHOO! Okay, go."],
@@ -22678,6 +22973,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       beat:   ["Evil never wins!", "All in a hero's day!", "Up, up, and victory!", "Citizens, you're safe!"],
       smash:  ["Justice, served gold-plated!", "Just another day saving the arena."],   // v3.93: after blowing something up with the Champion's Stick
       frozen: ["My one weakness... being an ice cube.", "Even heroes need a thaw."],   // v4.10: frozen solid by the Ice Stick snowman
+      bitten: ["A spider bite... and still no superpowers?", "Even heroes hate spiders."],   // v4.41: bitten by a Spider Stick spider (zoom-in)
       taunt:  ["Faster than a speeding bullet? Not faster than me.", "Some hero. Zero."],   // v4.20: the Stick Monster gloating after it beats you
       life:   ["Heroes always get back up.", "Powered up and ready."],   // v4.29: picking up an extra life (the tree or the secret tile)
       start:  ["Up, up, and stick!", "Have no fear!", "A hero is here!", "Cape on. Let's go!"],
@@ -22691,6 +22987,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       beat:   ["Wait, I won? I WON!", "I meant to do that!", "Did I hit it? I hit it!", "Monster go bye-bye!"],
       smash:  ["Wait, the trophy EXPLODES?!", "I meant to do that. Probably."],   // v3.93: after blowing something up with the Champion's Stick
       frozen: ["Is this a popsicle? Am I the popsicle?", "Why is everything so... slippy?"],   // v4.10: frozen solid by the Ice Stick snowman
+      bitten: ["Wait, spiders bite?", "I thought it wanted a hug!"],   // v4.41: bitten by a Spider Stick spider (zoom-in)
       taunt:  ["Huh? HUH? Yeah, you lost.", "Duh. Monster wins."],   // v4.20: the Stick Monster gloating after it beats you
       life:   ["Wait, I have MORE lives? Cool!", "Huh. Neat. Extra me."],   // v4.29: picking up an extra life (the tree or the secret tile)
       start:  ["Wait, which way is up?", "I'm ready! For what?", "Is this the bathroom?", "Hi! I'm Dip!"],
@@ -22704,6 +23001,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       beat:   ["I foresaw your defeat.", "My eyes saw this coming.", "The prophecy is fulfilled.", "Magic revealed the way."],
       smash:  ["I foresaw your doom, metal one.", "The stars said: smash."],   // v3.93: after blowing something up with the Champion's Stick
       frozen: ["I foresaw snow. Not THIS much snow.", "The crystal ball is now an ice ball."],   // v4.10: frozen solid by the Ice Stick snowman
+      bitten: ["The cards said beware the hourglass.", "I saw this coming. Still stung."],   // v4.41: bitten by a Spider Stick spider (zoom-in)
       taunt:  ["Didn't see THAT coming, did you?", "Your crystal ball needs a refund."],   // v4.20: the Stick Monster gloating after it beats you
       life:   ["I saw this coming.", "The spirits granted another."],   // v4.29: picking up an extra life (the tree or the secret tile)
       start:  ["I predicted this.", "Magic will reveal the way.", "The stars told me you'd come.", "I have foreseen this level."],
@@ -22717,6 +23015,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       beat:   ["You hit a wall. Me.", "Solid. As. Brick.", "Never skip arm day.", "That's what a foundation does."],
       smash:  ["You just got bricked.", "Rock solid. You? Rubble."],   // v3.93: after blowing something up with the Champion's Stick
       frozen: ["Can't move. Still flexing, though.", "Bricks don't freeze. Bricks endure."],   // v4.10: frozen solid by the Ice Stick snowman
+      bitten: ["Bricks don't break. Bricks... bruise.", "That's it. I'm getting a bigger boot."],   // v4.41: bitten by a Spider Stick spider (zoom-in)
       taunt:  ["Big arms. Small luck.", "Knocked down a brick. Easy."],   // v4.20: the Stick Monster gloating after it beats you
       life:   ["Rebuilt. Stronger.", "Another brick in the wall... of me."],   // v4.29: picking up an extra life (the tree or the secret tile)
       start:  ["I don't dodge. Things dodge me.", "Let's lay some foundation.", "Built for this.", "Time to put in work."],
@@ -22730,6 +23029,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       beat:   ["Rock beats monster. Every time.", "Encore? Nah, you're done.", "Monster just got booed off stage.", "That's what I call a breakdown."],
       smash:  ["Now that's a smash hit!", "Thank you, thank you very much!"],   // v3.93: after blowing something up with the Champion's Stick
       frozen: ["Frozen in my prime. Like a legend.", "Ice, ice, baby. Not like this."],   // v4.10: frozen solid by the Ice Stick snowman
+      bitten: ["Bit by a spider. Still rocking.", "Eight legs and zero rhythm."],   // v4.41: bitten by a Spider Stick spider (zoom-in)
       taunt:  ["Encore? Nah. You're done.", "That roll was off-key."],   // v4.20: the Stick Monster gloating after it beats you
       life:   ["Encore! Encore!", "The show goes on."],   // v4.29: picking up an extra life (the tree or the secret tile)
       start:  ["Oh, this ole song and dance.", "This looks like a new tune.", "One, two, three, four!", "Let's rock this joint.", "Hit it!"],
@@ -22743,6 +23043,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       beat:   ["Outran AND outfought you!", "Feel the burn, monster!", "Personal best!", "Jogging is fun!"],
       smash:  ["Personal best: one pile of scrap!", "Didn't even break stride!"],   // v3.93: after blowing something up with the Champion's Stick
       frozen: ["Cramp! Full-body cramp!", "Can't... feel... my legs."],   // v4.10: frozen solid by the Ice Stick snowman
+      bitten: ["Should've run faster. WAY faster.", "Cramp? Nope. That's a bite."],   // v4.41: bitten by a Spider Stick spider (zoom-in)
       taunt:  ["Run all you want. I'm faster.", "Out of breath AND out of luck."],   // v4.20: the Stick Monster gloating after it beats you
       life:   ["Second wind! Let's go!", "Fresh legs, baby."],   // v4.29: picking up an extra life (the tree or the secret tile)
       start:  ["Jogging is fun!", "Let's go for a run!", "Stretch... and GO!", "Warm-up done!"],
@@ -22756,6 +23057,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       beat:   ["You're under arrest.", "Case closed.", "Crime doesn't pay, monster.", "Book 'em!"],
       smash:  ["Case closed. Permanently.", "You have the right to remain scrap."],   // v3.93: after blowing something up with the Champion's Stick
       frozen: ["Freezing an officer? That's a felony.", "You're under arrest... once I thaw."],   // v4.10: frozen solid by the Ice Stick snowman
+      bitten: ["Biting an officer? That's eight counts!", "You have the right to remain squished."],   // v4.41: bitten by a Spider Stick spider (zoom-in)
       taunt:  ["Arrest THIS, officer.", "You have the right to remain a loser."],   // v4.20: the Stick Monster gloating after it beats you
       life:   ["Back on duty.", "Life restored. Order restored."],   // v4.29: picking up an extra life (the tree or the secret tile)
       start:  ["Nobody move.", "Sticks, you're under arrest.", "Stick 'em up!", "This level's on lockdown."],
@@ -24421,13 +24723,17 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       let flex = (!measuring && fp < 0.26) ? Math.sin((fp / 0.26) * Math.PI) : 0;
       flex = Math.min(1, flex * 1.6);
       if (wading) flex = 1;
+      // v4.52: every third flex is a SIDE BICEP: right arm curled up, left hand on the hip, a slight turn and lean, front knee in
+      const side = !measuring && !wading && (Math.floor(time / 6) % 3 === 2);
+      const sideF = side ? flex : 0;
       const lerp = (a, b) => a + (b - a) * flex;
       const sway = measuring ? 0 : Math.sin(time * 2.2) * 0.6;
       ctx.save(); ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.shadowBlur = 0;
       ctx.translate(0, HIP); ctx.scale(K, K);
-      // legs: plain stick legs
+      // legs: plain stick legs (side pose: the front knee bends in)
       ctx.strokeStyle = col; ctx.lineWidth = 3.2;
-      ctx.beginPath(); ctx.moveTo(-3, 0); ctx.lineTo(-5.5, 14.5); ctx.moveTo(3, 0); ctx.lineTo(5.5, 14.5); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(-3, 0); ctx.lineTo(-4.2 + 2.6 * sideF, 7.2); ctx.lineTo(-5.5 + 2.2 * sideF, 14.5); ctx.moveTo(3, 0); ctx.lineTo(5.5 + 0.8 * sideF, 14.5); ctx.stroke();
+      ctx.rotate(0.07 * sideF);   // a slight lean toward the flexed arm
       // arms: big peaked biceps, thick forearms and fists
       const bigArm = (sx, sy, ex, ey, hx, hy, f) => {
         const ua = Math.atan2(ey - sy, ex - sx), ul = Math.hypot(ex - sx, ey - sy);
@@ -24445,9 +24751,15 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
         ctx.fillStyle = col; ctx.beginPath(); ctx.arc(hx, hy, 2.7, 0, Math.PI * 2); ctx.fill();
       };
       const sw = sway * (1 - flex);
+      if (side){
+        bigArm(-W * 0.5 + 1, SH, lerp(-13.5, -16), lerp(SH + 8, SH + 8.5), lerp(-13 + sw, -7.6), lerp(SH + 16, SH + 15.5), flex * 0.35);   // hand on the hip, elbow out
+        bigArm( W * 0.5 - 1 + flex, SH, lerp( 13.5,  17.5), lerp(SH + 8, SH - 0.5), lerp( 13 - sw,  14.5), lerp(SH + 16, SH - 14), Math.min(1.25, flex * 1.25));   // the big one
+      } else {
       bigArm(-W * 0.5 + 1 - flex, SH, lerp(-13.5, -17), lerp(SH + 8, SH - 1), lerp(-13 + sw, -15.5), lerp(SH + 16, SH - 13), flex);
       bigArm( W * 0.5 - 1 + flex, SH, lerp( 13.5,  17), lerp(SH + 8, SH - 1), lerp( 13 - sw,  15.5), lerp(SH + 16, SH - 13), flex);
+      }
       // the brick torso, a touch wider at the shoulders
+      ctx.save(); ctx.scale(1 - 0.12 * sideF, 1);   // turned a little: the torso reads narrower
       const shape = () => { ctx.beginPath(); ctx.moveTo(-W * 0.5, -H); ctx.lineTo(W * 0.5, -H); ctx.lineTo(W * 0.42, 0); ctx.lineTo(-W * 0.42, 0); ctx.closePath(); };
       ctx.save(); shape(); ctx.fillStyle = dark ? "#2a1430" : "#b84a2e"; ctx.fill(); ctx.clip();
       const rows = 4, bh = H / rows;
@@ -24470,12 +24782,13 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
         for (let c = -2; c < 4; c++){ const x = -W * 0.5 + c * W * 0.5 + off; ctx.beginPath(); ctx.moveTo(x, -H + r * bh); ctx.lineTo(x, -H + (r + 1) * bh); ctx.stroke(); } }
       ctx.restore();
       ctx.strokeStyle = dark ? dark.rim : "#5a1f12"; ctx.lineWidth = 1.6; shape(); ctx.stroke();
+      ctx.restore();
       // neck
       ctx.strokeStyle = col; ctx.lineWidth = 3.4; ctx.lineCap = "butt"; ctx.beginPath(); ctx.moveTo(0, -H + 0.5); ctx.lineTo(0, -H - 1.9); ctx.stroke(); ctx.lineCap = "round";   // v3.99: stops at the chin line, not inside the head
       ctx.restore();
       // head, at the stick's normal scale (same size as everyone else's)
       const R = 4.6, hy = HIP - (H + 2.5) * K - R + 0.6, hs = R / 5.2;
-      ctx.save(); ctx.translate(0, hy); ctx.scale(hs, hs); ctx.lineCap = "round";
+      ctx.save(); ctx.translate((H + 2.5) * K * 0.07 * sideF, hy); ctx.scale(hs, hs); ctx.lineCap = "round";   // head follows the lean
       if (dark){ ctx.fillStyle = dark.body; ctx.beginPath(); ctx.arc(0, 0, 5.2, 0, Math.PI * 2); ctx.fill(); }
       ctx.strokeStyle = dark ? dark.rim : col; ctx.lineWidth = 1.35; ctx.beginPath(); ctx.arc(0, 0, 5.2, 0, Math.PI * 2); ctx.stroke();
       if (dark){
@@ -26079,7 +26392,8 @@ ctx.restore();
       if (spiderWebs.length > 0) updateSpiderWebs();
       if (mommaSpider) updateMommaSpider();
       if (spiders.length > 0) updateSpiders();
-    }
+      if (!game.pendingMonster) updateFlies();   // v4.48
+    } else if (flyHum){ try { const t = audioCtx.currentTime; flyHum.fly.g.gain.setTargetAtTime(0, t, 0.05); flyHum.stuck.g.gain.setTargetAtTime(0, t, 0.05); } catch(_){} }
     
     // Victory Stick - LASER GRID update
     if (currentLevelTheme().name === "Victory Stick"){
@@ -26245,10 +26559,12 @@ ctx.restore();
     
     if (theme.name === "Spider Stick"){
       if (spiderWebs.length > 0) drawSpiderWebs();
+      drawFlies();   // v4.48: flies (and silk-wrapped bundles) over the webs, under the spiders
       if (mommaSpider) {
         drawMommaSpider();
       }
       if (spiders.length > 0) drawSpiders();
+      drawFlies(true);   // v4.50: prey being wrapped, on top
     }
     
     // Victory Stick - LASER GRID drawing
