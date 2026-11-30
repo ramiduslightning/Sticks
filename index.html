@@ -1004,7 +1004,7 @@
 
       <div class="headerBlock">
         <div class="title">
-          <div>STICKS <span class="badge">v4.52</span></div>
+          <div>STICKS <span class="badge">v4.66</span></div>
           <div class="titleBtns">
             <button id="btnSkipLevel" class="btn-mini" aria-label="Skip to Level" title="Skip to Level" style="background:linear-gradient(180deg,#3aa7ff,#2d8ccc); color:#fff;">Level</button>
             <button class="btn-info btn-mini" id="btnInfo" title="How to Play">Info</button>
@@ -4583,6 +4583,30 @@
   // Banana Stick (Level 6)
   let bananas = [];
   let monkeys = []; // Changed to array for multiple monkeys
+  let monkeyGraceT = 150;
+  // v4.61: a monkey drops the sticks it stole in a little pile around where it stopped (never in the hole or on you)
+  function monkeyDropLoot(m){
+    const loot = m.loot || []; m.loot = null; if (!loot.length) return;
+    const spots = [];
+    for (let r = 0; r <= 3 && spots.length < loot.length; r++)
+      for (let dx = -r; dx <= r; dx++) for (let dy = -r; dy <= r; dy++){
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+        const x = m.x + dx, y = m.y + dy;
+        if (x < 0 || y < 0 || x >= GRID_W || y >= GRID_H) continue;
+        if ((x === game.holeX && y === game.holeY) || (x === game.playerX && y === game.playerY)) continue;
+        if (isOccupiedByStick(x, y) || spots.some(q => q.x === x && q.y === y)) continue;
+        spots.push({ x, y });
+      }
+    loot.forEach((st, i) => { const q = spots[i] || randomEmptyTile(); st.x = q.x; st.y = q.y; st.rotation = Math.random() * Math.PI * 2; game.sticks.push(st); });
+    try { beep(520, 0.05, "triangle", 0.06); setTimeout(() => beep(390, 0.06, "triangle", 0.05), 70); logEvent("monkey", "🐒 The monkey dropped your sticks. Go get them!"); } catch(_){}
+    try { updateUI(); } catch(_){}
+  }
+  function monkeyStepOpts(m){   // v4.54: squares a monkey may step to
+    return [[1,0],[-1,0],[0,1],[0,-1]].map(d => ({ x: m.x + d[0], y: m.y + d[1] }))
+      .filter(q => q.x >= 0 && q.y >= 0 && q.x < GRID_W && q.y < GRID_H && !(q.x === game.holeX && q.y === game.holeY)
+        && !monkeys.some(o => o !== m && o.x === q.x && o.y === q.y)
+        && !(bananaMode && q.x === game.playerX && q.y === game.playerY));   // v4.58: they won't walk into a giant banana
+  }
   
   // Mountain Stick (Level 5)
   let rams = [];
@@ -5224,7 +5248,8 @@
     const count = randInt(2, 3);
     console.log('🐒 Spawning', count, 'monkeys');
     for(let i = 0; i < count; i++){
-      const pos = randomEmptyTile();
+      let pos = randomEmptyTile(), tries = 0;
+      while (tries++ < 40 && Math.abs(pos.x - game.playerX) + Math.abs(pos.y - game.playerY) < 7) pos = randomEmptyTile();   // v4.54: not on top of you
       monkeys.push({
         x: pos.x,
         y: pos.y,
@@ -5591,10 +5616,29 @@
     // Don't update monkeys during stick/monster battles
     if(game.pendingMonster || game.inputLocked) return;
     
+    // v4.54 FAIRER MONKEYS (like the snowman): they hold still while you're out of moves (a short grace to roll),
+    // wind up for a moment before they come at you, never step in the hole or on each other, and after they rob or
+    // beat you they scamper off and stay calm for ~8 s.
+    if (game.actions > 0) monkeyGraceT = 150; else if (monkeyGraceT > 0) monkeyGraceT--;
+    const waitForRoll = game.actions <= 0 && monkeyGraceT > 0;
     monkeys.forEach(monkey => {
       // Decrement cooldown timer
       if(monkey.cooldown > 0){
         monkey.cooldown--;
+      }
+      if (monkey.calm > 0) monkey.calm--;
+      // v4.58: you're a giant banana: even a monkey won't try it. They never get angry, and they back off if you come close.
+      if (bananaMode){
+        monkey.agitated = false; monkey.windup = 0;
+        const dB = Math.abs(monkey.x - game.playerX) + Math.abs(monkey.y - game.playerY);
+        if (dB <= 2 && !(monkey.flee > 0)){ monkey.flee = 3; monkey.fleeT = 6; }
+      }
+      if (monkey.flee > 0){   // scampering off after an encounter
+        if (++monkey.fleeT >= 12){ monkey.fleeT = 0; monkey.flee--;
+          if (monkey.flee === 0 && monkey.loot && monkey.loot.length) monkeyDropLoot(monkey);   // v4.61: done running: drop the pile
+          const opts = monkeyStepOpts(monkey).sort((a, b) => (Math.abs(b.x - game.playerX) + Math.abs(b.y - game.playerY)) - (Math.abs(a.x - game.playerX) + Math.abs(a.y - game.playerY)));
+          if (opts[0]){ if (opts[0].x !== monkey.x) monkey.facing = opts[0].x > monkey.x ? 1 : -1; monkey.x = opts[0].x; monkey.y = opts[0].y; } }
+        monkey.agitated = false; return;
       }
       
       // Calculate distance to player (Manhattan distance)
@@ -5604,17 +5648,15 @@
       
       // Get agitated if player is within 3 squares (gives ~3-4 seconds warning)
       const wasAgitated = monkey.agitated;
-      monkey.agitated = (distance <= 3);
+      monkey.agitated = (distance <= 3) && !(monkey.calm > 0) && !inSanctuary() && !bananaMode;
+      if (monkey.agitated && !wasAgitated) monkey.windup = 75;   // v4.54: screech and rear up for ~1.25 s before charging
+      if (monkey.windup > 0) monkey.windup--;
       
       if (monkey.agitated && !wasAgitated){
         // Just became agitated - make monkey sounds!
         logEvent("monkey", "🐒 OOK OOK OOK! Monkey is angry! GET AWAY!");
         setHud("⚠️ MONKEY ANGRY - MOVE AWAY!");
-        // Monkey screeching sounds
-        beep(250, 0.08, "sawtooth", 0.25);
-        setTimeout(() => beep(350, 0.08, "sawtooth", 0.22), 80);
-        setTimeout(() => beep(280, 0.08, "sawtooth", 0.2), 160);
-        setTimeout(() => beep(320, 0.1, "sawtooth", 0.18), 240);
+        playMonkeyScreech();   // v4.55: a real monkey screech
         
         // Initialize warning sound timer
         monkey.warningSoundTimer = 0;
@@ -5631,10 +5673,7 @@
         monkey.warningSoundTimer++;
         
         // Play warning sound every 70 frames (~1.2 seconds) - frequent warnings
-        if (monkey.warningSoundTimer % 70 === 0){
-          beep(300, 0.06, "sawtooth", 0.15);
-          setTimeout(() => beep(350, 0.06, "sawtooth", 0.12), 60);
-        }
+        if (monkey.warningSoundTimer % 85 === 0) playMonkeyChatter();   // v4.55: angry chatter
       }
       
       // Check if monkey is on a banana - occasionally eat it
@@ -5654,7 +5693,8 @@
       monkey.moveTimer++;
       
       // Determine move speed based on agitation - SLOWER when agitated for warning time
-      const moveInterval = monkey.agitated ? 90 : 120; // Agitated: ~1.5s, Calm: ~2s
+      const moveInterval = monkey.agitated ? 110 : 130; // v4.54: agitated ~1.8 s, calm ~2.2 s
+      if (monkey.agitated && (waitForRoll || monkey.windup > 0)){ monkey.moveTimer = Math.min(monkey.moveTimer, moveInterval - 20); return; }   // v4.54
       
       // Only move when timer reaches interval
       if (monkey.moveTimer < moveInterval){
@@ -5673,38 +5713,31 @@
         if (monkey.y < game.playerY && monkey.y < GRID_H - 1) dirs.push({dx: 0, dy: 1});
         if (monkey.y > game.playerY && monkey.y > 0) dirs.push({dx: 0, dy: -1});
         
-        if (dirs.length > 0){
-          const dir = dirs[randInt(0, dirs.length - 1)];
-          monkey.x = clamp(monkey.x + dir.dx, 0, GRID_W - 1);
-          monkey.y = clamp(monkey.y + dir.dy, 0, GRID_H - 1);
+        const ok = monkeyStepOpts(monkey);
+        const good = dirs.map(d => ({ x: monkey.x + d.dx, y: monkey.y + d.dy })).filter(q => ok.some(o => o.x === q.x && o.y === q.y));
+        if (good.length > 0){
+          const q = good[randInt(0, good.length - 1)];
+          if (q.x !== monkey.x) monkey.facing = q.x > monkey.x ? 1 : -1;
+          monkey.x = q.x; monkey.y = q.y;
         }
       } else {
-        // When calm, wander randomly around the board
-        const dirs = [{dx:1,dy:0},{dx:-1,dy:0},{dx:0,dy:1},{dx:0,dy:-1}];
-        const dir = dirs[randInt(0, 3)];
-        const newX = clamp(monkey.x + dir.dx, 0, GRID_W - 1);
-        const newY = clamp(monkey.y + dir.dy, 0, GRID_H - 1);
-        monkey.x = newX;
-        monkey.y = newY;
+        // When calm, wander randomly around the board (v4.54: never into the hole or onto another monkey)
+        const ok = monkeyStepOpts(monkey);
+        if (ok.length){ const q = ok[randInt(0, ok.length - 1)]; if (q.x !== monkey.x) monkey.facing = q.x > monkey.x ? 1 : -1; monkey.x = q.x; monkey.y = q.y; }
       }
       
       // Check if this monkey caught player - AUTOMATIC BATTLE!
-      if(monkey.x === game.playerX && monkey.y === game.playerY && !inSanctuary()){
+      if(monkey.x === game.playerX && monkey.y === game.playerY && !inSanctuary() && !bananaMode){   // v4.58: never a giant banana
         // Mark this monkey as having encountered player (with cooldown check)
         if(!monkey.battling && !monkey.cooldown){
           monkey.battling = true;
           monkey.cooldown = 180; // 3 second cooldown before can battle again
           
           if(game.carry.length > 0){
-            // Monkey takes sticks and moves away
-            game.carry.forEach(stick => {
-              const pos = randomEmptyTile();
-              stick.x = pos.x;
-              stick.y = pos.y;
-              stick.rotation = Math.random() * Math.PI * 2;
-              game.sticks.push(stick);
-            });
+            // v4.61: the monkey runs off WITH your sticks (curled in its tail) and drops them in a pile when it stops
+            monkey.loot = (monkey.loot || []).concat(game.carry);
             game.carry = [];
+            setTimeout(() => { try { if (!talk.cut && !talkOverlayOpen() && !levelIntro.active){ talkSay("robbed", { dur: 2000 }); talk.lastAt = performance.now(); } } catch(_){} }, 250);   // v4.62: a quick line, no zoom
             logEvent("monkey", "🐒 MONKEY STOLE YOUR STICKS!");
             setHud("STICKS STOLEN!");
             // Dramatic descending sound
@@ -5712,13 +5745,7 @@
             setTimeout(() => beep(400, 0.15, "sawtooth", 0.35), 100);
             setTimeout(() => beep(200, 0.2, "sawtooth", 0.4), 200);
             
-            // Move monkey away
-            const dirs = [{dx:1,dy:0},{dx:-1,dy:0},{dx:0,dy:1},{dx:0,dy:-1}];
-            for(let i = 0; i < 3; i++){
-              const dir = dirs[randInt(0, 3)];
-              monkey.x = clamp(monkey.x + dir.dx, 0, GRID_W - 1);
-              monkey.y = clamp(monkey.y + dir.dy, 0, GRID_H - 1);
-            }
+            monkey.flee = 7; monkey.fleeT = 0; monkey.calm = 480;   // v4.54: scampers off with its loot and leaves you be
             monkey.battling = false;
             monkey.agitated = false;
             
@@ -5794,14 +5821,14 @@
               bananaMode = true;
               
               logEvent("victory", "🍌 BANANA BUNDLE is BORN! 🍌");
-              logEvent("info", "💪 You can now carry TWICE the sticks!");
+              logEvent("info", "💪 You can now carry THREE TIMES the sticks!");
               logEvent("info", "🎉 Lasts until you deposit at the hole!");
               setHud("🍌 BANANA BUNDLE! 🍌");
               
               showFormBanner("BANANA BUNDLE");
               // Remove monkey
               const idx = monkeys.indexOf(monkey);
-              if(idx > -1) monkeys.splice(idx, 1);
+              if(idx > -1){ monkeyDropLoot(monkeys[idx]); monkeys.splice(idx, 1); }
               
               // FUN CELEBRATORY TRANSFORMATION MUSIC!
               beep(400, 0.08, "sine", 0.25);
@@ -5828,6 +5855,27 @@
 
   
 
+  // v4.55 monkey voices: a screech (rising "ooh" into a shrill "EEK!"), and a short angry chatter ("ook-ook")
+  function monkeyVoice(t0, f0, f1, dur, vol, formant){
+    const A = audioCtx, o = A.createOscillator(), o2 = A.createOscillator(), bp = A.createBiquadFilter(), bp2 = A.createBiquadFilter(), g = A.createGain();
+    o.type = "sawtooth"; o2.type = "square"; o.frequency.setValueAtTime(f0, t0); o.frequency.exponentialRampToValueAtTime(f1, t0 + dur * 0.7); o.frequency.exponentialRampToValueAtTime(f1 * 0.8, t0 + dur);
+    o2.frequency.setValueAtTime(f0 * 1.01, t0); o2.frequency.exponentialRampToValueAtTime(f1 * 1.01, t0 + dur * 0.7);
+    bp.type = "bandpass"; bp.frequency.setValueAtTime(formant[0], t0); bp.frequency.linearRampToValueAtTime(formant[1], t0 + dur * 0.6); bp.Q.value = 3;
+    bp2.type = "bandpass"; bp2.frequency.value = formant[1] * 2.2; bp2.Q.value = 4;
+    const vib = A.createOscillator(), vg = A.createGain(); vib.frequency.value = 23; vg.gain.value = f1 * 0.04; vib.connect(vg); vg.connect(o.frequency);
+    g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(vol, t0 + 0.02); g.gain.setValueAtTime(vol, t0 + dur * 0.75); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    o.connect(bp); o2.connect(bp); o.connect(bp2); bp.connect(g); bp2.connect(g); g.connect(A.destination);
+    [o, o2, vib].forEach(n => { n.start(t0); n.stop(t0 + dur + 0.02); });
+  }
+  function playMonkeyScreech(){
+    try { ensureAudio(); const t = audioCtx.currentTime + 0.01;
+      monkeyVoice(t, 320, 520, 0.16, 0.16, [700, 1100]); monkeyVoice(t + 0.18, 380, 640, 0.14, 0.16, [800, 1300]);
+      monkeyVoice(t + 0.36, 600, 1350, 0.42, 0.2, [1200, 2400]); } catch(_){}
+  }
+  function playMonkeyChatter(){
+    try { ensureAudio(); const t = audioCtx.currentTime + 0.01;
+      monkeyVoice(t, 300, 420, 0.09, 0.07, [600, 900]); monkeyVoice(t + 0.12, 320, 440, 0.09, 0.07, [650, 950]); } catch(_){}
+  }
   function startPendingMonkeyRoll(monkey){
     if (pendingMonkeyBattle) return;
 
@@ -5843,6 +5891,16 @@
     setTimeout(() => beep(620, 0.05, "square", 0.14), 90);
     setTimeout(() => beep(740, 0.06, "square", 0.14), 180);
 
+    // v4.59: the battle gets a zoom-in: you and the monkey face off, a big die tumbles and lands, then the result
+    pendingMonkeyBattle.roll = randInt(0, 5);
+    try {
+      if (!talk.cut && !talkOverlayOpen() && !levelIntro.active){
+        talk.cut = { kind: "battle", battle: { roll: pendingMonkeyBattle.roll, monkey }, text: "", label: "MONKEY BATTLE!", t0: performance.now(), skipAt: 0,
+          then: () => { talk.chainUntil = performance.now() + 1500; if (pendingMonkeyBattle) resolvePendingMonkeyRoll(false); } };
+        talk.bubble = null; try { playMonkeyScreech(); } catch(_){}
+        return;
+      }
+    } catch(_){}
     pendingMonkeyBattle.timeoutId = setTimeout(() => {
       if (pendingMonkeyBattle) resolvePendingMonkeyRoll(false);
     }, 800);
@@ -5852,6 +5910,7 @@
     if (!pendingMonkeyBattle) return;
     const monkey = pendingMonkeyBattle.monkey;
     const tid = pendingMonkeyBattle.timeoutId;
+    monkeyForcedRoll = pendingMonkeyBattle.roll;   // v4.59: the roll the die showed
     pendingMonkeyBattle = null;
     if (tid) clearTimeout(tid);
 
@@ -5868,13 +5927,17 @@
     // Unlock now (lose branch may re-lock for warning pause)
     game.inputLocked = false;
 
-    const roll = randInt(0, 5);
+    const roll = (monkeyForcedRoll !== null && monkeyForcedRoll !== undefined) ? monkeyForcedRoll : randInt(0, 5);
+    monkeyForcedRoll = null;
     logEvent("roll", `Rolled ${roll} vs Monkey!`);
 
-    if (roll <= 2){
-      // LOSE (0-2)
+    if (roll <= 1){   // v4.54: lose on 0-1 only (was 0-2)
+      // LOSE (0-1)
       sfxMonkeyLose();
+      monkeyLoseAt = performance.now();
       game.lives--;
+      setTimeout(() => { try { if (game.lives <= 0 || talk.cut || talkOverlayOpen() || levelIntro.active) return;
+        talkStartCut("monkeylose"); if (talk.cut){ talk.cut.label = "THE MONKEY WINS! -1 LIFE"; talk.cut.small = false; } } catch(_){} }, 250);
       logEvent("death", "Monkey wins the roll!");
       setHud("MONKEY WINS!");
 
@@ -5885,35 +5948,11 @@
       setTimeout(() => beep(150, 0.2, "sawtooth", 0.55), 380);
       setTimeout(() => beep(100, 0.25, "sawtooth", 0.6), 540);
 
-      // Move monkey away
-      const dirs = [{dx:1,dy:0},{dx:-1,dy:0},{dx:0,dy:1},{dx:0,dy:-1}];
-      for(let i = 0; i < 3; i++){
-        const dir = dirs[randInt(0, 3)];
-        monkey.x = clamp(monkey.x + dir.dx, 0, GRID_W - 1);
-        monkey.y = clamp(monkey.y + dir.dy, 0, GRID_H - 1);
-      }
+      // v4.54: the monkey scampers off and stays calm a while; you keep control (no more 3-5 s lock)
+      monkey.flee = 6; monkey.fleeT = 0; monkey.calm = 480;
       monkey.battling = false;
       monkey.agitated = false;
-
-      // 3-5 second pause with warning before monkey can attack again
-      const pauseTime = randInt(3000, 5000);
-      game.inputLocked = true;
-      setHud("WATCH OUT!");
-      logEvent("warning", "Monkey retreating. Get ready...");
-
-      // Urgent warning beeps
-      beep(800, 0.1, "square", 0.5);
-      setTimeout(() => beep(600, 0.1, "square", 0.5), 100);
-      setTimeout(() => beep(800, 0.1, "square", 0.5), 200);
-      setTimeout(() => beep(600, 0.1, "square", 0.5), 300);
-      setTimeout(() => beep(900, 0.15, "square", 0.6), 400);
-      setTimeout(() => beep(500, 0.15, "square", 0.6), 550);
-      setTimeout(() => beep(1000, 0.2, "square", 0.7), 700);
-
-      setTimeout(() => {
-        game.inputLocked = false;
-        logEvent("warning", "Monkey can attack again - stay alert!");
-      }, pauseTime);
+      setHud("MONKEY WINS! IT RAN OFF");
 
       if (game.lives <= 0){
         gameOver();
@@ -5936,6 +5975,9 @@
 
     bananaMode = true;
     bananaVictoryPoseFrames = 55;
+    // v4.57: becoming Banana Stick gets its own zoom-in
+    setTimeout(() => { try { if (talk.cut || talkOverlayOpen() || levelIntro.active) return;
+      talkStartCut("banana"); if (talk.cut){ talk.cut.label = "BANANA STICK! TRIPLE CARRY"; talk.cut.small = false; } } catch(_){} }, 250);
 
     // Confetti burst at player position
     const cx = game.playerX * TILE + TILE / 2;
@@ -5956,13 +5998,13 @@
 
     logEvent("victory", msg);
     logEvent("victory", "BANANA BUNDLE is BORN!" );
-    logEvent("info", "Banana Bundle can carry TWICE the sticks (until you deposit).");
+    logEvent("info", "Banana Stick carries THREE TIMES the sticks, and monkeys keep their distance (until you deposit).");
 
     setHud("BANANA MODE!");
 
     // Remove monkey
     const idx = monkeys.indexOf(monkey);
-    if(idx > -1) monkeys.splice(idx, 1);
+    if(idx > -1){ monkeyDropLoot(monkeys[idx]); monkeys.splice(idx, 1); }
 
     // Fun transformation sparkle
     beep(400, 0.08, "sine", 0.20);
@@ -8060,299 +8102,172 @@ function initWildHorse(){
     });
   }
 
-  function drawMonkeys(){
-    const theme = currentLevelTheme().name;
-    if(theme !== "Banana Stick" && theme !== "Victory Stick") return;
-    if(monkeys.length === 0) return;
-
-    const time = Date.now() * 0.001;
-
-    // Helper: small stylized banana (crescent)
-    function drawTinyBanana(x, y, s, tilt){
-      ctx.save();
-      ctx.translate(x, y);
-      ctx.rotate(tilt);
-      ctx.lineWidth = Math.max(1, s * 0.12);
-      ctx.strokeStyle = "rgba(10,10,10,0.85)";
-      ctx.fillStyle = "#f7e15a";
-
-      // outer crescent
-      ctx.beginPath();
-      ctx.ellipse(0, 0, s * 0.70, s * 0.30, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      // inner cut-out for banana shape
-      ctx.globalCompositeOperation = "destination-out";
-      ctx.beginPath();
-      ctx.ellipse(s * 0.18, 0, s * 0.52, s * 0.22, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.globalCompositeOperation = "source-over";
-
-      // tip
-      ctx.fillStyle = "#b18a2a";
-      ctx.beginPath();
-      ctx.arc(-s * 0.62, -s * 0.05, s * 0.10, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.restore();
+  // v4.55 MONKEY GLOW-UP: a realistic capuchin, side view, facing +x, feet on y = 0, ~30 units tall.
+  // pose: "sit" (calm: sits, tail curled, picks at a banana), "walk" (on all fours), "alarm" (rears up on its hind legs,
+  // arms out, fur bristling, mouth open showing teeth: the warning), "run" (scampering off).
+  function drawMonkeyArt(t, pose, o){
+    o = o || {}; const P = ctx;
+    const fur = "#5a3d26", furHi = "#8a6340", furDk = "#3a2617", cream = "#efe2c6", creamDk = "#d6c4a0", skin = "#d3a88a", skinDk = "#a87a5e";   // v4.56: a touch lighter
+    const limb = (a, b, w0, w1, col) => { const ang = Math.atan2(b[1] - a[1], b[0] - a[0]) + Math.PI / 2, c = Math.cos(ang), s = Math.sin(ang);
+      P.fillStyle = col; P.beginPath(); P.moveTo(a[0] + c * w0 / 2, a[1] + s * w0 / 2); P.lineTo(b[0] + c * w1 / 2, b[1] + s * w1 / 2);
+      P.lineTo(b[0] - c * w1 / 2, b[1] - s * w1 / 2); P.lineTo(a[0] - c * w0 / 2, a[1] - s * w0 / 2); P.closePath(); P.fill();
+      P.beginPath(); P.arc(a[0], a[1], w0 / 2, 0, Math.PI * 2); P.arc(b[0], b[1], w1 / 2, 0, Math.PI * 2); P.fill(); };
+    const hand = (x, y, ang, col) => { P.save(); P.translate(x, y); P.rotate(ang); P.fillStyle = col || furDk; P.beginPath(); P.ellipse(0.6, 0, 1.3, 0.9, 0, 0, Math.PI * 2); P.fill();
+      P.strokeStyle = col || furDk; P.lineWidth = 0.45; P.lineCap = "round"; for (let k = -1; k <= 1; k++){ P.beginPath(); P.moveTo(1.2, k * 0.45); P.lineTo(2.1, k * 0.6); P.stroke(); } P.restore(); };
+    const g = Math.sin(t * 7), g2 = Math.sin(t * 7 + Math.PI);
+    let J;   // joints
+    if (pose === "walk" || pose === "run"){
+      const sp = pose === "run" ? 1.5 : 1, bounce = Math.abs(Math.sin(t * 7 * sp)) * (pose === "run" ? 1.2 : 0.5);
+      J = { hip: [-6, -11 - bounce], sh: [6, -12 - bounce], head: [11.5, -15.5 - bounce], headTilt: 0.05, torso: "flat",
+        fl: [[6, -12 - bounce], [7 + g * 2.2 * sp, -6], [7.5 + g * 3 * sp, 0]], fr: [[5, -12 - bounce], [5.5 + g2 * 2.2 * sp, -6], [6 + g2 * 3 * sp, 0]],
+        hl: [[-6, -11 - bounce], [-3 + g2 * 2, -6.5], [-6 + g2 * 3 * sp, 0]], hr: [[-7, -11 - bounce], [-4 + g * 2, -6.5], [-7 + g * 3 * sp, 0]],
+        tail: [[-7, -12], [-12, -14], [-15, -19], [-14, -24], [-10.5, -25.5], [-9, -23]], mouth: pose === "run" ? 0.4 : 0 };
+    } else if (pose === "alarm"){
+      const hop = Math.abs(Math.sin(t * 9)) * 1.6, sh = Math.sin(t * 30) * 0.3;   // bouncing on its toes, shaking
+      J = { hip: [-1 + sh, -9 - hop], sh: [0.5 + sh, -20 - hop], head: [2 + sh, -25.5 - hop], headTilt: -0.12, torso: "up",
+        fl: [[1.5 + sh, -19.5 - hop], [7, -23 - hop], [10.5, -28.5 - hop + Math.sin(t * 12) * 1.2]], fr: [[-0.5 + sh, -19.5 - hop], [-5.5, -23 - hop], [-8.5, -28 - hop + Math.sin(t * 12 + 1) * 1.2]],
+        hl: [[0, -9 - hop], [3.5, -4.5 - hop * 0.5], [4.5, 0]], hr: [[-2, -9 - hop], [-4.5, -4.5 - hop * 0.5], [-4, 0]],
+        tail: [[-2, -9], [-7, -6.5], [-11.5, -8.5], [-13, -13.5], [-11, -17.5], [-8.5, -16.5]], mouth: 1, bristle: 1 };
+    } else {   // sit
+      const breath = Math.sin(t * 1.6) * 0.25, eat = 0, chew = 0, scratch = Math.max(0, Math.sin(t * 0.7)) > 0.9 ? Math.sin(t * 14) * 0.6 : 0;
+      J = { hip: [-2, -4], sh: [0.5, -16 - breath], head: [2.5, -21.5 - breath], headTilt: eat ? 0.18 : -0.05, torso: "up",
+        fl: [[1.5, -15.5 - breath], [5.0, -10.5], [6.8 + scratch, -5.8]], fr: [[-0.5, -15.5 - breath], [2.5, -9.5], [6.5, -6]],
+        hl: [[-1, -4], [6, -6.5], [6.8, 0]], hr: [[-3, -4], [4, -5], [4.5, 0]],
+        tail: [[-4, -3], [-9, -0.8], [-13.5, -2.5], [-14.5, -7], [-12, -10], [-9.5, -8.5]], mouth: chew, banana: eat };
     }
-
-    monkeys.forEach((monkey, i) => {
-      // Animation values
-      const idPhase = (i * 0.73) + (monkey.x * 0.17) + (monkey.y * 0.23);
-      const bob = Math.sin(time * 2.2 + idPhase) * (TILE * 0.05); // subtle bob
-      const walk = Math.sin(time * 6.0 + idPhase);
-      const blinkGate = (Math.sin(time * 1.9 + idPhase) > 0.985);
-
-      const cx = monkey.x * TILE + TILE/2;
-      const cy = monkey.y * TILE + TILE/2 + bob;
-
-      // If agitated, show yellow pulsing glow (banana theme)
-      if (monkey.agitated){
-        const pulse = (Math.sin(time * 8) + 1) / 2;
-        const gradient = ctx.createRadialGradient(cx, cy, 0, cx, cy, TILE * 0.9);
-        gradient.addColorStop(0, `rgba(255,215,0,${0.35 + pulse * 0.45})`);
-        gradient.addColorStop(1, "rgba(255,215,0,0)");
-        ctx.fillStyle = gradient;
-        ctx.fillRect(monkey.x * TILE, monkey.y * TILE, TILE, TILE);
-
-        // Angry marks when agitated - yellow/orange
-        ctx.strokeStyle = `rgba(255,165,0,${0.65 + pulse * 0.35})`;
-        ctx.lineWidth = Math.max(2, TILE * 0.06);
-        const angleOffset = time * 4;
-        for (let k = 0; k < 3; k++){
-          const ang = angleOffset + (k * Math.PI * 2 / 3);
-          const x1 = cx + Math.cos(ang) * TILE * 0.32;
-          const y1 = cy + Math.sin(ang) * TILE * 0.32;
-          const x2 = cx + Math.cos(ang) * TILE * 0.48;
-          const y2 = cy + Math.sin(ang) * TILE * 0.48;
-          ctx.beginPath();
-          ctx.moveTo(x1, y1);
-          ctx.lineTo(x2, y2);
-          ctx.stroke();
-        }
-      }
-
-      // --- Monkey body (bold silhouette + outline) ---
-      ctx.save();
-
-      const outline = "rgba(10,10,10,0.9)";
-      const fur = "#7a5a12";
-      const furDark = "#5f4510";
-      const face = "#d7ba8a";
-      const earInner = "#cda77b";
-
-      // Shadow
-      ctx.globalAlpha = 0.35;
-      ctx.fillStyle = "#000";
-      ctx.beginPath();
-      ctx.ellipse(cx, cy + TILE * 0.36, TILE * 0.30, TILE * 0.12, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.globalAlpha = 1;
-
-      // Tail (2026-10-19): long question-mark curl that rises behind the monkey.
-      // Lighter fur so it reads on the dark board; slow swish when calm, fast stiff twitch when angry.
-      {
-        const tailFur = "#b08a2c";
-        const bx = TILE * 0.16, by = TILE * 0.16;                 // base (tucked behind the body)
-        const sway = monkey.agitated
-          ? Math.sin(time * 16 + idPhase) * 0.10                  // angry: quick twitch
-          : Math.sin(time * 1.8 + idPhase) * 0.22;                // calm: lazy swish
-        const pts = [];
-        const N = 14;
-        // main sweep: base -> out to the side -> up
-        for (let k = 0; k <= N; k++){
-          const t = k / N, u = 1 - t;
-          const x = u*u*u*0.16 + 3*u*u*t*0.50 + 3*u*t*t*0.60 + t*t*t*0.50;
-          const y = u*u*u*0.16 + 3*u*u*t*0.30 + 3*u*t*t*(-0.02) + t*t*t*(-0.30);
-          pts.push([x * TILE, y * TILE]);
-        }
-        // curl at the tip (over the top and back down, like a "?" facing out)
-        const ccx = 0.59 * TILE, ccy = -0.31 * TILE, cr = 0.09 * TILE;   // curls OUTWARD, away from the head
-        for (let k = 1; k <= 9; k++){
-          const ang = Math.PI - 0.1 + (k / 9) * 3.4;
-          pts.push([ccx + Math.cos(ang) * cr, ccy + Math.sin(ang) * cr]);
-        }
-        // apply sway: rotate about the base, more toward the tip
-        const M = pts.length - 1;
-        const path = pts.map(([x, y], i) => {
-          const a = sway * (i / M);
-          const dx = x - bx, dy = y - by;
-          return [cx + bx + dx * Math.cos(a) - dy * Math.sin(a), cy + by + dx * Math.sin(a) + dy * Math.cos(a)];
-        });
-        const strokeTail = () => {
-          ctx.beginPath();
-          ctx.moveTo(path[0][0], path[0][1]);
-          for (let k = 1; k < path.length; k++) ctx.lineTo(path[k][0], path[k][1]);
-          ctx.stroke();
-        };
-        ctx.lineCap = "round"; ctx.lineJoin = "round";
-        ctx.strokeStyle = outline;  ctx.lineWidth = Math.max(3, TILE * 0.12); strokeTail();
-        ctx.strokeStyle = tailFur;  ctx.lineWidth = Math.max(1.6, TILE * 0.065); strokeTail();
-      }
-
-      // Body oval
-      const bodyW = TILE * 0.38;
-      const bodyH = TILE * 0.32;
-      ctx.fillStyle = fur;
-      ctx.strokeStyle = outline;
-      ctx.lineWidth = Math.max(2, TILE * 0.08);
-      ctx.beginPath();
-      ctx.ellipse(cx, cy + TILE * 0.16, bodyW, bodyH, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      // Belly highlight
-      ctx.fillStyle = "rgba(255,255,255,0.12)";
-      ctx.beginPath();
-      ctx.ellipse(cx - TILE * 0.03, cy + TILE * 0.20, bodyW * 0.55, bodyH * 0.55, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Arms (simple mitten hands)
-      const armSwing = walk * TILE * 0.05;
-      ctx.strokeStyle = outline;
-      ctx.lineWidth = Math.max(2, TILE * 0.07);
-      // Left arm
-      ctx.beginPath();
-      ctx.moveTo(cx - TILE * 0.22, cy + TILE * 0.12);
-      ctx.lineTo(cx - TILE * 0.32, cy + TILE * 0.20 + armSwing);
-      ctx.stroke();
-      // Right arm
-      ctx.beginPath();
-      ctx.moveTo(cx + TILE * 0.22, cy + TILE * 0.12);
-      ctx.lineTo(cx + TILE * 0.32, cy + TILE * 0.20 - armSwing);
-      ctx.stroke();
-
-      // Hands
-      ctx.fillStyle = fur;
-      ctx.strokeStyle = outline;
-      ctx.lineWidth = Math.max(2, TILE * 0.06);
-      ctx.beginPath();
-      ctx.arc(cx - TILE * 0.34, cy + TILE * 0.22 + armSwing, TILE * 0.07, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(cx + TILE * 0.34, cy + TILE * 0.22 - armSwing, TILE * 0.07, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      // Legs (two-step walk)
-      const legSwing = -walk * TILE * 0.05;
-      ctx.strokeStyle = outline;
-      ctx.lineWidth = Math.max(2, TILE * 0.07);
-      // Left leg
-      ctx.beginPath();
-      ctx.moveTo(cx - TILE * 0.12, cy + TILE * 0.34);
-      ctx.lineTo(cx - TILE * 0.16, cy + TILE * 0.44 + legSwing);
-      ctx.stroke();
-      // Right leg
-      ctx.beginPath();
-      ctx.moveTo(cx + TILE * 0.12, cy + TILE * 0.34);
-      ctx.lineTo(cx + TILE * 0.16, cy + TILE * 0.44 - legSwing);
-      ctx.stroke();
-
-      // Feet
-      ctx.fillStyle = fur;
-      ctx.strokeStyle = outline;
-      ctx.lineWidth = Math.max(2, TILE * 0.06);
-      ctx.beginPath();
-      ctx.ellipse(cx - TILE * 0.16, cy + TILE * 0.46 + legSwing, TILE * 0.10, TILE * 0.06, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.ellipse(cx + TILE * 0.16, cy + TILE * 0.46 - legSwing, TILE * 0.10, TILE * 0.06, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      // Head (bigger, with thick outline)
-      const headR = TILE * 0.30;
-      ctx.fillStyle = fur;
-      ctx.strokeStyle = outline;
-      ctx.lineWidth = Math.max(2, TILE * 0.08);
-      ctx.beginPath();
-      ctx.arc(cx, cy - TILE * 0.10, headR, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      // Face mask
-      ctx.fillStyle = face;
-      ctx.strokeStyle = outline;
-      ctx.lineWidth = Math.max(2, TILE * 0.05);
-      ctx.beginPath();
-      ctx.ellipse(cx, cy - TILE * 0.02, headR * 0.75, headR * 0.62, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      // Ears
-      ctx.fillStyle = fur;
-      ctx.strokeStyle = outline;
-      ctx.lineWidth = Math.max(2, TILE * 0.06);
-      ctx.beginPath();
-      ctx.arc(cx - headR * 0.95, cy - TILE * 0.14, headR * 0.30, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(cx + headR * 0.95, cy - TILE * 0.14, headR * 0.30, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = earInner;
-      ctx.beginPath();
-      ctx.arc(cx - headR * 0.95, cy - TILE * 0.14, headR * 0.18, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.arc(cx + headR * 0.95, cy - TILE * 0.14, headR * 0.18, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Eyes + blink
-      const eyeY = cy - TILE * 0.14;
-      const eyeOpen = blinkGate ? 0.15 : 1;
-      const eyeColor = monkey.agitated ? "#ffd54d" : "#151515";
-      ctx.fillStyle = eyeColor;
-      // left
-      ctx.beginPath();
-      ctx.ellipse(cx - TILE * 0.10, eyeY, TILE * 0.055, TILE * 0.075 * eyeOpen, 0, 0, Math.PI * 2);
-      ctx.fill();
-      // right
-      ctx.beginPath();
-      ctx.ellipse(cx + TILE * 0.10, eyeY, TILE * 0.055, TILE * 0.075 * eyeOpen, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Highlights
-      if(eyeOpen > 0.6){
-        ctx.fillStyle = "rgba(255,255,255,0.75)";
-        ctx.beginPath();
-        ctx.arc(cx - TILE * 0.115, eyeY - TILE * 0.02, TILE * 0.018, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.beginPath();
-        ctx.arc(cx + TILE * 0.085, eyeY - TILE * 0.02, TILE * 0.018, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      // Nose
-      ctx.fillStyle = "#5a3b12";
-      ctx.beginPath();
-      ctx.arc(cx, cy - TILE * 0.04, TILE * 0.03, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Mouth
-      ctx.strokeStyle = "#5a3b12";
-      ctx.lineWidth = Math.max(2, TILE * 0.05);
-      ctx.beginPath();
-      if(monkey.agitated){
-        ctx.arc(cx, cy + TILE * 0.02, TILE * 0.08, 0.25, Math.PI - 0.25);
+    // ---- tail (behind everything): a smooth curve, thick at the base, tapering to a curled tip
+    { const T = J.tail.map((q, k) => [q[0] + (k ? Math.sin(t * 2.2 + k) * 0.5 * (pose === "alarm" ? 2 : 1) * k / J.tail.length : 0), q[1]]);
+      const pts = []; const cr = (p0, p1, p2, p3, u) => { const u2 = u * u, u3 = u2 * u; return [0, 1].map(i => 0.5 * ((2 * p1[i]) + (-p0[i] + p2[i]) * u + (2 * p0[i] - 5 * p1[i] + 4 * p2[i] - p3[i]) * u2 + (-p0[i] + 3 * p1[i] - 3 * p2[i] + p3[i]) * u3)); };
+      for (let k = 0; k < T.length - 1; k++){ const p0 = T[Math.max(0, k - 1)], p3 = T[Math.min(T.length - 1, k + 2)]; for (let u = 0; u < 1; u += 0.125) pts.push(cr(p0, T[k], T[k + 1], p3, u)); }
+      pts.push(T[T.length - 1]);
+      P.lineCap = "round";
+      for (let k = 0; k < pts.length - 1; k++){ const f = k / (pts.length - 1); P.strokeStyle = furDk; P.lineWidth = 2.5 - 1.6 * f;
+        P.beginPath(); P.moveTo(pts[k][0], pts[k][1]); P.lineTo(pts[k + 1][0], pts[k + 1][1]); P.stroke(); }
+      P.strokeStyle = "rgba(120,85,55,0.55)"; P.lineWidth = 0.35; P.beginPath(); P.moveTo(pts[0][0], pts[0][1] - 0.6); for (const q of pts.slice(1, -2)) P.lineTo(q[0], q[1] - 0.5); P.stroke(); }
+    // ---- far limbs (darker)
+    limb(J.hr[0], J.hr[1], 3.2, 2.2, furDk); limb(J.hr[1], J.hr[2], 2.2, 1.6, furDk); hand(J.hr[2][0], J.hr[2][1] - 0.4, 0, furDk);
+    limb(J.fr[0], J.fr[1], 2.6, 2.0, furDk); limb(J.fr[1], J.fr[2], 2.0, 1.5, furDk); hand(J.fr[2][0], J.fr[2][1], Math.atan2(J.fr[2][1] - J.fr[1][1], J.fr[2][0] - J.fr[1][0]), skinDk);
+    // ---- torso
+    { const [hx, hy] = J.hip, [sx, sy] = J.sh, cx = (hx + sx) / 2, cy = (hy + sy) / 2, ang = Math.atan2(sy - hy, sx - hx), len = Math.hypot(sx - hx, sy - hy);
+      P.save(); P.translate(cx, cy); P.rotate(ang);
+      const tg = P.createLinearGradient(0, -5, 0, 5); tg.addColorStop(0, furHi); tg.addColorStop(0.5, fur); tg.addColorStop(1, furDk);
+      P.fillStyle = tg; P.beginPath(); P.ellipse(0, 0, len / 2 + 2.2, J.torso === "flat" ? 4.2 : 4.6, 0, 0, Math.PI * 2); P.fill();
+      // cream chest/shoulders (capuchins have a pale throat and chest)
+      P.fillStyle = creamDk; P.beginPath(); P.ellipse(len / 2 - 0.5, J.torso === "flat" ? 2.2 : 1.6, 3.2, 2.6, 0, 0, Math.PI * 2); P.fill();
+      // fur texture
+      P.strokeStyle = "rgba(20,12,6,0.45)"; P.lineWidth = 0.22;
+      for (let k = 0; k < 18; k++){ const a = k / 18 * Math.PI * 2, rx = len / 2 + 2.2, ry = 4.3, b = J.bristle ? 1.1 : 0.55;
+        P.beginPath(); P.moveTo(Math.cos(a) * rx * 0.9, Math.sin(a) * ry * 0.9); P.lineTo(Math.cos(a) * (rx + b), Math.sin(a) * (ry + b)); P.stroke(); }
+      P.restore(); }
+    // ---- near limbs
+    limb(J.hl[0], J.hl[1], 3.6, 2.5, fur); limb(J.hl[1], J.hl[2], 2.5, 1.8, fur); hand(J.hl[2][0] + 0.3, J.hl[2][1] - 0.5, 0, furDk);
+    limb(J.fl[0], J.fl[1], 2.9, 2.2, fur); limb(J.fl[1], J.fl[2], 2.2, 1.7, fur);
+    hand(J.fl[2][0], J.fl[2][1], Math.atan2(J.fl[2][1] - J.fl[1][1], J.fl[2][0] - J.fl[1][0]), skin);
+    if (J.banana){ P.save(); P.translate(J.fl[2][0] + 0.8, J.fl[2][1] - 1.2); P.rotate(-0.9);   // a half-peeled banana in its hand
+      P.fillStyle = "#f2d14a"; P.beginPath(); P.moveTo(-0.6, 3); P.quadraticCurveTo(-1.4, -0.5, 0.2, -3.4); P.quadraticCurveTo(0.9, -0.5, 0.7, 3); P.closePath(); P.fill();
+      P.fillStyle = "#fff6d6"; P.beginPath(); P.ellipse(0.1, -3.2, 0.55, 0.9, 0.2, 0, Math.PI * 2); P.fill();
+      P.strokeStyle = "#c79a1c"; P.lineWidth = 0.35; P.beginPath(); P.moveTo(-0.5, -1.6); P.lineTo(-1.6, -0.4); P.moveTo(0.8, -1.6); P.lineTo(1.8, -0.6); P.stroke(); P.restore(); }
+    // ---- head (v4.55c): ONE profile silhouette (skull, forehead, short muzzle, chin) filled with cream fur; the dark cap,
+    // the bare face, the ear and the features are all drawn INSIDE it (clipped), so everything follows the skull.
+    { const [hx, hy] = J.head, open = J.mouth > 0.8 ? 1 : 0, chew = open ? 0 : J.mouth, br = J.bristle ? 1 : 0;
+      P.save(); P.translate(hx, hy); P.rotate(J.headTilt || 0); P.scale(0.96, 0.96);
+      const head = () => { P.beginPath();
+        P.moveTo(-3.6, 3.9);
+        P.bezierCurveTo(-5.4, 2.0, -5.6, -2.8, -2.6, -4.6);          // back of the skull up to the crown
+        P.bezierCurveTo(0.2, -6.0, 3.2, -4.8, 3.9, -2.6);            // crown to forehead
+        P.quadraticCurveTo(4.3, -1.6, 4.4, -0.9);                     // brow
+        P.quadraticCurveTo(5.7, -0.4, 6.1, 1.0);                      // muzzle
+        P.quadraticCurveTo(6.2, 2.0, 5.6, 2.4 + open * 0.2);          // upper lip
+        P.lineTo(5.3 - open * 0.2, 3.0 + open * 1.4);                 // mouth (drops open in alarm)
+        P.quadraticCurveTo(4.6, 4.2 + open * 1.3, 2.6, 4.6 + open * 0.8);   // chin and jaw
+        P.quadraticCurveTo(0.4, 5.0, -1.2, 4.7); P.closePath(); };
+      // fluffy cream fur around the head (a soft halo just outside the outline)
+      P.save(); P.strokeStyle = "#cdb995"; P.lineWidth = 0.35; head(); P.stroke(); P.restore();   // soft fur edge
+      P.fillStyle = cream; head(); P.fill();
+      P.save(); head(); P.clip();
+      // soft shading at the back of the head and under the jaw
+      const sh = P.createLinearGradient(-5, 0, 2, 0); sh.addColorStop(0, "rgba(120,95,65,0.35)"); sh.addColorStop(1, "rgba(120,95,65,0)"); P.fillStyle = sh; P.fillRect(-6, -6, 8, 12);
+      // the dark cap: covers the crown, follows the skull, comes down to a soft point on the forehead
+      const cg = P.createLinearGradient(-3, -6, 2, -1); cg.addColorStop(0, "#33231a"); cg.addColorStop(1, "#160e09");
+      P.fillStyle = cg; P.beginPath(); P.moveTo(-6, -0.6);
+      P.quadraticCurveTo(-3.6, -1.8, -1.2, -2.0);                       // lower edge over the ear
+      P.quadraticCurveTo(1.0, -2.3, 2.1, -1.6);                         // to the forehead point
+      P.quadraticCurveTo(2.9, -2.6, 4.6, -3.0);                         // up and over the brow
+      P.lineTo(4.6, -7); P.lineTo(-6, -7); P.closePath(); P.fill();
+      // fine combed-back hair, and a soft, feathered edge where the cap meets the cream
+      P.strokeStyle = "rgba(120,90,62,0.45)"; P.lineWidth = 0.15;
+      for (let k = 0; k < 14; k++){ const x0 = 2.6 - k * 0.55, y0 = -2.2 - Math.sin(Math.min(1, (k + 1) / 9) * 1.4) * 2.6; P.beginPath(); P.moveTo(x0, y0); P.quadraticCurveTo(x0 - 0.9, y0 - 0.5 - br * 0.3, x0 - 1.7, y0 - 0.2 - br * 0.6); P.stroke(); }
+      // feathered edge: the cap fades into the cream over a short band (no hard line)
+      P.save(); P.lineJoin = "round";
+      const capEdge = () => { P.beginPath(); P.moveTo(-6, -0.6); P.quadraticCurveTo(-3.6, -1.8, -1.2, -2.0); P.quadraticCurveTo(1.0, -2.3, 2.1, -1.6); P.quadraticCurveTo(2.9, -2.6, 4.6, -3.0); };
+      for (const [w, a2] of [[1.4, 0.18], [0.9, 0.22], [0.5, 0.3]]){ P.strokeStyle = `rgba(40,27,18,${a2})`; P.lineWidth = w; capEdge(); P.stroke(); }
+      P.restore();
+      // the bare face: tan skin on the front of the head, blending softly into the cream
+      const fg = P.createRadialGradient(4.6, 1.2, 0.3, 4.2, 1.2, 3.0); fg.addColorStop(0, skin); fg.addColorStop(0.45, "rgba(185,140,112,0.95)"); fg.addColorStop(0.8, "rgba(170,126,98,0.35)"); fg.addColorStop(1, "rgba(170,126,98,0)");
+      P.fillStyle = fg; P.beginPath(); P.ellipse(4.3, 1.2, 2.9, 3.3, 0.2, 0, Math.PI * 2); P.fill();
+      // ear, at the side of the head
+      P.fillStyle = skinDk; P.beginPath(); P.ellipse(-1.5, 0.4, 1.05, 1.35, -0.1, 0, Math.PI * 2); P.fill();
+      P.fillStyle = "rgba(205,160,130,0.9)"; P.beginPath(); P.ellipse(-1.4, 0.45, 0.5, 0.75, -0.1, 0, Math.PI * 2); P.fill();
+      // brow ridge shading, deep-set eye with a glint
+      P.fillStyle = "rgba(90,55,38,0.45)"; P.beginPath(); P.ellipse(3.1, -0.9, 1.4, 0.55, -0.1 + (open ? 0.25 : 0), 0, Math.PI * 2); P.fill();
+      const blink = (Math.sin(t * 1.3) > 0.985) ? 0.15 : 1;
+      P.fillStyle = "#1a0f08"; P.beginPath(); P.ellipse(3.15, -0.15, 0.62, 0.66 * blink, 0, 0, Math.PI * 2); P.fill();
+      P.fillStyle = "rgba(255,255,255,0.85)"; P.beginPath(); P.arc(3.32, -0.36, 0.2, 0, Math.PI * 2); P.fill();
+      // nostril, mouth
+      P.fillStyle = "#4a2c1e"; P.beginPath(); P.ellipse(5.6, 0.8, 0.28, 0.18, 0.4, 0, Math.PI * 2); P.fill();
+      if (open){
+        P.fillStyle = "#3a1410"; P.beginPath(); P.moveTo(5.7, 2.3); P.quadraticCurveTo(5.0, 3.2, 5.0, 4.3); P.quadraticCurveTo(3.8, 4.2, 3.4, 3.0); P.quadraticCurveTo(4.6, 2.5, 5.7, 2.3); P.fill();
+        P.fillStyle = "#f4efe2"; P.beginPath(); P.moveTo(5.5, 2.4); P.lineTo(5.2, 3.15); P.lineTo(4.95, 2.5); P.fill();   // upper fang
+        P.beginPath(); P.moveTo(4.4, 2.6); P.lineTo(4.25, 3.1); P.lineTo(4.05, 2.7); P.fill();
+        P.beginPath(); P.moveTo(4.9, 4.2); P.lineTo(4.7, 3.6); P.lineTo(4.45, 4.15); P.fill();                            // lower fang
       } else {
-        ctx.arc(cx, cy - TILE * 0.02, TILE * 0.09, 0.35, Math.PI - 0.35);
+        P.strokeStyle = "#5a3424"; P.lineWidth = 0.32; P.beginPath(); P.moveTo(5.5, 2.5 + chew * 0.4); P.quadraticCurveTo(4.6, 2.9 + chew * 0.5, 3.6, 2.7); P.stroke();
       }
-      ctx.stroke();
+      P.restore();
+      P.restore(); }
+  }
 
-      // Tiny banana prop in right hand sometimes (gives them personality)
-      const holdBanana = (theme === "Banana Stick");
-      if(holdBanana){
-        drawTinyBanana(cx + TILE * 0.40, cy + TILE * 0.20 - armSwing, TILE * 0.16, 0.3 + walk * 0.12);
+  function drawMonkeys(){
+    // v4.55: realistic capuchins. They glide square to square, face where they're going, sit and fidget when calm,
+    // walk on all fours, rear up baring their teeth when they spot you (with a pulsing ring on the ground), and
+    // bound away after robbing or beating you.
+    const theme = currentLevelTheme().name;
+    if (theme !== "Banana Stick" && theme !== "Victory Stick") return;
+    if (!monkeys.length) return;
+    const time = performance.now() / 1000, S = TILE * 1.75 / 30;   // v4.56: bigger, easier to see
+    monkeys.forEach((m, i) => {
+      if (m.rx === undefined || Math.abs(m.x - m.rx) + Math.abs(m.y - m.ry) > 3){ m.rx = m.x; m.ry = m.y; }
+      const dx = m.x - m.rx, dy = m.y - m.ry, moving = Math.abs(dx) + Math.abs(dy) > 0.04;
+      const k = m.flee > 0 ? 0.25 : m.agitated ? 0.14 : 0.08; m.rx += dx * k; m.ry += dy * k;
+      if (Math.abs(dx) > 0.04) m.facing = dx > 0 ? 1 : -1;
+      if (m.agitated && !moving) m.facing = game.playerX >= m.x ? 1 : -1;   // squares up to you
+      m.stillT = moving ? 0 : (m.stillT || 0) + 1;
+      const pose = m.flee > 0 ? "run" : m.agitated ? (moving ? "run" : "alarm") : (moving || m.stillT < 20 ? "walk" : "sit");
+      const cx = (m.rx + 0.5) * TILE, foot = (m.ry + 0.5) * TILE + TILE * 0.42;
+      // the warning ring: a soft amber pulse on the ground under an angry monkey
+      const midY = foot - TILE * 0.8;
+      if (m.agitated && !(m.flee > 0)){   // v4.56: angry = a pulsing amber glow around it (not a ring, so it never looks like the hole)
+        const pu = (Math.sin(time * 6 + i) + 1) / 2, R = TILE * (1.05 + pu * 0.35);
+        const gl = ctx.createRadialGradient(cx, midY, TILE * 0.2, cx, midY, R);
+        gl.addColorStop(0, `rgba(255,140,30,${0.35 + pu * 0.3})`); gl.addColorStop(0.5, `rgba(255,120,20,${0.16 + pu * 0.16})`); gl.addColorStop(1, "rgba(255,110,20,0)");
+        ctx.save(); ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(cx, midY, R, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+      } else {   // a soft, warm rim of light so a calm monkey still reads on the dark grass
+        const gl = ctx.createRadialGradient(cx, midY, TILE * 0.1, cx, midY, TILE * 0.85);
+        gl.addColorStop(0, "rgba(255,235,190,0.16)"); gl.addColorStop(1, "rgba(255,235,190,0)");
+        ctx.save(); ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(cx, midY, TILE * 0.85, 0, Math.PI * 2); ctx.fill(); ctx.restore();
       }
-
+      ctx.save(); ctx.globalAlpha = 0.3; ctx.fillStyle = "#000"; ctx.beginPath(); ctx.ellipse(cx, foot, TILE * 0.5, TILE * 0.13, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+      ctx.save(); ctx.translate(cx, foot); ctx.scale((m.facing || 1) * S, S);
+      drawMonkeyArt(time + i * 1.7, pose);
       ctx.restore();
+      if (m.loot && m.loot.length){   // v4.61: the stolen sticks, held in the curl of its tail
+        const f = m.facing || 1, tipX = cx + f * S * -10.5, tipY = foot + S * (pose === "run" || pose === "walk" ? -25 : -12);
+        m.loot.slice(0, 4).forEach((st, j) => {
+          const a = -0.6 * f + (j - 1) * 0.35 + Math.sin(time * 6 + j) * 0.08, L = TILE * 0.42;
+          ctx.save(); ctx.translate(tipX, tipY); ctx.rotate(a); ctx.lineCap = "round";
+          ctx.strokeStyle = st.color || "#ffd54a"; ctx.shadowColor = st.color || "#ffd54a"; ctx.shadowBlur = 6; ctx.lineWidth = 3;
+          ctx.beginPath(); ctx.moveTo(-L, 0); ctx.lineTo(L, 0); ctx.stroke(); ctx.restore(); });
+      }
     });
   }
 
@@ -11527,10 +11442,11 @@ function updateSpiderWebs(){
     // v4.50 wings: in flight they stand out to the sides and beat so fast you see a blurred fan;
     // stuck in silk they buzz in short, frantic arcs closer to the body
     const flap = Math.sin(t * 95);
-    const wingAt = (sd, ang, alpha, main) => {
+    const wingAt = (sd, ang, alpha, main, grey) => {
       P.save(); P.translate(sd * 0.6, -0.1); P.rotate(sd * ang); P.globalAlpha = alpha;
-      const wg = P.createLinearGradient(0, 0, sd * 1.5, 4.6); wg.addColorStop(0, "rgba(215,220,232,0.62)"); wg.addColorStop(0.6, "rgba(232,236,246,0.42)"); wg.addColorStop(1, "rgba(205,225,240,0.34)");
-      P.fillStyle = wg; P.beginPath(); P.moveTo(0, 0); P.bezierCurveTo(sd * 1.9, 0.6, sd * 2.1, 3.6, sd * 0.9, 4.9); P.bezierCurveTo(sd * 0.1, 5.0, -sd * 0.3, 2.4, 0, 0); P.fill();
+      if (grey) P.fillStyle = "rgba(150,152,158,0.6)";   // v4.53: plain grey blur (canvas filters were far too slow)
+      else { const wg = P.createLinearGradient(0, 0, sd * 1.5, 4.6); wg.addColorStop(0, "rgba(215,220,232,0.62)"); wg.addColorStop(0.6, "rgba(232,236,246,0.42)"); wg.addColorStop(1, "rgba(205,225,240,0.34)");
+      P.fillStyle = wg; } P.beginPath(); P.moveTo(0, 0); P.bezierCurveTo(sd * 1.9, 0.6, sd * 2.1, 3.6, sd * 0.9, 4.9); P.bezierCurveTo(sd * 0.1, 5.0, -sd * 0.3, 2.4, 0, 0); P.fill();
       if (main){
         P.strokeStyle = "rgba(60,62,70,0.55)"; P.lineWidth = 0.13;
         P.beginPath(); P.moveTo(0, 0); P.quadraticCurveTo(sd * 1.6, 1.6, sd * 1.25, 4.4); P.moveTo(0, 0.2); P.quadraticCurveTo(sd * 0.9, 2.2, sd * 0.75, 4.7);
@@ -11541,10 +11457,8 @@ function updateSpiderWebs(){
       P.restore(); };
     for (const sd of [-1, 1]){
       if (!struggle){
-        P.save(); P.filter = "grayscale(1) brightness(0.75)";
-        for (let k = 0; k < 5; k++) wingAt(sd, 1.0 + k * 0.17, 0.05, false);           // v4.51: a faint grey blur of a beating wing
-        wingAt(sd, 1.3 + flap * 0.3, 0.16, false);                                        // the wing, a ghost mid-beat
-        P.restore();
+        for (let k = 0; k < 5; k++) wingAt(sd, 1.0 + k * 0.17, 0.06, false, true);    // v4.51: a faint grey blur of a beating wing
+        wingAt(sd, 1.3 + flap * 0.3, 0.18, false, true);                                 // the wing, a ghost mid-beat
       } else {
         for (let k = 0; k < 3; k++) wingAt(sd, 0.35 + k * 0.18, 0.14, false);
         wingAt(sd, 0.5 + flap * 0.22, 0.65, true);
@@ -13662,7 +13576,7 @@ function updateSpiderWebs(){
   let bananaMode = false; // Banana boost from defeating monkey
   let bananaVictoryPoseFrames = 0; // Arms-up celebration after beating a monkey
   let bananaConfettiParticles = []; // Short-lived banana confetti burst
-  let pendingMonkeyBattle = null; // { monkey, timeoutId } while waiting to roll
+  let pendingMonkeyBattle = null, monkeyForcedRoll = null, monkeyLoseAt = 0; // { monkey, timeoutId } while waiting to roll
 
 
   function updateBananaCelebration(){
@@ -17791,7 +17705,7 @@ function sfxMonsterVictoryStreak(){
     //  capacity now only grows by level, plus the announced Banana Bundle.)
     let cap = base;
     // BANANA BUNDLE - double capacity!
-    if(bananaMode) cap *= 2;
+    if(bananaMode) cap *= 3;   // v4.58: triple carry as a banana
     return cap;
   }
   function sticksToSpawnForLevel(level){
@@ -19026,71 +18940,89 @@ function sfxMonsterVictoryStreak(){
           X.restore();
         }
         seed = 900; for (let i = 0; i < 6; i++) banana(R(60, 580), i % 2 ? R(90, 150) : R(420, 480), 1.05, R(-0.4, 0.4));
-        banana(250, 372, 1.05, 0.15);   // the one the player steps on
-        // the player walks across, steps on a banana, wobbles back for a moment, recovers and keeps going
-        const walk = p / SLIDE, px = 90 + walk * 300, st = Math.sin(p * 9);
-        const slipK = p > 2.2 && p < 3.0 ? Math.sin((p - 2.2) / 0.8 * Math.PI) : 0;   // short, then back on their feet
-        X.save(); X.translate(px, 365); X.rotate(-slipK * 0.4); X.translate(-px, -365);
-        figure(px + slipK * 14, 182, 28, '#ffffff', { lLeg:[112 + st * 18 - slipK * 30, 98], rLeg:[68 - st * 18 - slipK * 25, 82],
-          lArm:[-150 + st * 10 - slipK * 40, -175], rArm:[-30 - st * 10 + slipK * 40, -5] });
+        // v4.65 the story: you walk in with a stick; the monkey spots you and rears up (glowing, EEK!); you back away
+        // nervously... onto a banana (WHOA!); it dashes in, snatches your stick (HEY!) and bounds off with it in its tail
+        banana(196, 372, 1.05, 0.15);   // the one you back onto
+        const SPOT = 1.6, SLIP = 3.0, GRAB = 3.6;
+        let px, backing = false;
+        if (p < SPOT) px = 90 + (p / SPOT) * 175;
+        else if (p < SLIP){ backing = true; px = 265 - ((p - SPOT) / (SLIP - SPOT)) * 62; }
+        else px = 203;
+        const st = (p < SLIP) ? Math.sin(p * (backing ? 12 : 9)) : 0;
+        const slipK = p > SLIP && p < SLIP + 0.9 ? Math.sin((p - SLIP) / 0.9 * Math.PI) : 0;
+        const hasStick = p < GRAB, nerv = backing ? Math.sin(p * 30) * 3 : 0;
+        const pose = backing
+          ? { lLeg:[112 - st * 14, 98], rLeg:[68 + st * 14, 82], lArm:[-120 + nerv, -150], rArm:[-50 - nerv, -30] }   // hands up, backing off
+          : { lLeg:[112 + st * 18 - slipK * 30, 98], rLeg:[68 - st * 18 - slipK * 25, 82], lArm:[-150 + st * 10 - slipK * 40, -175], rArm:[-30 - st * 10 + slipK * 40, -5] };
+        X.save(); X.translate(px, 365); X.rotate(-slipK * 0.45); X.translate(-px, -365);   // slips, falling backward (away from the monkey)
+        figure(px - slipK * 6, 182, 28, '#ffffff', pose);
+        if (hasStick){ const hd = handAt(px - slipK * 6, 182, 28, pose, 'r'); stick(hd.x + 6, hd.y - 4, 34, -0.8, '#4dd0ff', 3.5); }
         X.restore();
-        if (p > 2.25 && p < 3.4) text('WHOA!', px, 120, 34, '#ffeb3b', { spacing:2, alpha:Math.min(1, (3.4 - p) * 2) });
-        // the monkey: brown fur, tan face, big ears, curly tail, hopping off with a stick
-        const mq = Math.min(1, p / SLIDE), mx = 560 - mq * 60, my = 230 - Math.abs(Math.sin(t * 5)) * 22;
-        X.save(); X.translate(mx, my);
-        X.strokeStyle = '#7a4a22'; X.lineWidth = 7; X.lineCap = 'round';
-        X.beginPath(); X.moveTo(18, 52); X.bezierCurveTo(70, 70, 70, 10, 46, 14); X.bezierCurveTo(34, 16, 38, 34, 50, 30); X.stroke();
-        X.fillStyle = '#8b5a2b'; X.shadowColor = '#c98a4b'; X.shadowBlur = 14;
-        X.beginPath(); X.ellipse(0, 48, 24, 30, 0, 0, TAU); X.fill();
-        X.lineWidth = 8; X.strokeStyle = '#8b5a2b';
-        X.beginPath(); X.moveTo(-14, 66); X.lineTo(-20, 92); X.moveTo(14, 66); X.lineTo(20, 92); X.stroke();
-        X.beginPath(); X.moveTo(-18, 36); X.lineTo(-44, 20 + Math.sin(t * 5) * 6); X.moveTo(18, 36); X.lineTo(40, 52); X.stroke();
-        X.fillStyle = '#8b5a2b'; X.beginPath(); X.arc(-30, -4, 12, 0, TAU); X.arc(30, -4, 12, 0, TAU); X.fill();
-        X.fillStyle = '#e8b98a'; X.beginPath(); X.arc(-30, -4, 6, 0, TAU); X.arc(30, -4, 6, 0, TAU); X.fill();
-        X.fillStyle = '#8b5a2b'; X.beginPath(); X.arc(0, 0, 26, 0, TAU); X.fill();
-        X.shadowBlur = 0; X.fillStyle = '#e8b98a'; X.beginPath(); X.ellipse(0, 7, 18, 15, 0, 0, TAU); X.ellipse(-8, -6, 9, 9, 0, 0, TAU); X.ellipse(8, -6, 9, 9, 0, 0, TAU); X.fill();
-        X.fillStyle = '#1a1008'; X.beginPath(); X.arc(-8, -6, 3.2, 0, TAU); X.arc(8, -6, 3.2, 0, TAU); X.fill();
-        X.fillStyle = '#fff'; X.beginPath(); X.arc(-7, -7, 1.1, 0, TAU); X.arc(9, -7, 1.1, 0, TAU); X.fill();
-        X.strokeStyle = '#5a3412'; X.lineWidth = 2; X.beginPath(); X.arc(0, 10, 8, 0.15 * Math.PI, 0.85 * Math.PI); X.stroke();
-        X.restore();
-        stick(mx - 50, my + 18 + Math.sin(t * 5) * 6, 34, 1.1, '#4dd0ff', 3);
+        if (p > SLIP && p < GRAB) text('WHOA!', px, 120, 34, '#ffeb3b', { spacing:2, alpha:Math.min(1, (GRAB - p) * 3) });
+        if (p >= GRAB && p < 5.2) text('HEY!', px, 120, 36, '#ff6b8a', { spacing:2, alpha:Math.min(1, (5.2 - p) * 2) });
+        // the capuchin
+        { const foot = 318, S = 5.0, home = 470, grabX = 203 + 70;
+          let mx = home, face = -1, pose2 = 'sit';
+          if (p >= SPOT && p < SLIP){ pose2 = 'alarm'; }
+          else if (p >= SLIP && p < GRAB){ const k = (p - SLIP) / (GRAB - SLIP); mx = home + (grabX - home) * k * k; pose2 = 'run'; }
+          else if (p >= GRAB){ const k = (p - GRAB) / (SLIDE - GRAB); mx = grabX + k * 520; face = 1; pose2 = 'run'; }
+          if (pose2 === 'alarm'){   // the same pulsing amber warning glow as in the game
+            const pu = (Math.sin(t * 6) + 1) / 2, R = 120 + pu * 30, gy = foot - 75;
+            const gl = X.createRadialGradient(mx, gy, 10, mx, gy, R); gl.addColorStop(0, `rgba(255,140,30,${0.35 + pu * 0.3})`); gl.addColorStop(0.5, `rgba(255,120,20,${0.16 + pu * 0.16})`); gl.addColorStop(1, 'rgba(255,110,20,0)');
+            X.fillStyle = gl; X.beginPath(); X.arc(mx, gy, R, 0, TAU); X.fill();
+            text('EEK!', mx + 10, 140, 34, '#ffb347', { spacing:2, alpha:Math.min(1, (p - SPOT) * 4) });
+          }
+          const mc = ctx; ctx = X;
+          try { X.save(); X.globalAlpha = 0.3; X.fillStyle = '#000'; X.beginPath(); X.ellipse(mx, foot, 66, 11, 0, 0, TAU); X.fill(); X.restore();
+            X.save(); X.translate(mx, foot); X.scale(face * S, S); drawMonkeyArt(t * 1.1, pose2); X.restore(); } catch(_){ X.restore(); } finally { ctx = mc; }
+          if (p >= GRAB){
+            const bob = Math.abs(Math.sin(t * 1.1 * 7 * 1.5)) * 1.2 * S, sway = Math.sin(t * 1.1 * 2.2 + 5) * 0.5 * S;
+            stick(mx - 10.2 * S + sway, foot - 24.2 * S - bob, 46, 0.5 + Math.sin(t * 3) * 0.12, '#4dd0ff', 3.5); } }
         text('BANANA STICK', 320, 560, 40, '#ffeb3b', { spacing:4 });
         text('slippery bananas, sneaky monkeys', 320, 602, 20, '#fff8c4', { weight:700, alpha:0.9 });
         frame('#ffd700');
       },
-      // Ice Stick (v4.17): the real snowman chases you, speeding up (frosty breath) as the sticks run out,
-      // catches you, and your stick freezes solid in a block of ice. Santa hat on the player, like the game.
+      // Ice Stick (v4.66): the strategy from the tagline. You run with the snowman sliding after you, lead him past a
+      // grazing reindeer; it lifts its head, lowers its antlers and charges; the snowman bursts apart (SNOWMAN DOWN!),
+      // the reindeer bolts off, and your stick cheers. Santa hat on the player, like the game.
       function(t){
         bg('#1a3a5c', '#0b1a2c', 'rgba(135,206,235,0.08)', 0, t);
         seed = 1000; for (let i = 0; i < 60; i++){ const sx = (R(0, 680) + t * 30 + Math.sin(t + i) * 10) % 680 - 20, sy = (R(0, 680) + t * R(30, 70)) % 680 - 20;
           X.fillStyle = 'rgba(255,255,255,0.8)'; X.beginPath(); X.arc(sx, sy, R(1.5, 3.5), 0, TAU); X.fill(); }
-        const p = t % SLIDE, CATCH = 2.5, caught = p >= CATCH;   // v4.18: catch sooner so the frozen line stays up ~4 s
-        // the player hurries right; the snowman closes the gap faster and faster
-        const run = Math.min(p, CATCH), px = caught ? 420 : 300 + run * 48, st = caught ? 0 : Math.sin(p * 11);
-        const k = Math.min(1, p / CATCH), sx = caught ? px - 175 : 40 + (px - 175 - 40) * (k * k);
-        // v4.20: a reindeer grazing off to the side
-        { const mc = ctx; ctx = X; try { X.fillStyle = 'rgba(30,60,90,0.25)'; X.beginPath(); X.ellipse(560, 487, 46, 8, 0, 0, TAU); X.fill(); snReindeer(560, 485, 2.4, t, { pose: (t % 7) < 4.2 ? 'graze' : 'stand', flip: true }); } catch(_){} finally { ctx = mc; } }
-        // the real snowman art, big
+        const p = t % SLIDE, PASS = 2.3, LOOK = 2.5, CHARGE = 2.75, HIT = 3.05, BOLT = 3.5;
+        const GROUND = 438;
+        // you: run right past the reindeer, then stop, look back, and cheer
+        const px = p < PASS ? 60 + (p / PASS) * 410 : 470 + Math.min(1, (p - PASS) / 0.4) * 20, running = p < PASS + 0.3, st = running ? Math.sin(p * 11) : 0;
+        // the snowman: slides after you, closing in, until he's level with the reindeer
+        const dx0 = 430, sxEnd = dx0 - 175, k = Math.min(1, p / CHARGE), sx = -70 + (sxEnd + 70) * (1 - (1 - k) * (1 - k));
+        // the reindeer: grazes, looks up as he comes level, charges into him, then bolts off to the right
+        let dxp = dx0, dpose = 'graze', dflip = true;
+        if (p >= LOOK && p < CHARGE) dpose = 'stand';
+        else if (p >= CHARGE && p < HIT + 0.15){ dpose = 'charge'; dxp = dx0 - Math.min(1, (p - CHARGE) / (HIT - CHARGE)) * (dx0 - sxEnd - 55); }
+        else if (p >= HIT + 0.15 && p < BOLT){ dpose = 'stand'; dxp = sxEnd + 55; }
+        else if (p >= BOLT){ dpose = 'charge'; dflip = true; dxp = sxEnd + 55 - (p - BOLT) * 260; }   // bolts off to the left
+        // snowman (smashed after the hit)
         { const mc = ctx; ctx = X;
-          try { snowUrgOverride = Math.min(1, 0.2 + k); snowman = snowman || null;
-            const keep = snowman; snowman = { x: 0, y: 0, bobTimer: t * (2 + 4 * k), moveTimer: 50, waiting: false };
-            X.save(); X.translate(sx - 4.6 * TILE / 2, 345 - 4.6 * TILE / 2 - 4.6 * 6); X.scale(4.6, 4.6); drawSnowman(); X.restore();
+          try { snowUrgOverride = Math.min(1, 0.25 + k); const keep = snowman;
+            snowman = { x: 0, y: 0, bobTimer: t * (2 + 4 * k), moveTimer: 50, waiting: false };
+            if (p >= HIT) snowman.smash = { t: (p - HIT) * 60, from: -1 };
+            X.save(); X.translate(sx - 4.4 * TILE / 2, GROUND - 4.4 * TILE / 2 - 4.4 * 21); X.scale(4.4, 4.4); drawSnowman(); X.restore();
             snowman = keep; } catch(_){} finally { ctx = mc; snowUrgOverride = null; } }
-        // the player, in a Santa hat
-        figure(px, 230, 26, '#ffffff', caught ? { lArm:[-150, -120], rArm:[-30, -60] } : { lLeg:[105 + st * 22, 100], rLeg:[75 - st * 22, 80], lArm:[-150 + st * 20, -170], rArm:[-30 - st * 20, -10] });
-        X.fillStyle = '#dc2626'; X.beginPath(); X.moveTo(px - 26, 212); X.lineTo(px + 26, 212); X.quadraticCurveTo(px + 34, 190, px + 26, 178); X.lineTo(px - 8, 178); X.quadraticCurveTo(px - 18, 190, px - 26, 212); X.fill();
-        X.fillStyle = '#f5f5f5'; X.beginPath(); X.ellipse(px, 212, 27, 6, 0, 0, TAU); X.fill(); X.beginPath(); X.arc(px + 30, 178, 9, 0, TAU); X.fill();
-        // caught: frozen solid in a block of ice, with the stick's own line
-        if (caught){
-          const e = Math.min(2.4, (p - CATCH) * 1.6);   // freezes fast, then holds
-          { const mc = ctx; ctx = X; try { X.save(); X.translate(px, 292); X.scale(6.4, 6.6); drawIceBlockAt(e); X.restore(); } catch(_){} finally { ctx = mc; } }
-          if (p > CATCH + 0.25){ const a = Math.min(1, (p - CATCH - 0.25) * 4);
-            X.save(); X.globalAlpha = a; X.fillStyle = 'rgba(255,255,255,0.96)'; X.strokeStyle = '#111827'; X.lineWidth = 3;
-            const bx = Math.max(20, Math.min(620 - 380, px - 190)); X.beginPath(); X.roundRect(bx, 50, 380, 54, 14); X.fill(); X.stroke();
-            X.beginPath(); X.moveTo(px - 10, 104); X.lineTo(px, 120); X.lineTo(px + 10, 104); X.closePath(); X.fill();
-            X.fillStyle = '#111827'; X.font = '900 22px ui-monospace, Menlo, Consolas, monospace'; X.textAlign = 'center'; X.textBaseline = 'middle';
-            X.fillText("Brr... I'm a stick-sicle.", bx + 190, 78); X.restore(); }
-        }
+        // reindeer
+        { const mc = ctx; ctx = X;
+          try { if (dxp > -120 && dxp < 720){ X.fillStyle = 'rgba(30,60,90,0.25)'; X.beginPath(); X.ellipse(dxp, GROUND + 4, 50, 8, 0, 0, TAU); X.fill();
+              snReindeer(dxp, GROUND + 2, 2.5, t, { pose: dpose, flip: dflip }); } } catch(_){} finally { ctx = mc; } }
+        // you, in a Santa hat
+        const cheer = p >= HIT + 0.2, py = 228;   // you run along the back, clear of the reindeer
+        figure(px, py, 26, '#ffffff', cheer ? { lArm:[-140, -175], rArm:[-40, -5], lLeg:[108, 98], rLeg:[72, 82] }
+          : running ? { lLeg:[105 + st * 22, 100], rLeg:[75 - st * 22, 80], lArm:[-150 + st * 20, -170], rArm:[-30 - st * 20, -10] }
+          : { lArm:[-150, -165], rArm:[-30, -15] });
+        const hy = py - 18;
+        X.fillStyle = '#dc2626'; X.beginPath(); X.moveTo(px - 26, hy); X.lineTo(px + 26, hy); X.quadraticCurveTo(px + 34, hy - 22, px + 26, hy - 34); X.lineTo(px - 8, hy - 34); X.quadraticCurveTo(px - 18, hy - 22, px - 26, hy); X.fill();
+        X.fillStyle = '#f5f5f5'; X.beginPath(); X.ellipse(px, hy, 27, 6, 0, 0, TAU); X.fill(); X.beginPath(); X.arc(px + 30, hy - 34, 9, 0, TAU); X.fill();
+        if (p >= LOOK && p < HIT) text('!', dx0 - 10, GROUND - 150, 40, '#ffd54a', { alpha: Math.min(1, (p - LOOK) * 5) });
+        if (p >= HIT + 0.1 && p < SLIDE - 0.3) text('SNOWMAN DOWN!', 320, 62, 34, '#bfe6ff', { spacing:3, alpha: Math.min(1, (p - HIT - 0.1) * 4, (SLIDE - 0.3 - p) * 3) });
+        if (cheer && p < SLIDE - 0.3) text('Thanks, buddy!', px, py - 92, 22, '#ffffff', { weight:900, alpha: Math.min(1, (p - HIT - 0.2) * 3, (SLIDE - 0.3 - p) * 3) });
         text('ICE STICK', 320, 560, 40, '#87ceeb', { spacing:4 });
         text('outrun the snowman, or lead him into a reindeer', 320, 602, 18, '#e6f7ff', { weight:700, alpha:0.9 });
         frame('#4da6ff');
@@ -22304,8 +22236,8 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       glowColor = "rgba(139,115,85,0.6)";
     } else if (theme.name === "Banana Stick") {
       holeColor = "#1a2e0a"; // Dark green background
-      holeStroke = "#ffd700"; // Yellow border
-      glowColor = "rgba(255,215,0,0.7)";
+      holeStroke = "#c9a63a"; // v4.57: a muted gold rim (it was so bright it looked lit all the time)
+      glowColor = "rgba(255,215,0,0.32)";
     } else if (theme.name === "Snake Stick") {
       // Desert Rattler palette
       holeColor = "#1a130b";
@@ -22800,7 +22732,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     }
     if (game.lives < fx.lastLives){ fx.shake = 1; fx.flash = 1; talk.lastHurt = performance.now(); talk.bubble = null;
       // v4.16: frozen by the snowman? skip the quick hurt line; the ice-block close-up says it instead
-      const frozenHit = ((typeof iceEncase !== "undefined") && iceEncase && performance.now() - iceEncase.t0 < 1000) || (typeof monsterTauntAt !== "undefined" && performance.now() - monsterTauntAt < 1500) || (typeof spiderBiteAt !== "undefined" && performance.now() - spiderBiteAt < 1500);
+      const frozenHit = ((typeof iceEncase !== "undefined") && iceEncase && performance.now() - iceEncase.t0 < 1000) || (typeof monsterTauntAt !== "undefined" && performance.now() - monsterTauntAt < 1500) || (typeof spiderBiteAt !== "undefined" && performance.now() - spiderBiteAt < 1500) || (typeof monkeyLoseAt !== "undefined" && performance.now() - monkeyLoseAt < 1500);
       if (!frozenHit){
         const hl = talkPick("hurt").split("|"); fxPop(hl[0], "#ff5a6a", 18);
         if (hl[1]){ const hp = fx.pops[fx.pops.length - 1]; hp.sub = hl[1]; }
@@ -22862,6 +22794,9 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       smash:  ["Champion's Stick: one. Bad guys: zero.", "Now THAT'S sticking with it!"],   // v3.93: after blowing something up with the Champion's Stick
       frozen: ["Brr... I'm a stick-sicle.", "Somebody get me a hair dryer."],   // v4.10: frozen solid by the Ice Stick snowman
       bitten: ["Eight legs, zero manners.", "Ow! Who keeps leaving spiders around?"],   // v4.41: bitten by a Spider Stick spider (zoom-in)
+      banana: ["I'm a banana now. This is fine.", "A-peel-ing, right?"],   // v4.57: becoming Banana Stick (zoom-in)
+      monkeylose: ["Lost to a monkey. Don't tell anyone.", "Next time, I'm bringing a banana."],   // v4.59: losing a monkey battle (zoom-in)
+      robbed: ["Hey! Those were mine!", "Monkey business. Literally."],   // v4.62: a monkey ran off with your sticks (quick bubble)
       taunt:  ["Plain old stick. Plain old loss.", "Back to basics? Back to zero."],   // v4.20: the Stick Monster gloating after it beats you
       life:   ["Extra life? I'll stick around.", "Back from the brink, baby."],   // v4.29: picking up an extra life (the tree or the secret tile)
       start:  ["I'll stick with it.", "Another day, another stick.", "Sticks won't pick themselves up!", "Ready, steady, stick!", "Let's do this. Team me!"],
@@ -22876,6 +22811,9 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       smash:  ["Smitten by the Champion's Stick!", "Heaven's own trophy did that."],   // v3.93: after blowing something up with the Champion's Stick
       frozen: ["Even my halo has frostbite.", "Heaven is warmer than this."],   // v4.10: frozen solid by the Ice Stick snowman
       bitten: ["I forgive everyone. Except spiders.", "Even my halo got the creepy-crawlies."],   // v4.41: bitten by a Spider Stick spider (zoom-in)
+      banana: ["Blessed are the bananas.", "Heaven smells like fruit salad."],   // v4.57: becoming Banana Stick (zoom-in)
+      monkeylose: ["Even my halo slipped.", "Forgive me. I got monkeyed."],   // v4.59: losing a monkey battle (zoom-in)
+      robbed: ["Thou shalt not steal! ...Anyone?", "I'll pray for that monkey."],   // v4.62: a monkey ran off with your sticks (quick bubble)
       taunt:  ["Pray harder next time, halo-head.", "Heaven can't help you down here."],   // v4.20: the Stick Monster gloating after it beats you
       life:   ["Heaven sent me back for more.", "A blessing, right on time."],   // v4.29: picking up an extra life (the tree or the secret tile)
       start:  ["Bless this level.", "Heaven sent, ready to go.", "Let there be sticks!", "Have faith, friend."],
@@ -22890,6 +22828,9 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       smash:  ["Earth trophy: surprisingly explosive.", "Even on Zorb, that's impressive!"],   // v3.93: after blowing something up with the Champion's Stick
       frozen: ["Your planet's hospitality is... chilly.", "Note to mothership: bring a coat."],   // v4.10: frozen solid by the Ice Stick snowman
       bitten: ["Your planet's tiny creatures are... bitey.", "Note to mothership: eight legs, very rude."],   // v4.41: bitten by a Spider Stick spider (zoom-in)
+      banana: ["Your planet's yellow fruit has CHOSEN me.", "Take me to your smoothie."],   // v4.57: becoming Banana Stick (zoom-in)
+      monkeylose: ["Your primates are... surprisingly strong.", "Defeated by a distant cousin."],   // v4.59: losing a monkey battle (zoom-in)
+      robbed: ["Earth primates have sticky hands.", "My specimens! Return them!"],   // v4.62: a monkey ran off with your sticks (quick bubble)
       taunt:  ["Take me to your leader? I AM the leader.", "Phone home. Tell them you lost."],   // v4.20: the Stick Monster gloating after it beats you
       life:   ["Bonus life form acquired.", "My species regenerates. Kind of."],   // v4.29: picking up an extra life (the tree or the secret tile)
       start:  ["Greetings, Earth sticks.", "Take me to your hole.", "Earth level... fascinating.", "Beam me in."],
@@ -22904,6 +22845,9 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       smash:  ["THREAT DELETED. TROPHY EFFECTIVE.", "CHAMPION PROTOCOL: SUCCESSFUL."],   // v3.93: after blowing something up with the Champion's Stick
       frozen: ["SYSTEM FROZEN. PLEASE RESTART.", "CORE TEMPERATURE: NOT GREAT."],   // v4.10: frozen solid by the Ice Stick snowman
       bitten: ["ALERT: ORGANIC VENOM DETECTED.", "ERROR 8-LEGS: UNSCHEDULED BITE."],   // v4.41: bitten by a Spider Stick spider (zoom-in)
+      banana: ["TRANSFORMATION COMPLETE: BANANA.EXE", "POTASSIUM LEVELS: OPTIMAL."],   // v4.57: becoming Banana Stick (zoom-in)
+      monkeylose: ["ERROR: OUT-MONKEYED.", "LOSS LOGGED. REVENGE QUEUED."],   // v4.59: losing a monkey battle (zoom-in)
+      robbed: ["THEFT DETECTED. PURSUIT MODE.", "INVENTORY: ZERO. RAGE: RISING."],   // v4.62: a monkey ran off with your sticks (quick bubble)
       taunt:  ["ERROR 404: VICTORY NOT FOUND.", "Reboot all you want. Still mine."],   // v4.20: the Stick Monster gloating after it beats you
       life:   ["BATTERY RECHARGED. +1 LIFE.", "BACKUP COPY LOADED."],   // v4.29: picking up an extra life (the tree or the secret tile)
       start:  ["SYSTEMS ONLINE.", "STICK PROTOCOL ENGAGED.", "LOADING... DONE.", "BEEP. LET'S GO."],
@@ -22918,6 +22862,9 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       smash:  ["AROOO! WOOF!|(translation: best game of fetch EVER.)", "GRRR... WOOF!|(translation: I buried it. In scrap.)"],   // v3.93: after blowing something up with the Champion's Stick
       frozen: ["Arf... arf...|(translation: my nose is SO cold.)", "*shivers*|(translation: I want my blanket.)"],   // v4.10: frozen solid by the Ice Stick snowman
       bitten: ["Yelp!|(translation: the fuzzy thing BIT me!)", "Grrr... arf!|(translation: I'm telling on you.)"],   // v4.41: bitten by a Spider Stick spider (zoom-in)
+      banana: ["Arf!|(translation: I'm a BANANA dog!)", "*tail wag*|(translation: so much carrying room!)"],   // v4.57: becoming Banana Stick (zoom-in)
+      monkeylose: ["Yip!|(translation: that monkey cheated!)", "Whine...|(translation: I want a rematch.)"],   // v4.59: losing a monkey battle (zoom-in)
+      robbed: ["BARK!|(translation: drop it! DROP IT!)", "Grr!|(translation: that's MY fetch stick!)"],   // v4.62: a monkey ran off with your sticks (quick bubble)
       taunt:  ["Bad dog. No stick for you.", "Fetch THIS. Oh wait, you can't."],   // v4.20: the Stick Monster gloating after it beats you
       life:   ["Woof!|(translation: best treat EVER.)", "*happy tail wag*|(translation: I get to keep playing!)"],   // v4.29: picking up an extra life (the tree or the secret tile)
       start:  ["WOOF! WOOF WOOF!|(translation: a WHOLE field of sticks?!)", "Arf!|(translation: I was born for this.)", "*sniff sniff* WOOF!|(translation: sticks. I smell sticks.)", "Woof woof!|(translation: is it fetch time? it's fetch time.)"],
@@ -22932,6 +22879,9 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       smash:  ["Was there ever any doubt?", "Champions don't dodge. They smash."],   // v3.93: after blowing something up with the Champion's Stick
       frozen: ["Not cool. Okay, very cool. Too cool.", "I'm chilling. Against my will."],   // v4.10: frozen solid by the Ice Stick snowman
       bitten: ["Not the spider. Anything but the spider.", "Spiders: one. Rick: zero."],   // v4.41: bitten by a Spider Stick spider (zoom-in)
+      banana: ["Bananas. Why'd it have to be bananas?", "Rick's going bananas."],   // v4.57: becoming Banana Stick (zoom-in)
+      monkeylose: ["Monkey: one. Rick: zero.", "I had him. I totally had him."],   // v4.59: losing a monkey battle (zoom-in)
+      robbed: ["Seriously? Again?", "Fine. Keep 'em. ...No, wait."],   // v4.62: a monkey ran off with your sticks (quick bubble)
       taunt:  ["Spiky hair, sloppy rolls.", "Nice try, Rick. Not nice enough."],   // v4.20: the Stick Monster gloating after it beats you
       life:   ["One more life? Rick rolls on.", "Still got it."],   // v4.29: picking up an extra life (the tree or the secret tile)
       start:  ["Watch and learn.", "Too easy already.", "Rick's in the house.", "Try to keep up."],
@@ -22946,6 +22896,9 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       smash:  ["Phew! Everyone's safe now.", "Sorry, robot. You had it coming."],   // v3.93: after blowing something up with the Champion's Stick
       frozen: ["Okay. Note to self: avoid the snowman.", "This is why we wear layers."],   // v4.10: frozen solid by the Ice Stick snowman
       bitten: ["Rude. And hairy. Mostly rude.", "New rule: no webs. Ever."],   // v4.41: bitten by a Spider Stick spider (zoom-in)
+      banana: ["Yellow is SO my color.", "Peeled, polished, perfect."],   // v4.57: becoming Banana Stick (zoom-in)
+      monkeylose: ["Ugh. It pulled my hair.", "Rude. Absolutely bananas."],   // v4.59: losing a monkey battle (zoom-in)
+      robbed: ["Excuse me?! Rude.", "Come back here, you little furball!"],   // v4.62: a monkey ran off with your sticks (quick bubble)
       taunt:  ["Sorry, Sally. This stick is mine now.", "Better luck next roll, sweetie."],   // v4.20: the Stick Monster gloating after it beats you
       life:   ["Ooh, a spare life. Don't mind if I do.", "Fresh start. Let's go."],   // v4.29: picking up an extra life (the tree or the secret tile)
       start:  ["Let's think this through.", "Slow and steady.", "Okay, plan first.", "Eyes open, everyone."],
@@ -22960,6 +22913,9 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       smash:  ["*achoo* ...oh, did I do that?", "Feeling better already!"],   // v3.93: after blowing something up with the Champion's Stick
       frozen: ["*achoo* Great. Now I have a cold. Literally.", "My fever finally broke... into ice."],   // v4.10: frozen solid by the Ice Stick snowman
       bitten: ["Great. Now I'm sick AND bitten.", "*cough* Was that a spider or my fever?"],   // v4.41: bitten by a Spider Stick spider (zoom-in)
+      banana: ["Great. A ripe banana with a fever.", "At least bananas are good for a sore throat."],   // v4.57: becoming Banana Stick (zoom-in)
+      monkeylose: ["Sick before. Now sick AND sore.", "*cough* Great. Monkey germs."],   // v4.59: losing a monkey battle (zoom-in)
+      robbed: ["I'm too sick to chase you!", "*cough* Thief! *cough*"],   // v4.62: a monkey ran off with your sticks (quick bubble)
       taunt:  ["You look sick. Oh wait, you always do.", "Take two losses and call me in the morning."],   // v4.20: the Stick Monster gloating after it beats you
       life:   ["I feel... slightly less sick.", "Doctor says I'll live. Barely."],   // v4.29: picking up an extra life (the tree or the secret tile)
       start:  ["*cough* Ready...", "I should be in bed.", "Ugh... let's go.", "ACHOO! Okay, go."],
@@ -22974,6 +22930,9 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       smash:  ["Justice, served gold-plated!", "Just another day saving the arena."],   // v3.93: after blowing something up with the Champion's Stick
       frozen: ["My one weakness... being an ice cube.", "Even heroes need a thaw."],   // v4.10: frozen solid by the Ice Stick snowman
       bitten: ["A spider bite... and still no superpowers?", "Even heroes hate spiders."],   // v4.41: bitten by a Spider Stick spider (zoom-in)
+      banana: ["Behold: SUPER BANANA!", "Faster than a speeding fruit cart!"],   // v4.57: becoming Banana Stick (zoom-in)
+      monkeylose: ["Even heroes slip on a banana.", "My cape got tangled. That's my story."],   // v4.59: losing a monkey battle (zoom-in)
+      robbed: ["Not on my watch! ...Okay, on my watch.", "A villain with a tail!"],   // v4.62: a monkey ran off with your sticks (quick bubble)
       taunt:  ["Faster than a speeding bullet? Not faster than me.", "Some hero. Zero."],   // v4.20: the Stick Monster gloating after it beats you
       life:   ["Heroes always get back up.", "Powered up and ready."],   // v4.29: picking up an extra life (the tree or the secret tile)
       start:  ["Up, up, and stick!", "Have no fear!", "A hero is here!", "Cape on. Let's go!"],
@@ -22988,6 +22947,9 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       smash:  ["Wait, the trophy EXPLODES?!", "I meant to do that. Probably."],   // v3.93: after blowing something up with the Champion's Stick
       frozen: ["Is this a popsicle? Am I the popsicle?", "Why is everything so... slippy?"],   // v4.10: frozen solid by the Ice Stick snowman
       bitten: ["Wait, spiders bite?", "I thought it wanted a hug!"],   // v4.41: bitten by a Spider Stick spider (zoom-in)
+      banana: ["Wait... am I a fruit now?", "I'm a banana! Is that good?"],   // v4.57: becoming Banana Stick (zoom-in)
+      monkeylose: ["Wait, it was a contest?", "I think the monkey won? Neat!"],   // v4.59: losing a monkey battle (zoom-in)
+      robbed: ["Oh cool, he's helping me carry them!", "Bye, sticks! Have fun!"],   // v4.62: a monkey ran off with your sticks (quick bubble)
       taunt:  ["Huh? HUH? Yeah, you lost.", "Duh. Monster wins."],   // v4.20: the Stick Monster gloating after it beats you
       life:   ["Wait, I have MORE lives? Cool!", "Huh. Neat. Extra me."],   // v4.29: picking up an extra life (the tree or the secret tile)
       start:  ["Wait, which way is up?", "I'm ready! For what?", "Is this the bathroom?", "Hi! I'm Dip!"],
@@ -23002,6 +22964,9 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       smash:  ["I foresaw your doom, metal one.", "The stars said: smash."],   // v3.93: after blowing something up with the Champion's Stick
       frozen: ["I foresaw snow. Not THIS much snow.", "The crystal ball is now an ice ball."],   // v4.10: frozen solid by the Ice Stick snowman
       bitten: ["The cards said beware the hourglass.", "I saw this coming. Still stung."],   // v4.41: bitten by a Spider Stick spider (zoom-in)
+      banana: ["The stars foretold... a banana.", "My aura is officially yellow."],   // v4.57: becoming Banana Stick (zoom-in)
+      monkeylose: ["The dice were not in my stars.", "I foresaw this. Didn't stop it."],   // v4.59: losing a monkey battle (zoom-in)
+      robbed: ["I sensed a thief in my future.", "That monkey's aura is VERY guilty."],   // v4.62: a monkey ran off with your sticks (quick bubble)
       taunt:  ["Didn't see THAT coming, did you?", "Your crystal ball needs a refund."],   // v4.20: the Stick Monster gloating after it beats you
       life:   ["I saw this coming.", "The spirits granted another."],   // v4.29: picking up an extra life (the tree or the secret tile)
       start:  ["I predicted this.", "Magic will reveal the way.", "The stars told me you'd come.", "I have foreseen this level."],
@@ -23016,6 +22981,9 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       smash:  ["You just got bricked.", "Rock solid. You? Rubble."],   // v3.93: after blowing something up with the Champion's Stick
       frozen: ["Can't move. Still flexing, though.", "Bricks don't freeze. Bricks endure."],   // v4.10: frozen solid by the Ice Stick snowman
       bitten: ["Bricks don't break. Bricks... bruise.", "That's it. I'm getting a bigger boot."],   // v4.41: bitten by a Spider Stick spider (zoom-in)
+      banana: ["Potassium. Gains.", "Brick by brick. Bunch by bunch."],   // v4.57: becoming Banana Stick (zoom-in)
+      monkeylose: ["Lost a rep. Not the set.", "That monkey's been lifting."],   // v4.59: losing a monkey battle (zoom-in)
+      robbed: ["Hey! I was gonna lift those!", "You skip leg day, you don't skip ME."],   // v4.62: a monkey ran off with your sticks (quick bubble)
       taunt:  ["Big arms. Small luck.", "Knocked down a brick. Easy."],   // v4.20: the Stick Monster gloating after it beats you
       life:   ["Rebuilt. Stronger.", "Another brick in the wall... of me."],   // v4.29: picking up an extra life (the tree or the secret tile)
       start:  ["I don't dodge. Things dodge me.", "Let's lay some foundation.", "Built for this.", "Time to put in work."],
@@ -23030,6 +22998,9 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       smash:  ["Now that's a smash hit!", "Thank you, thank you very much!"],   // v3.93: after blowing something up with the Champion's Stick
       frozen: ["Frozen in my prime. Like a legend.", "Ice, ice, baby. Not like this."],   // v4.10: frozen solid by the Ice Stick snowman
       bitten: ["Bit by a spider. Still rocking.", "Eight legs and zero rhythm."],   // v4.41: bitten by a Spider Stick spider (zoom-in)
+      banana: ["Rock... and peel!", "Top banana, baby!"],   // v4.57: becoming Banana Stick (zoom-in)
+      monkeylose: ["Monkey stole the show.", "Off-beat, off-balance, one life down."],   // v4.59: losing a monkey battle (zoom-in)
+      robbed: ["Hey! You're stealing my encore!", "That's my stick! I need it for the solo!"],   // v4.62: a monkey ran off with your sticks (quick bubble)
       taunt:  ["Encore? Nah. You're done.", "That roll was off-key."],   // v4.20: the Stick Monster gloating after it beats you
       life:   ["Encore! Encore!", "The show goes on."],   // v4.29: picking up an extra life (the tree or the secret tile)
       start:  ["Oh, this ole song and dance.", "This looks like a new tune.", "One, two, three, four!", "Let's rock this joint.", "Hit it!"],
@@ -23044,6 +23015,9 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       smash:  ["Personal best: one pile of scrap!", "Didn't even break stride!"],   // v3.93: after blowing something up with the Champion's Stick
       frozen: ["Cramp! Full-body cramp!", "Can't... feel... my legs."],   // v4.10: frozen solid by the Ice Stick snowman
       bitten: ["Should've run faster. WAY faster.", "Cramp? Nope. That's a bite."],   // v4.41: bitten by a Spider Stick spider (zoom-in)
+      banana: ["Carb load complete!", "Fuel for the final mile!"],   // v4.57: becoming Banana Stick (zoom-in)
+      monkeylose: ["Out-sprinted by a monkey.", "Pulled a hamstring. And my pride."],   // v4.59: losing a monkey battle (zoom-in)
+      robbed: ["Oh, it's a race now? Let's go!", "Catch you on the next lap, thief!"],   // v4.62: a monkey ran off with your sticks (quick bubble)
       taunt:  ["Run all you want. I'm faster.", "Out of breath AND out of luck."],   // v4.20: the Stick Monster gloating after it beats you
       life:   ["Second wind! Let's go!", "Fresh legs, baby."],   // v4.29: picking up an extra life (the tree or the secret tile)
       start:  ["Jogging is fun!", "Let's go for a run!", "Stretch... and GO!", "Warm-up done!"],
@@ -23058,6 +23032,9 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       smash:  ["Case closed. Permanently.", "You have the right to remain scrap."],   // v3.93: after blowing something up with the Champion's Stick
       frozen: ["Freezing an officer? That's a felony.", "You're under arrest... once I thaw."],   // v4.10: frozen solid by the Ice Stick snowman
       bitten: ["Biting an officer? That's eight counts!", "You have the right to remain squished."],   // v4.41: bitten by a Spider Stick spider (zoom-in)
+      banana: ["Banana in uniform. Stand down, monkey.", "This bunch is under arrest."],   // v4.57: becoming Banana Stick (zoom-in)
+      monkeylose: ["Assaulting an officer! A MONKEY!", "Filing this under 'bananas.'"],   // v4.59: losing a monkey battle (zoom-in)
+      robbed: ["Stop, thief!", "You have the right to drop those sticks!"],   // v4.62: a monkey ran off with your sticks (quick bubble)
       taunt:  ["Arrest THIS, officer.", "You have the right to remain a loser."],   // v4.20: the Stick Monster gloating after it beats you
       life:   ["Back on duty.", "Life restored. Order restored."],   // v4.29: picking up an extra life (the tree or the secret tile)
       start:  ["Nobody move.", "Sticks, you're under arrest.", "Stick 'em up!", "This level's on lockdown."],
@@ -23381,13 +23358,23 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       if (talk.beatLevel !== game.level){
         talk.beatLevel = game.level;
         talkStartCut("beat");
-        talk.cut.label = streak >= 2 ? "MONSTER BEATEN!  \u00b7  " + streak + "\u00d7 STREAK" : "MONSTER BEATEN!";
+        if (talk.cut) talk.cut.label = streak >= 2 ? "MONSTER BEATEN!  \u00b7  " + streak + "\u00d7 STREAK" : "MONSTER BEATEN!";
       } else { talkSay("beat", { dur: 2200 }); talk.lastAt = performance.now(); }
     }, 700);   // let the victory fanfare land first
   }
   // ---- zoom-in moments (harder levels) ----
   function talkCutActive(){ return !!talk.cut; }
+  // v4.63 ZOOM-IN COOLDOWN: if a zoom-in played in the last 20 s, the next one becomes a quick bubble with the same line
+  // (so the game doesn't keep stopping). Always kept: clearing a level ("win"), and the result straight after a monkey
+  // battle (it's one moment). Lines spoken by someone else (the monster's taunt, the smashed snowman) are just skipped.
+  const TALK_CUT_COOLDOWN = 20000;
+  function talkCutCooling(){ return performance.now() - (talk.lastCutEnd || -1e9) < TALK_CUT_COOLDOWN; }
   function talkStartCut(kind, then){
+    if (kind !== "win" && !(talk.chainUntil > performance.now()) && talkCutCooling()){
+      if (kind !== "taunt" && kind !== "start"){ try { talkSay(kind, { dur: 2400 }); talk.lastAt = performance.now(); } catch(_){} }
+      talk.cut = null; if (then){ try { then(); } catch(_){} } return;
+    }
+    talk.chainUntil = 0;
     const label = kind === "win" ? "LEVEL " + game.level + " CLEAR!" : "LEVEL " + game.level + "  ·  " + currentLevelTheme().name.toUpperCase();
     talk.cut = { kind, text: talkPick(kind), label, t0: performance.now(), skipAt: 0, then: then || null };
     talk.bubble = null; talkSound();
@@ -23395,6 +23382,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
   function talkSkipCut(){ if (talk.cut && !talk.cut.skipAt) talk.cut.skipAt = performance.now(); }
   function talkEndCut(){
     const c = talk.cut; talk.cut = null;
+    if (c && !c.small) talk.lastCutEnd = performance.now();   // v4.63: for the zoom-in cooldown
     if (c && c.then){ try { c.then(); } catch(e){ console.warn(e); } }
   }
   // Level cleared: on harder levels, zoom in for the win line first, then move on.
@@ -23483,7 +23471,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       ctx.save(); camScreen(); talkBubble(p.x, p.y - off, c.text, 14, a, 200, p.y + off); ctx.restore();
       return;
     }
-    const c = talk.cut, IN = 380, HOLD = 2300, OUT = 320;
+    const c = talk.cut, IN = 380, HOLD = c.battle ? 2600 : 2300, OUT = 320;
     let el = now - c.t0;
     if (c.skipAt) el = Math.max(el, IN + HOLD + (now - c.skipAt));
     let e;
@@ -23500,7 +23488,28 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     sg.addColorStop(0, "rgba(255,255,255," + (0.16 * ease) + ")"); sg.addColorStop(1, "rgba(255,255,255,0)");
     ctx.fillStyle = sg; ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
     // the stick, big (v4.20: or the Stick Monster, gloating)
-    if (c.monster){ ctx.save(); ctx.translate(cx, cy + 22 * ease); ctx.scale(s * 0.8, s * 0.8); try { drawMonsterGloat(now / 1000); } catch(_){} ctx.restore(); }
+    if (c.battle){   // v4.59: you vs the monkey, a die tumbling between you
+      const sb = s * 0.82, gap = 86 * ease;
+      ctx.save(); ctx.translate(cx - gap, cy); ctx.scale(sb, sb); ctx.translate(-p.x, -p.y); talkZooming = true; try { drawPlayer(); } catch(_){} talkZooming = false; ctx.restore();
+      ctx.save(); ctx.translate(cx + gap, cy + 16 * sb); ctx.scale(-sb * 1.05, sb * 1.05); try { drawMonkeyArt(now / 1000, "alarm"); } catch(_){} ctx.restore();
+      const roll = c.battle.roll, win = roll >= 2, dt = Math.max(0, el - IN), TUMBLE = 1300, landed = dt >= TUMBLE;
+      const dx = CANVAS_W / 2, dy = CANVAS_H * 0.33 + (landed ? 0 : -Math.abs(Math.sin(dt / 120)) * 26 * (1 - dt / TUMBLE)), ds = 64 * ease * (landed ? 1 + Math.max(0, 0.25 - (dt - TUMBLE) / 800) : 1);
+      const face = landed ? roll : Math.floor(dt / 85 + roll * 7) % 6, rot = landed ? 0 : dt / 90;
+      ctx.save(); ctx.translate(dx, dy); ctx.rotate(rot); ctx.scale(landed ? 1 : 0.85 + 0.15 * Math.abs(Math.cos(dt / 70)), 1);
+      if (landed){ ctx.shadowColor = win ? "#5dff8a" : "#ff4a5a"; ctx.shadowBlur = 26; }
+      const dg = ctx.createLinearGradient(-ds / 2, -ds / 2, ds / 2, ds / 2); dg.addColorStop(0, "#ffffff"); dg.addColorStop(1, "#d6dbe4");
+      ctx.fillStyle = dg; ctx.beginPath(); ctx.roundRect(-ds / 2, -ds / 2, ds, ds, ds * 0.18); ctx.fill(); ctx.shadowBlur = 0;
+      ctx.strokeStyle = "#9aa3b2"; ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = landed ? (win ? "#16a34a" : "#dc2626") : "#111827"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.font = "900 " + Math.round(ds * 0.62) + "px ui-monospace, Menlo, Consolas, monospace"; ctx.fillText(String(face), 0, 2);
+      ctx.restore();
+      if (landed && ease > 0.6){ ctx.save(); ctx.textAlign = "center"; ctx.font = "900 20px ui-monospace, Menlo, Consolas, monospace";
+        ctx.fillStyle = win ? "#5dff8a" : "#ff4a5a"; ctx.shadowColor = ctx.fillStyle; ctx.shadowBlur = 12;
+        ctx.fillText(win ? "YOU WIN!" : "MONKEY WINS!", dx, dy + ds * 0.85); ctx.restore(); }
+      else if (ease > 0.6){ ctx.save(); ctx.textAlign = "center"; ctx.font = "700 13px ui-monospace, Menlo, Consolas, monospace"; ctx.fillStyle = "#cbd5e1";
+        ctx.fillText("roll 2 or more to win", dx, dy + ds * 0.85); ctx.restore(); }
+    }
+    else if (c.monster){ ctx.save(); ctx.translate(cx, cy + 22 * ease); ctx.scale(s * 0.8, s * 0.8); try { drawMonsterGloat(now / 1000); } catch(_){} ctx.restore(); }
     else if (c.snow){ ctx.save(); ctx.translate(cx, cy + 10 * ease); ctx.scale(s * 1.05, s * 1.05); try { drawSnowHeapTalk(now / 1000); } catch(_){} ctx.restore(); }
     else {
     ctx.save(); ctx.translate(cx, cy); ctx.scale(s, s); ctx.translate(-p.x, -p.y);
@@ -23517,7 +23526,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       ctx.shadowColor = col; ctx.shadowBlur = 16; ctx.fillStyle = col;
       ctx.fillText(c.label, CANVAS_W / 2, CANVAS_H * 0.13); ctx.shadowBlur = 0;
       ctx.globalAlpha = 1;
-      talkBubble(cx, c.monster ? cy + 22 - 56 * s * 0.8 : c.snow ? cy + 10 - 19 * s * 1.05 : cy - 26 * s, c.text, 22, a, 380);
+      if (c.text) talkBubble(cx, c.monster ? cy + 22 - 56 * s * 0.8 : c.snow ? cy + 10 - 19 * s * 1.05 : cy - 26 * s, c.text, 22, a, 380);
       ctx.globalAlpha = a * 0.7; ctx.font = "700 12px ui-monospace, Menlo, Consolas, monospace"; ctx.fillStyle = "#cbd5e1";
       ctx.fillText("press any key", CANVAS_W / 2, CANVAS_H * 0.94);
     }
@@ -25084,139 +25093,59 @@ ctx.restore();
 
     
     const drawBananaBody = () => {
-      // Banana Bundle: upgraded readability + celebratory pose after beating a monkey
+      // v4.56 BANANA GLOW-UP: a real banana: a gentle curve, tapered ends, faint ridges along its length, sunlit on one
+      // side and deeper gold on the other, a green-yellow stem with a brown cut end, a dark tip nub, sugar freckles.
       const celebrate = bananaVictoryPoseFrames > 0;
       const time = Date.now() * 0.008;
       const bob = celebrate ? Math.sin(time * 2.2) * 0.8 : 0;
-
-      ctx.save();
-      ctx.translate(0, bob);
-
-      // Main banana body - tapered at bottom like a real banana
-      const bananaGrad = ctx.createLinearGradient(-4, -18, 4, 14);
-      bananaGrad.addColorStop(0, "#ffe169");
-      bananaGrad.addColorStop(0.55, "#ffd000");
-      bananaGrad.addColorStop(1, "#e0a800");
-
-      ctx.fillStyle = bananaGrad;
+      ctx.save(); ctx.translate(0, bob);
+      // the centre line of the banana (top to bottom) and its width along the way
+      const C = [[1.6, -18.5], [-0.4, -13], [-1.5, -6], [-1.6, 1], [-0.8, 7.5], [0.9, 12.5]], Wd = [1.6, 3.6, 4.6, 4.7, 4.0, 1.5];
+      const pts = [], wid = [];
+      for (let k = 0; k < C.length - 1; k++) for (let u = 0; u < 1; u += 0.25){ const a = C[k], b = C[k + 1]; pts.push([a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u]); wid.push(Wd[k] + (Wd[k + 1] - Wd[k]) * u); }
+      pts.push(C[C.length - 1]); wid.push(Wd[Wd.length - 1]);
+      const side = (sd, f) => pts.map((q, k) => { const a = pts[Math.max(0, k - 1)], b = pts[Math.min(pts.length - 1, k + 1)], ang = Math.atan2(b[1] - a[1], b[0] - a[0]) + Math.PI / 2;
+        return [q[0] + Math.cos(ang) * wid[k] * sd * f, q[1] + Math.sin(ang) * wid[k] * sd * f]; });
+      const L = side(-1, 1), Rr = side(1, 1);
+      const outline = () => { ctx.beginPath(); ctx.moveTo(L[0][0], L[0][1]); for (const q of L) ctx.lineTo(q[0], q[1]); for (let k = Rr.length - 1; k >= 0; k--) ctx.lineTo(Rr[k][0], Rr[k][1]); ctx.closePath(); };
+      const g = ctx.createLinearGradient(-6, 0, 5, 0); g.addColorStop(0, "#fff0a0"); g.addColorStop(0.35, "#ffdd3c"); g.addColorStop(0.75, "#f2bf16"); g.addColorStop(1, "#c99200");
+      ctx.fillStyle = g; outline(); ctx.fill();
+      ctx.save(); outline(); ctx.clip();
+      // faint ridges along its length
+      ctx.strokeStyle = "rgba(170,120,10,0.35)"; ctx.lineWidth = 0.45;
+      for (const f of [-0.42, 0.35]){ const S2 = side(f < 0 ? -1 : 1, Math.abs(f)); ctx.beginPath(); S2.forEach((q, k) => k ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])); ctx.stroke(); }
+      // a soft sheen down the lit side
+      const S3 = side(-1, 0.62); ctx.strokeStyle = "rgba(255,255,235,0.55)"; ctx.lineWidth = 1.1; ctx.lineCap = "round"; ctx.beginPath(); S3.slice(3, -4).forEach((q, k) => k ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])); ctx.stroke();
+      // sugar freckles (fixed pattern)
+      const fr = [[-2.6, -3.5, 0.45], [2.2, -1, 0.35], [1.6, 5.5, 0.5], [-2.0, 8.5, 0.4], [2.8, -9, 0.3], [-1.0, 3.8, 0.3], [0.4, -14.8, 0.3], [2.6, 9.5, 0.35]];
+      for (const [x, y, r] of fr){ ctx.fillStyle = "rgba(110,62,18,0.55)"; ctx.beginPath(); ctx.ellipse(x, y, r, r * 1.3, 0.3, 0, Math.PI * 2); ctx.fill(); }
+      ctx.restore();
+      ctx.strokeStyle = "#8a6408"; ctx.lineWidth = 0.9; outline(); ctx.stroke();
+      // stem: green-yellow, tapering, with a brown cut end; and the dark nub at the bottom tip
+      ctx.save(); ctx.translate(1.6, -18.5); ctx.rotate(0.35);
+      const sg = ctx.createLinearGradient(-1, 0, 1, 0); sg.addColorStop(0, "#c7d65a"); sg.addColorStop(1, "#7f9a2a");
+      ctx.fillStyle = sg; ctx.beginPath(); ctx.moveTo(-1.3, 0.6); ctx.lineTo(-0.8, -3.6); ctx.lineTo(0.8, -3.6); ctx.lineTo(1.3, 0.6); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = "#6b4a1f"; ctx.beginPath(); ctx.ellipse(0, -3.6, 0.9, 0.45, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+      ctx.fillStyle = "#3a2a12"; ctx.beginPath(); ctx.ellipse(0.9, 12.6, 0.9, 0.7, 0.4, 0, Math.PI * 2); ctx.fill();
+      // stick-figure arms (celebrate on a win) and legs
+      ctx.strokeStyle = strokeBase; ctx.lineWidth = 2; ctx.lineCap = "round";
       ctx.beginPath();
-      ctx.moveTo(-4, -16);
-      ctx.lineTo(-4, 8);
-      ctx.quadraticCurveTo(-4, 11, -2, 12);
-      ctx.lineTo(0, 14);
-      ctx.lineTo(2, 12);
-      ctx.quadraticCurveTo(4, 11, 4, 8);
-      ctx.lineTo(4, -16);
-      ctx.quadraticCurveTo(4, -18, 0, -18);
-      ctx.quadraticCurveTo(-4, -18, -4, -16);
-      ctx.closePath();
-      ctx.fill();
-
-      // Bold outline so the banana stays crisp even on high-DPI / scaled displays
-      ctx.strokeStyle = "rgba(0,0,0,0.45)";
-      ctx.lineWidth = 3.5;
+      if (celebrate){ ctx.moveTo(-4.4, -2); ctx.lineTo(-10, -10); ctx.lineTo(-6, -12); ctx.moveTo(3.4, -2); ctx.lineTo(10, -10); ctx.lineTo(6, -12); }
+      else { ctx.moveTo(-4.4, 0); ctx.lineTo(-8.5, 3); ctx.moveTo(3.4, 0); ctx.lineTo(7.5, 3); }
       ctx.stroke();
-      ctx.strokeStyle = "#c78b00";
-      ctx.lineWidth = 2.0;
-      ctx.stroke();
-
-      // Simple highlight stripe for dimension
-      ctx.strokeStyle = "rgba(255,255,255,0.45)";
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.moveTo(-2.2, -15);
-      ctx.quadraticCurveTo(-3.2, -4, -1.8, 10);
-      ctx.stroke();
-
-      // Brown spots
-      ctx.fillStyle = "rgba(139, 69, 19, 0.5)";
-      ctx.beginPath();
-      ctx.ellipse(-2, -8, 1.5, 2, 0.2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.ellipse(1, -2, 1.2, 1.6, -0.3, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.ellipse(-1, 5, 1.3, 1.7, 0.1, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Green tip at top
-      ctx.fillStyle = "#9ACD32";
-      ctx.strokeStyle = "#6ea531";
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(-3, -18);
-      ctx.quadraticCurveTo(0, -21, 3, -18);
-      ctx.lineTo(0, -16);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // Stick figure arms (celebration pose on win)
-      ctx.strokeStyle = strokeBase;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      if (celebrate){
-        ctx.moveTo(-4, -2);
-        ctx.lineTo(-10, -10);
-        ctx.lineTo(-6, -12);
-        ctx.moveTo(4, -2);
-        ctx.lineTo(10, -10);
-        ctx.lineTo(6, -12);
-      } else {
-        ctx.moveTo(-4, 0);
-        ctx.lineTo(-8, 3);
-        ctx.moveTo(4, 0);
-        ctx.lineTo(8, 3);
-      }
-      ctx.stroke();
-
-      // Stick figure legs - from sides of tapered bottom
-      ctx.beginPath();
-      ctx.moveTo(-2, 12);
-      ctx.lineTo(-5, 19);
-      ctx.moveTo(2, 12);
-      ctx.lineTo(5, 19);
-      ctx.stroke();
-
-      // Happy face
-      ctx.fillStyle = "#000000";
-      ctx.beginPath();
-      ctx.arc(-1.5, -10, 1.2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.arc(1.5, -10, 1.2, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.strokeStyle = "#000000";
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.arc(0, -7, celebrate ? 2.4 : 2, 0.2, Math.PI - 0.2);
-      ctx.stroke();
-
-      // Tiny sparkles on win (in addition to confetti)
-      if (celebrate){
-        ctx.save();
-        ctx.globalAlpha = 0.9;
-        for (let i = 0; i < 5; i++){
-          const a = (time * 1.6) + i * (Math.PI * 2 / 5);
-          const sx = Math.cos(a) * 9;
-          const sy = Math.sin(a) * 7 - 11;
-          ctx.strokeStyle = (i % 2 === 0) ? "#ffffff" : "#fff3b0";
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.moveTo(sx - 2, sy);
-          ctx.lineTo(sx + 2, sy);
-          ctx.moveTo(sx, sy - 2);
-          ctx.lineTo(sx, sy + 2);
-          ctx.stroke();
-        }
-        ctx.restore();
-      }
-
-      // Carry dots should bob with the body
+      ctx.beginPath(); ctx.moveTo(-1.6, 11); ctx.lineTo(-4.5, 19); ctx.moveTo(1.6, 11.5); ctx.lineTo(4.5, 19); ctx.stroke();
+      // the face: glinting eyes, little brows, a smile, a touch of blush
+      ctx.fillStyle = "#1a1208"; ctx.beginPath(); ctx.ellipse(-2.4, -9.5, 0.95, 1.2, 0, 0, Math.PI * 2); ctx.ellipse(1.0, -9.7, 0.95, 1.2, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(-2.1, -10.0, 0.36, 0, Math.PI * 2); ctx.arc(1.3, -10.2, 0.36, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = "#5a3c08"; ctx.lineWidth = 0.5; ctx.beginPath(); ctx.moveTo(-3.3, -11.7); ctx.quadraticCurveTo(-2.4, -12.3, -1.5, -11.8); ctx.moveTo(0.1, -11.9); ctx.quadraticCurveTo(1.0, -12.5, 1.9, -12.0); ctx.stroke();
+      ctx.fillStyle = "rgba(255,120,90,0.35)"; ctx.beginPath(); ctx.ellipse(-3.3, -7.3, 0.9, 0.55, 0, 0, Math.PI * 2); ctx.ellipse(2.0, -7.5, 0.9, 0.55, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = "#2a1a08"; ctx.lineWidth = 0.8; ctx.beginPath(); ctx.arc(-0.7, -7.6, celebrate ? 2.0 : 1.6, 0.2, Math.PI - 0.2); ctx.stroke();
+      if (celebrate){ ctx.save(); ctx.globalAlpha = 0.9;
+        for (let i = 0; i < 5; i++){ const a = (time * 1.6) + i * (Math.PI * 2 / 5), sx = Math.cos(a) * 9, sy = Math.sin(a) * 7 - 11;
+          ctx.strokeStyle = (i % 2 === 0) ? "#ffffff" : "#fff3b0"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(sx - 2, sy); ctx.lineTo(sx + 2, sy); ctx.moveTo(sx, sy - 2); ctx.lineTo(sx, sy + 2); ctx.stroke(); }
+        ctx.restore(); }
       drawCarryDots();
-
       ctx.restore();
     };
 
