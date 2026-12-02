@@ -1004,7 +1004,7 @@
 
       <div class="headerBlock">
         <div class="title">
-          <div>STICKS <span class="badge">v5.13</span></div>
+          <div>STICKS <span class="badge">v5.53</span></div>
           <div class="titleBtns">
             <button id="btnSkipLevel" class="btn-mini" aria-label="Skip to Level" title="Skip to Level" style="background:linear-gradient(180deg,#3aa7ff,#2d8ccc); color:#fff;">Level</button>
             <button class="btn-info btn-mini" id="btnInfo" title="How to Play">Info</button>
@@ -2741,6 +2741,7 @@
     if (feet){ xs = [feet[0][0], feet[1][0]]; fys = [feet[0][1], feet[1][1]]; }
     if (skin === "lip"){ xs = [-2.4, 2.6]; fys = [14.6, 14.6]; }      // v5.02: her real feet (the phone was pulling the skates around)
     else if (skin === "twin"){ xs = [-5.6, 5.6]; fys = [14.2, 14.2]; }
+    if (skin === "sarge") return;   // v5.53: Sergeant rolls on his tank tracks, no skates
     if (skin === "rex"){ g80DrawSkateboard(); return; }   // v3.53: Rex rides a skateboard instead
     else if (skin === "jogger" && !feet){ xs = [-3, 3]; fy = 15.5; }
     const vert = !fxNoSmooth && Math.abs(playerFaceY) > Math.abs(playerFaceX);   // v3.57: facing up/down -> front/back view
@@ -4571,6 +4572,8 @@
   // Lightning system for Mountain Stick
   let lightningWarning = null; // {x, y, timer} - tile being warned
   let lightningStrike = null;  // {x, y, timer} - active lightning bolt
+  let strikeScorches = [];
+  let zapAt = -1e9;            // v5.22: when lightning last hit you (for the cooked look)     // v5.16: burnt marks left where lightning hit, smoldering for a few seconds
   let lightningCooldown = 0;   // Frames until next warning can start
   const LIGHTNING_WARNING_TIME = 180; // 3 seconds warning (60fps)
   const LIGHTNING_STRIKE_TIME = 30;   // 0.5 seconds visible
@@ -6959,7 +6962,9 @@ function initWildHorse(){
     rock:    "Now THAT'S a fan. Hairy, but a fan.",
     brick:   "Finally, somebody my size. Wanna spot me?",
     lip:     "Ew. Somebody needs a groomer.",
-    twin:    "A new friend! || A big hairy problem."
+    twin:    "A new friend! || A big hairy problem.",
+    stinky:  "Finally, someone who smells worse than me.",
+    sarge:   "Halt! Who goes there? ...Oh. Carry on, big guy."
   };
   function bigfootReset(){
     bigfoot = null; bigfootDone = false; bigfootProtectNote = 0;
@@ -7041,60 +7046,137 @@ function initWildHorse(){
     g.closePath();
   }
   // the figure: 40 design units tall, feet at y = 0
+  // v5.20: detailed Bigfoot: feet at (0,0), about 40 units tall, facing you, one arm hanging, one waving.
+  function drawBigfoot2(g, x, y, s, wave, alpha, opt){
+    opt = opt || {};
+    const u = s / 40, T = Math.PI * 2;
+    let seed = 1234; const R = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const FUR = "#5e3f27", FUR_D = "#3a2516", FUR_DD = "#26170d", FUR_L = "#8a6342", FUR_LL = "#b08a62";
+    const SKIN = "#3f3029", SKIN_L = "#5c463b";
+    g.save(); g.globalAlpha = alpha; g.translate(x, y); g.scale(u, u); g.lineCap = "round"; g.lineJoin = "round";
+
+    // warm glow behind him so he reads on dark ground
+    if (opt.glow !== false){
+      const bl = g.createRadialGradient(0, -21, 2, 0, -21, 27);
+      bl.addColorStop(0, "rgba(255,226,175,0.32)"); bl.addColorStop(0.6, "rgba(255,216,160,0.12)"); bl.addColorStop(1, "rgba(255,216,160,0)");
+      g.fillStyle = bl; g.beginPath(); g.arc(0, -21, 27, 0, T); g.fill();
+    }
+    g.fillStyle = "rgba(0,0,0,0.35)"; g.beginPath(); g.ellipse(0, 0.4, 12, 2.3, 0, 0, T); g.fill();
+
+    // a shaggy outline around a polygon: little hanging tufts along the edges
+    const shag = (pts, tuft) => {
+      g.beginPath();
+      for (let i = 0; i < pts.length; i++){
+        const a = pts[i], b = pts[(i + 1) % pts.length];
+        const n = Math.max(2, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / 1.1));
+        const nx = (b[1] - a[1]), ny = -(b[0] - a[0]), d = Math.hypot(nx, ny) || 1;
+        if (i === 0) g.moveTo(a[0], a[1]);
+        for (let k = 0; k < n; k++){
+          const f0 = k / n, f1 = (k + 1) / n, mx = a[0] + (b[0] - a[0]) * (f0 + f1) / 2, my = a[1] + (b[1] - a[1]) * (f0 + f1) / 2;
+          const j = tuft * (0.55 + R() * 0.7);
+          g.quadraticCurveTo(mx + nx / d * j, my + ny / d * j + tuft * 0.45, a[0] + (b[0] - a[0]) * f1, a[1] + (b[1] - a[1]) * f1);
+        }
+      }
+      g.closePath();
+    };
+    // fur strands inside the current path (clipped): dark and light flicks hanging downward
+    const strands = (x0, y0, x1, y1, n, len, light) => {
+      for (let i = 0; i < n; i++){
+        const px = x0 + R() * (x1 - x0), py = y0 + R() * (y1 - y0), l = len * 0.7 * (0.6 + R() * 0.8), bend = (R() - 0.5) * 0.8;
+        const tone = R();
+        g.strokeStyle = tone < 0.45 ? "rgba(28,16,8,0.4)" : tone < 0.82 ? "rgba(125,90,58,0.38)" : (light || "rgba(195,155,110,0.45)");
+        g.lineWidth = 0.16 + R() * 0.2;
+        g.beginPath(); g.moveTo(px, py); g.quadraticCurveTo(px + bend, py + l * 0.5, px + bend * 0.6, py + l); g.stroke();
+      }
+    };
+    const part = (pts, tuft, grad, box, n, len) => {
+      const s0 = seed; shag(pts, tuft); g.fillStyle = grad; g.fill();
+      g.save(); seed = s0; shag(pts, tuft); g.clip(); strands(box[0], box[1], box[2], box[3], Math.round(n * 1.8), len); g.restore();
+    };
+    const vgrad = (y0, y1, c0, c1) => { const gg = g.createLinearGradient(-10, y0, 10, y1); gg.addColorStop(0, c0); gg.addColorStop(1, c1); return gg; };
+
+    // ---- back arm (his right, our left): long, hanging past the knee ----
+    part([[-8.6, -30], [-12.2, -26], [-13.4, -18], [-12.6, -11], [-10.2, -11.4], [-10.4, -18], [-9.6, -24]], 0.9, vgrad(-30, -11, FUR, FUR_D), [-14, -31, -8, -10], 45, 2.2);
+    // hand
+    g.fillStyle = SKIN; g.beginPath(); g.ellipse(-11.6, -10, 1.8, 2.4, 0.15, 0, T); g.fill();
+    g.strokeStyle = "rgba(0,0,0,0.45)"; g.lineWidth = 0.35; for (let f = 0; f < 3; f++){ g.beginPath(); g.moveTo(-12.6 + f * 0.9, -9.2); g.lineTo(-12.7 + f * 0.95, -7.9); g.stroke(); }
+
+    // ---- legs: thick, slightly bowed, fur fringe over the ankles ----
+    part([[-6.8, -15.5], [-0.9, -15.5], [-1.3, -11], [-2.1, -6], [-2.7, -2.4], [-7.1, -2.4], [-7.7, -6], [-7.8, -11]], 0.7, vgrad(-16, -2, FUR, FUR_DD), [-8.5, -17, -0.5, -1], 40, 2);
+    part([[0.9, -15.5], [6.8, -15.5], [7.8, -11], [7.7, -6], [7.1, -2.4], [2.7, -2.4], [2.1, -6], [1.3, -11]], 0.7, vgrad(-16, -2, FUR, FUR_DD), [0.5, -17, 8.5, -1], 40, 2);
+    // big leathery feet with toes
+    [[-5, 1], [5, -1]].forEach(([fx, sgn]) => {
+      g.fillStyle = SKIN; g.beginPath(); g.ellipse(fx, -0.9, 4.2, 1.7, 0, 0, T); g.fill();
+      g.fillStyle = SKIN_L; for (let t = 0; t < 5; t++){ g.beginPath(); g.ellipse(fx - 3 + t * 1.5, -0.2, 0.6, 0.55, 0, 0, T); g.fill(); }
+      g.fillStyle = FUR_D; shag([[fx - 3.6, -3.4], [fx + 3.6, -3.4], [fx + 3.3, -1.8], [fx - 3.3, -1.8]], 0.7); g.fill();
+    });
+
+    // ---- torso: barrel chest, wide sloping shoulders, slight belly ----
+    part([[-9, -30.8], [-6.5, -33], [-2.5, -33.6], [2.5, -33.6], [6.5, -33], [9, -30.8], [9.8, -27], [8.6, -22], [7, -18], [6.6, -14.2], [-6.6, -14.2], [-7, -18], [-8.6, -22], [-9.8, -27]], 1.1,
+         vgrad(-33, -14, FUR_L, FUR_D), [-10, -34, 10, -14], 170, 2.6);
+    // chest: bare-ish, darker skin showing through the thinner fur, with pec shapes
+    g.fillStyle = "rgba(60,42,32,0.45)"; g.beginPath(); g.ellipse(-2.4, -26.2, 2.8, 2.2, 0.2, 0, T); g.ellipse(2.4, -26.2, 2.8, 2.2, -0.2, 0, T); g.fill();
+    g.strokeStyle = "rgba(20,12,6,0.4)"; g.lineWidth = 0.4; g.beginPath(); g.moveTo(0, -28.2); g.lineTo(0, -23.4); g.stroke();
+    // light from above on the shoulders
+    g.save(); shag([[-9, -30.8], [-6.5, -33], [-2.5, -33.6], [2.5, -33.6], [6.5, -33], [9, -30.8], [9.8, -27], [8.6, -22], [7, -18], [6.6, -14.2], [-6.6, -14.2], [-7, -18], [-8.6, -22], [-9.8, -27]], 1.1); g.clip();
+    const sh = g.createRadialGradient(0, -34, 1, 0, -30, 12); sh.addColorStop(0, "rgba(220,180,130,0.35)"); sh.addColorStop(1, "rgba(220,180,130,0)"); g.fillStyle = sh; g.fillRect(-11, -36, 22, 14);
+    strands(-9, -33, 9, -29, 30, 1.8, "rgba(225,190,140,0.6)");
+    g.restore();
+
+    // ---- waving arm (his left, our right): upper arm out, forearm up, open palm ----
+    const ang = -1.25 + Math.sin(wave) * 0.28;   // forearm angle
+    const sx = 8.6, sy = -29.5, ex = 13.6, ey = -22.6;   // shoulder, elbow
+    const hx = ex + Math.cos(ang) * 8, hy = ey + Math.sin(ang) * 8;
+    const limb = (ax, ay, bx, by, w0, w1) => { const dx = bx - ax, dy = by - ay, d = Math.hypot(dx, dy), nx = -dy / d, ny = dx / d, ux = dx / d, uy = dy / d, wm = (w0 + w1) / 2 * 1.12;
+      return [[ax + nx * w0 - ux * w0 * 0.6, ay + ny * w0 - uy * w0 * 0.6], [ax + dx * 0.5 + nx * wm, ay + dy * 0.5 + ny * wm], [bx + nx * w1, by + ny * w1], [bx + ux * w1 * 0.7, by + uy * w1 * 0.7], [bx - nx * w1, by - ny * w1], [ax + dx * 0.5 - nx * wm, ay + dy * 0.5 - ny * wm], [ax - nx * w0 - ux * w0 * 0.6, ay - ny * w0 - uy * w0 * 0.6]]; };
+    part(limb(sx, sy, ex, ey, 2.6, 2.3), 0.8, vgrad(-30, -22, FUR, FUR_D), [sx - 3, sy - 4, ex + 3, ey + 3], 30, 1.8);
+    part(limb(ex, ey, hx, hy, 2.2, 1.7), 0.8, vgrad(hy, ey, FUR_L, FUR), [Math.min(ex, hx) - 3, hy - 2, Math.max(ex, hx) + 3, ey + 2], 26, 1.6);
+    // open palm, fingers spread
+    g.save(); g.translate(hx, hy); g.rotate(ang + Math.PI / 2);
+    g.fillStyle = SKIN; g.beginPath(); g.ellipse(0, -0.6, 1.9, 2.1, 0, 0, T); g.fill();
+    for (let f = 0; f < 4; f++){ g.beginPath(); g.ellipse(-1.35 + f * 0.9, -3.1, 0.42, 1.25, (f - 1.5) * 0.18, 0, T); g.fill(); }
+    g.beginPath(); g.ellipse(2.1, -0.9, 0.45, 1.05, -1, 0, T); g.fill();
+    g.fillStyle = SKIN_L; g.beginPath(); g.ellipse(0, -0.4, 1.1, 1.1, 0, 0, T); g.fill();
+    g.restore();
+
+    // ---- head: low on the shoulders, pointed crest, fur framing a bare leathery face ----
+    part([[-4.8, -31], [-5.4, -35.5], [-3.6, -39], [0, -41.2], [3.6, -39], [5.4, -35.5], [4.8, -31], [0, -30]], 0.9,
+         vgrad(-41, -30, FUR_L, FUR), [-6, -42, 6, -30], 60, 1.8);
+    // face
+    g.fillStyle = SKIN; g.beginPath(); g.moveTo(-3.3, -35.6); g.quadraticCurveTo(0, -36.6, 3.3, -35.6); g.quadraticCurveTo(3.6, -31.5, 2, -30.2); g.quadraticCurveTo(0, -29.3, -2, -30.2); g.quadraticCurveTo(-3.6, -31.5, -3.3, -35.6); g.fill();
+    const fg = g.createLinearGradient(0, -36, 0, -30); fg.addColorStop(0, "rgba(0,0,0,0.35)"); fg.addColorStop(0.5, "rgba(120,95,80,0.25)"); fg.addColorStop(1, "rgba(0,0,0,0.25)"); g.fillStyle = fg; g.fill();
+    // heavy brow ridge
+    g.fillStyle = "#2d211b"; g.beginPath(); g.moveTo(-3.4, -35.2); g.quadraticCurveTo(-1.7, -36.3, 0, -35.3); g.quadraticCurveTo(1.7, -36.3, 3.4, -35.2); g.lineTo(3.1, -34.3); g.quadraticCurveTo(1.6, -35, 0, -34.4); g.quadraticCurveTo(-1.6, -35, -3.1, -34.3); g.closePath(); g.fill();
+    // deep-set eyes in shadow, with an amber glint
+    [-1.5, 1.5].forEach(ex2 => { g.fillStyle = "#120b07"; g.beginPath(); g.ellipse(ex2, -33.6, 0.85, 0.5, 0, 0, T); g.fill();
+      g.fillStyle = "#c98a3a"; g.beginPath(); g.arc(ex2 + 0.12, -33.62, 0.3, 0, T); g.fill(); g.fillStyle = "rgba(255,240,210,0.9)"; g.beginPath(); g.arc(ex2 + 0.25, -33.75, 0.11, 0, T); g.fill(); });
+    // broad flat nose, muzzle, wide mouth
+    g.fillStyle = "#2a1f19"; g.beginPath(); g.moveTo(-0.5, -33); g.quadraticCurveTo(-1.5, -31.6, -1.1, -31.4); g.lineTo(1.1, -31.4); g.quadraticCurveTo(1.5, -31.6, 0.5, -33); g.closePath(); g.fill();
+    g.fillStyle = "#120b07"; g.beginPath(); g.ellipse(-0.6, -31.6, 0.35, 0.22, 0, 0, T); g.ellipse(0.6, -31.6, 0.35, 0.22, 0, 0, T); g.fill();
+    g.fillStyle = "rgba(110,85,70,0.4)"; g.beginPath(); g.ellipse(0, -30.6, 2, 0.9, 0, 0, T); g.fill();
+    g.strokeStyle = "#140c08"; g.lineWidth = 0.4; g.beginPath(); g.moveTo(-1.5, -30.5); g.quadraticCurveTo(0, -30.05, 1.5, -30.5); g.stroke();
+    // cheek fur and a beard fringe over the jaw
+    g.fillStyle = FUR; shag([[-4.4, -33.5], [-3, -32], [-2.4, -29.6], [-4.2, -30.2]], 0.6); g.fill(); shag([[4.4, -33.5], [3, -32], [2.4, -29.6], [4.2, -30.2]], 0.6); g.fill();
+    g.save(); g.beginPath(); g.rect(-6, -42, 12, 6); g.clip(); strands(-5, -41.5, 5, -37, 22, 1.6, "rgba(215,175,125,0.6)"); g.restore();
+    g.restore();
+  }
+  // v5.20: all that fur is costly, so each size is drawn once per wave pose (16 poses) and reused
+  const _bfCache = new Map();
   function drawBigfootFigure(g, x, y, s, wave, alpha){
+    let dpr = 1; try { const m = g.getTransform(); dpr = Math.max(1, Math.min(4, Math.hypot(m.a, m.b))); } catch(_){}
+    const TAU = Math.PI * 2, bucket = Math.round((((wave % TAU) + TAU) % TAU) / TAU * 16) % 16;
+    const key = Math.round(s) + "|" + dpr.toFixed(2) + "|" + bucket;
+    let c = _bfCache.get(key);
+    if (!c){
+      const u = s / 40, W = Math.ceil(56 * u * dpr), H = Math.ceil(56 * u * dpr);
+      c = document.createElement("canvas"); c.width = W; c.height = H;
+      const cx = c.getContext("2d"); cx.scale(dpr, dpr);
+      drawBigfoot2(cx, 28 * u, 49 * u, s, bucket / 16 * TAU, 1);
+      if (_bfCache.size > 120) _bfCache.clear();
+      _bfCache.set(key, c);
+    }
     const u = s / 40;
-    g.save(); g.globalAlpha = alpha; g.translate(x, y); g.scale(u, u);
-    const FUR = "#6e4a2c", FUR_D = "#4a2f1c", FUR_L = "#9a7350", FACE = "#d8b088", SKIN_D = "#a0714a", RIM = "rgba(255,238,205,0.85)";
-    // warm backlight so he stands out from the brown board
-    const bl = g.createRadialGradient(0, -20, 2, 0, -20, 26);
-    bl.addColorStop(0, "rgba(255,236,190,0.42)"); bl.addColorStop(0.6, "rgba(255,226,170,0.16)"); bl.addColorStop(1, "rgba(255,226,170,0)");
-    g.fillStyle = bl; g.beginPath(); g.arc(0, -20, 26, 0, Math.PI * 2); g.fill();
-    g.fillStyle = "rgba(0,0,0,0.3)"; g.beginPath(); g.ellipse(0, 0.3, 11, 2.2, 0, 0, Math.PI * 2); g.fill();
-    g.fillStyle = FUR_D;
-    g.beginPath(); g.roundRect(-6.2, -9, 4.6, 8.6, 2); g.fill(); g.beginPath(); g.roundRect(1.6, -9, 4.6, 8.6, 2); g.fill();
-    g.fillStyle = SKIN_D;
-    g.beginPath(); g.ellipse(-4.9, -0.4, 4.2, 1.6, 0, 0, Math.PI * 2); g.fill();
-    g.beginPath(); g.ellipse(4.9, -0.4, 4.2, 1.6, 0, 0, Math.PI * 2); g.fill();
-    g.lineCap = "round";
-    const backArm = () => { g.beginPath(); g.moveTo(-6.5, -24); g.quadraticCurveTo(-11.2, -17, -10.2, -10.5); };
-    g.save(); g.shadowColor = "rgba(255,226,180,0.75)"; g.shadowBlur = 6;
-    backArm(); g.strokeStyle = "#7c5434"; g.lineWidth = 4.4; g.stroke(); g.restore();
-    backArm(); g.strokeStyle = "rgba(220,200,170,0.35)"; g.lineWidth = 1; g.setLineDash([1, 1.6]); g.stroke(); g.setLineDash([]);
-    g.fillStyle = SKIN_D; g.beginPath(); g.ellipse(-10.1, -9.6, 1.9, 1.5, 0.3, 0, Math.PI * 2); g.fill();
-    const bg = g.createLinearGradient(-9, -30, 9, -8); bg.addColorStop(0, FUR_L); bg.addColorStop(1, FUR_D);
-    g.save(); g.shadowColor = "rgba(255,226,180,0.75)"; g.shadowBlur = 7;   // soft glow instead of an outline
-    bigfootShag(g, 0, -18, 8.2, 10.5, 16, 0.07); g.fillStyle = bg; g.fill(); g.restore();
-    g.fillStyle = "rgba(160,115,75,0.55)"; g.beginPath(); g.ellipse(0.6, -19, 4.2, 5.4, 0, 0, Math.PI * 2); g.fill();
-    g.strokeStyle = "rgba(225,205,175,0.32)"; g.lineWidth = 0.45;
-    for (let k = 0; k < 26; k++){ const a = k * 2.1 + 0.7, r = Math.sqrt((k + 0.3) / 26); const fx = Math.cos(a) * 7.2 * r, fy = -18 + Math.sin(a) * 9.6 * r;
-      g.beginPath(); g.moveTo(fx, fy); g.lineTo(fx + ((k % 3) - 1) * 0.35, fy + 1.1); g.stroke(); }
-    g.strokeStyle = "rgba(40,22,10,0.28)"; g.lineWidth = 0.35;
-    for (let k = 0; k < 30; k++){ const a = k * 2.399, r = Math.sqrt((k + 0.5) / 30); const fx = Math.cos(a) * 7 * r, fy = -18 + Math.sin(a) * 9.5 * r;
-      g.beginPath(); g.moveTo(fx, fy); g.lineTo(fx + ((k % 3) - 1) * 0.3, fy + 0.9); g.stroke(); }
-    const ang = -2.1 + Math.sin(wave) * 0.35, sx = 6.6, sy = -25, ex = sx + Math.cos(ang) * 6.5, ey = sy + Math.sin(ang) * 6.5;
-    const hx = ex + Math.cos(ang + 0.5) * 5.2, hy = ey + Math.sin(ang + 0.5) * 5.2;
-    const waveArm = () => { g.beginPath(); g.moveTo(sx, sy); g.lineTo(ex, ey); g.lineTo(hx, hy); };
-    g.save(); g.shadowColor = "rgba(255,226,180,0.75)"; g.shadowBlur = 6;
-    waveArm(); g.strokeStyle = "#8a5f3a"; g.lineWidth = 4.4; g.stroke(); g.restore();
-    waveArm(); g.strokeStyle = "rgba(220,200,170,0.35)"; g.lineWidth = 1; g.setLineDash([1, 1.6]); g.stroke(); g.setLineDash([]);
-    g.fillStyle = SKIN_D; g.save(); g.translate(hx, hy); g.rotate(ang + 1.9);
-    g.beginPath(); g.ellipse(0, 0, 2.1, 1.7, 0, 0, Math.PI * 2); g.fill();
-    for (let f = 0; f < 4; f++){ g.beginPath(); g.ellipse(-1.5 + f * 1.0, -2.1, 0.45, 1.1, (f - 1.5) * 0.15, 0, Math.PI * 2); g.fill(); }
-    g.beginPath(); g.ellipse(2.2, -0.6, 0.5, 1.0, -0.9, 0, Math.PI * 2); g.fill();
-    g.restore();
-    g.save(); g.shadowColor = "rgba(255,226,180,0.75)"; g.shadowBlur = 7;
-    bigfootShag(g, 0, -31.5, 5.6, 5.2, 12, 0.09); g.fillStyle = FUR; g.fill(); g.restore();
-    g.beginPath(); g.moveTo(-3, -35); g.quadraticCurveTo(0, -39.8, 3, -35); g.fill();
-    g.fillStyle = "rgba(255,220,170,0.18)"; g.beginPath(); g.ellipse(-1.8, -34, 2.4, 1.6, -0.3, 0, Math.PI * 2); g.fill();
-    g.fillStyle = FACE; g.beginPath(); g.ellipse(0, -30.2, 3.6, 3.4, 0, 0, Math.PI * 2); g.fill();
-    g.strokeStyle = FUR_D; g.lineWidth = 0.9;
-    g.beginPath(); g.moveTo(-2.6, -32.0); g.quadraticCurveTo(-1.4, -32.9, -0.4, -32.2); g.moveTo(0.4, -32.2); g.quadraticCurveTo(1.4, -32.9, 2.6, -32.0); g.stroke();
-    g.fillStyle = "#1b120b"; g.beginPath(); g.arc(-1.35, -31.0, 0.62, 0, Math.PI * 2); g.arc(1.35, -31.0, 0.62, 0, Math.PI * 2); g.fill();
-    g.fillStyle = "#fff"; g.beginPath(); g.arc(-1.15, -31.2, 0.2, 0, Math.PI * 2); g.arc(1.55, -31.2, 0.2, 0, Math.PI * 2); g.fill();
-    g.fillStyle = "#5a3a22"; g.beginPath(); g.ellipse(0, -29.6, 1.2, 0.7, 0, 0, Math.PI * 2); g.fill();
-    g.strokeStyle = "#3a2414"; g.lineWidth = 0.5; g.beginPath(); g.moveTo(-1.6, -28.3); g.quadraticCurveTo(0, -27.0, 1.6, -28.3); g.stroke();
-    g.fillStyle = "rgba(255,140,120,0.35)"; g.beginPath(); g.arc(-2.4, -29.0, 0.7, 0, Math.PI * 2); g.arc(2.4, -29.0, 0.7, 0, Math.PI * 2); g.fill();
-    g.restore();
+    g.save(); g.globalAlpha *= alpha; g.drawImage(c, x - 28 * u, y - 49 * u, 56 * u, 56 * u); g.restore();
   }
   function drawBigfootStick(g, x, y, len, rot, glow){
     g.save(); g.translate(x, y); g.rotate(rot);
@@ -7569,7 +7651,9 @@ function initWildHorse(){
     rock:    "Now THAT'S a high note.",
     brick:   "Nice wingspan. Do you even lift, bird?",
     lip:     "Nice feathers. Not as nice as my lashes.",
-    twin:    "A bird! || A big bird."
+    twin:    "A bird! || A big bird.",
+    stinky:  "Don't eat me, bird. I'm not food. Probably.",
+    sarge:   "Air support has arrived. Salute the bird."
   };
   let eagleBanner = null;   // v3.08: big readable message across the top of the board
   function eagleSay(l1, l2, secs){ eagleBanner = { l1, l2, t0: performance.now(), dur: (secs || 4.5) * 1000 }; }
@@ -8441,7 +8525,7 @@ function initWildHorse(){
   // Lightning system for Mountain Stick
   function initLightning(){
     lightningWarning = null;
-    lightningStrike = null;
+    lightningStrike = null; strikeScorches = [];
     lightningCooldown = 120; // Small delay before first possible strike
   }
   
@@ -8483,8 +8567,11 @@ function initWildHorse(){
         lightningStrike = {
           x: lightningWarning.x,
           y: lightningWarning.y,
-          timer: LIGHTNING_STRIKE_TIME
+          timer: LIGHTNING_STRIKE_TIME,
+          seed: (Math.random() * 1e9) | 0   // v5.16: shape of this strike's impact
         };
+        lightningStrike.sky = mtnSky(lightningWarning.x, lightningWarning.y);   // v5.21: up in the sky there's no ground to burn
+        if (!lightningStrike.sky) strikeScorches.push({ x: lightningWarning.x, y: lightningWarning.y, t0: performance.now(), seed: lightningStrike.seed });
         
         // Play thunder sound
         playThunder();
@@ -8541,8 +8628,11 @@ function initWildHorse(){
             });
           }
           
+          zapAt = performance.now();   // v5.22: you're a little cooked for a moment
           if(game.lives <= 0){
             endGame("Lightning struck you down!");
+          } else {
+            setTimeout(() => { try { if (!talk.cut){ talkStartCut("zapped"); if (talk.cut){ talk.cut.label = "STRUCK BY LIGHTNING!"; talk.cut.zapped = true; } } } catch(_){} }, 650);
           }
           updateUI();
         }
@@ -8588,37 +8678,42 @@ function initWildHorse(){
     }
   }
   
+  // v5.15: a real thunderclap: a sharp crack, a couple of crackles, a deep boom, then a long rumble that rolls away
+  function makeThunder(ac, dest, t0, vol){
+    vol = vol == null ? 1 : vol;
+    const sr = ac.sampleRate;
+    const noiseBuf = (secs, brown) => {
+      const n = Math.floor(sr * secs), b = ac.createBuffer(1, n, sr), d = b.getChannelData(0); let last = 0;
+      for (let i = 0; i < n; i++){ const w = Math.random() * 2 - 1; if (brown){ last = (last + 0.02 * w) / 1.02; d[i] = last * 3.5; } else d[i] = w; }
+      return b;
+    };
+    const play = (buf, filt, freq, q, env, when) => {
+      const src = ac.createBufferSource(); src.buffer = buf;
+      const f = ac.createBiquadFilter(); f.type = filt; f.frequency.setValueAtTime(freq, when); if (q) f.Q.value = q;
+      const g = ac.createGain(); g.gain.setValueAtTime(0.0001, when);
+      env.forEach(([dt, v]) => g.gain.linearRampToValueAtTime(Math.max(0.0001, v * vol), when + dt));
+      src.connect(f); f.connect(g); g.connect(dest); src.start(when); src.stop(when + env[env.length - 1][0] + 0.05);
+      return f;
+    };
+    // 1) the crack: bright noise, gone in a fraction of a second
+    play(noiseBuf(0.25, false), "highpass", 1800, 0.7, [[0.004, 0.55], [0.05, 0.22], [0.22, 0]], t0);
+    // 2) a couple of crackles right after
+    [0.045, 0.11, 0.19].forEach((d, i) => play(noiseBuf(0.08, false), "bandpass", 2400 - i * 500, 1.2, [[0.003, 0.32 - i * 0.07], [0.06, 0]], t0 + d));
+    // 3) the boom: a deep thump that drops in pitch
+    const o = ac.createOscillator(), og = ac.createGain(); o.type = "sine";
+    o.frequency.setValueAtTime(70, t0 + 0.02); o.frequency.exponentialRampToValueAtTime(32, t0 + 0.7);
+    og.gain.setValueAtTime(0.0001, t0); og.gain.linearRampToValueAtTime(0.6 * vol, t0 + 0.04); og.gain.exponentialRampToValueAtTime(0.001, t0 + 0.9);
+    o.connect(og); og.connect(dest); o.start(t0); o.stop(t0 + 0.95);
+    // 4) the rumble: low, uneven, rolling away over about 3 seconds
+    const env = [[0.06, 0.75]]; let tt = 0.06;
+    while (tt < 3.1){ tt += 0.12 + Math.random() * 0.22; const fade = Math.max(0, 1 - tt / 3.2); env.push([tt, (0.3 + Math.random() * 0.7) * 0.8 * fade]); }
+    env.push([3.4, 0]);
+    const lp = play(noiseBuf(3.5, true), "lowpass", 260, 0.6, env, t0 + 0.03);
+    lp.frequency.exponentialRampToValueAtTime(90, t0 + 3.2);
+  }
   function playThunder(){
     if(!audioCtx) return;
-    
-    // Low rumbling thunder sound
-    const osc = audioCtx.createOscillator();
-    const gain = audioCtx.createGain();
-    const noise = audioCtx.createOscillator();
-    const noiseGain = audioCtx.createGain();
-    
-    osc.type = "sawtooth";
-    osc.frequency.setValueAtTime(60, audioCtx.currentTime);
-    osc.frequency.exponentialRampToValueAtTime(30, audioCtx.currentTime + 0.8);
-    
-    gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.8);
-    
-    osc.connect(gain);
-    gain.connect(audioCtx.destination);
-    osc.start(audioCtx.currentTime);
-    osc.stop(audioCtx.currentTime + 0.8);
-    
-    // Add some crackle
-    noise.type = "square";
-    noise.frequency.setValueAtTime(100, audioCtx.currentTime);
-    noiseGain.gain.setValueAtTime(0.15, audioCtx.currentTime);
-    noiseGain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.3);
-    
-    noise.connect(noiseGain);
-    noiseGain.connect(audioCtx.destination);
-    noise.start(audioCtx.currentTime);
-    noise.stop(audioCtx.currentTime + 0.3);
+    try { makeThunder(audioCtx, audioCtx.destination, audioCtx.currentTime, 0.9); } catch(e){}
   }
 
   // Extra crack/impact for when lightning hits the player
@@ -8647,6 +8742,200 @@ function initWildHorse(){
   }
 
   
+  // ---------- v5.16: lightning ground strike ----------
+  function strikeRng(seed){ let a = seed >>> 0; return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+  function drawStrikeImpact(P, sx, sy, k, seed, sky){
+    const T = TILE, fade = Math.max(0, 1 - k);
+    // v5.18: every strike has its own character, picked from its seed
+    const C = strikeRng(seed ^ 0x5bd1e995);
+    const kind = ["spray", "crawl", "burst", "fork"][Math.floor(C() * 4)];
+    const tints = [[190, 205, 255], [255, 236, 190], [215, 190, 255], [200, 240, 255]], tint = tints[Math.floor(C() * tints.length)];
+    const flashSz = 0.8 + C() * 0.55 + (kind === "burst" ? 0.35 : 0), spikes = 7 + Math.floor(C() * 6);
+    const nArcs = kind === "crawl" ? 5 + Math.floor(C() * 3) : kind === "fork" ? 4 + Math.floor(C() * 2) : 2 + Math.floor(C() * 3);
+    const arcLen = (kind === "crawl" ? 1.3 : 0.8) + C() * 0.6, forkP = kind === "fork" ? 0.95 : 0.4 + C() * 0.3;
+    const nBits = kind === "spray" ? 10 + Math.floor(C() * 5) : kind === "burst" ? 8 + Math.floor(C() * 5) : 4 + Math.floor(C() * 4);
+    const dirtP = kind === "burst" ? 0.85 : 0.6 + C() * 0.25, height = (kind === "spray" ? 1.5 : 1) * (0.8 + C() * 0.5), tiltDir = (C() - 0.5) * 0.8;
+    const nDust = sky ? 0 : kind === "burst" ? 10 : 4 + Math.floor(C() * 5);
+    const rgb = (al) => "rgba(" + tint.join(",") + "," + al.toFixed(3) + ")";
+    const R = strikeRng(seed);
+    P.save(); P.shadowBlur = 0;
+    for (let i = 0; i < nDust; i++){
+      const a = R() * Math.PI * 2, d = (0.35 + R() * 0.6) * T * Math.min(1, k * 2.2), r = T * (0.15 + R() * 0.18) * (0.6 + k);
+      P.fillStyle = "rgba(150,125,100," + (0.35 * Math.sin(Math.min(1, k * 1.4) * Math.PI)).toFixed(3) + ")";
+      P.beginPath(); P.ellipse(sx + Math.cos(a) * d, sy + Math.sin(a) * d * 0.45, r, r * 0.6, 0, 0, Math.PI * 2); P.fill();
+    }
+    if (!sky){   // light pooled on the ground (none up in the sky)
+    const pool = P.createRadialGradient(sx, sy, 0, sx, sy, T * 1.6 * flashSz);
+    pool.addColorStop(0, "rgba(255,252,235," + (0.75 * fade * fade).toFixed(3) + ")"); pool.addColorStop(0.35, rgb(0.3 * fade)); pool.addColorStop(1, rgb(0));
+    P.save(); P.translate(sx, sy); P.scale(1, 0.5); P.translate(-sx, -sy); P.fillStyle = pool; P.beginPath(); P.arc(sx, sy, T * 1.6 * flashSz, 0, Math.PI * 2); P.fill(); P.restore();
+    }
+    // v5.20: no arcs along the ground (you don't see those in a real strike). Where the bolt touches down there's a
+    // blinding, soft bloom: white-hot in the middle, violet-white around it, stretched a little up the bolt.
+    if (k < 0.7){
+      const f = Math.pow(1 - k / 0.7, 1.4), flick = 0.85 + Math.random() * 0.15, r0 = T * (0.4 + 0.25 * f) * Math.min(1.15, flashSz);
+      P.save(); P.translate(sx, sy); P.scale(1, 1.25); P.translate(-sx, -sy);
+      const bg = P.createRadialGradient(sx, sy - T * 0.05, 0, sx, sy - T * 0.05, r0 * 1.8);
+      bg.addColorStop(0, "rgba(255,255,255," + (f * flick).toFixed(3) + ")");
+      bg.addColorStop(0.12, "rgba(255,250,255," + (f * flick).toFixed(3) + ")");
+      bg.addColorStop(0.3, "rgba(225,200,255," + (0.7 * f).toFixed(3) + ")");
+      bg.addColorStop(0.6, "rgba(190,150,255," + (0.25 * f).toFixed(3) + ")");
+      bg.addColorStop(1, "rgba(170,130,255,0)");
+      P.fillStyle = bg; P.beginPath(); P.arc(sx, sy - T * 0.05, r0 * 1.8, 0, Math.PI * 2); P.fill();
+      P.restore();
+    }
+    for (let i = 0; i < (sky ? 0 : nBits); i++){
+      const a = -Math.PI * (0.1 + R() * 0.8) + tiltDir, sp = (0.5 + R() * 1.2) * T, up = (0.7 + R() * 1.3) * T * height, dirt = R() < dirtP;
+      const x = sx + Math.cos(a) * sp * k * 1.3, y = sy - up * k * 1.6 + up * 2.2 * k * k, life = dirt ? 1 : 0.65 + R() * 0.3;
+      if (k > life) continue;
+      if (dirt){ P.fillStyle = "rgba(70,50,35," + (0.9 * (1 - k)).toFixed(3) + ")"; P.fillRect(x - 1, y - 1, 1.6 + R() * 1.6, 1.6 + R() * 1.4); }
+      else { const pa = (1 - k / life); P.strokeStyle = "rgba(255," + (215 + Math.floor(R() * 40)) + "," + (140 + Math.floor(R() * 100)) + "," + pa.toFixed(3) + ")"; P.lineWidth = 0.8 + R() * 0.6;
+        P.beginPath(); P.moveTo(x, y); P.lineTo(x - Math.cos(a) * 3, y + 2.5); P.stroke(); }
+    }
+    P.restore();
+  }
+  // the burnt mark it leaves: dark, irregular, cracked, with embers that die out and a thin curl of smoke
+  // v5.22: the "cooked" look after a lightning hit, drawn in the player's own coordinates (feet near y=+14, head near y=-8)
+  function drawCooked(P, skin, a, t, high){
+    // v5.23: just smoke curling up off the top (the blackening is done by drawPlayerCharred)
+    if (a <= 0) return;
+    const heads = skin === "twin" ? [[-5.2, -8.5], [5.2, -8.5]] : skin === "lip" ? [[0, -7]] : [[0, skin === "brick" ? -9 : -8]];
+    P.save(); P.globalAlpha *= a;
+    for (const [hx, hy] of heads){
+      for (let i = 0; i < 5; i++){ const f = ((t * 0.55 + i / 5) % 1);
+        P.fillStyle = "rgba(95,92,96," + (0.5 * (1 - f) * (high ? Math.min(1, f * 4) : 1)).toFixed(3) + ")"; P.beginPath(); P.arc(hx + Math.sin(f * 6 + i * 1.3) * 2, hy - (high ? 10 : 5) - f * 13, 1.3 + f * 3.4, 0, Math.PI * 2); P.fill(); }
+    }
+    P.restore();
+  }
+  // v5.23: after a lightning hit your stick is blackened: draw it into its own layer, darken just its pixels, put it back
+  function charAmount(){
+    if (typeof talk !== "undefined" && talk.cut && talk.cut.kind === "zapped" && talkZooming) return 1;
+    const zt = (performance.now() - zapAt) / 1000;
+    return zt < 3.5 ? Math.max(0, 1 - zt / 3.5) : 0;
+  }
+  // v5.37: after a lightning hit your stick keeps its own look; smoke curls off it, and in the close-up it's
+  // a little bit on fire: small flickering flames on the head and shoulders
+  function drawSmallFlame(P, x, y, h, t, seed){
+    // v5.41: a real-looking flame: a soft glow, then several thin wavy tongues (blended so they glow where they
+    // overlap), each one flickering and changing shape on its own, plus a few sparks drifting up
+    P.save(); P.globalCompositeOperation = "lighter";
+    const gl = P.createRadialGradient(x, y - h * 0.3, 0, x, y - h * 0.3, h * 1.1);
+    gl.addColorStop(0, "rgba(255,140,40,0.35)"); gl.addColorStop(1, "rgba(255,90,20,0)");
+    P.fillStyle = gl; P.beginPath(); P.arc(x, y - h * 0.3, h * 1.1, 0, Math.PI * 2); P.fill();
+    P.globalCompositeOperation = "source-over";   // v5.43: tongues in normal colours, so they stay orange over the white stick
+    const N = 4;
+    for (let k = 0; k < N; k++){
+      const ph = t * (9 + k * 2.3) + seed * 1.7 + k * 2.1;
+      const hh = h * (0.55 + 0.45 * (k === 0 ? 1 : 0.5 + 0.5 * Math.sin(ph * 0.7))) * (0.85 + 0.15 * Math.sin(ph * 1.9));
+      const ww = h * (0.3 - k * 0.04), ox = (k - (N - 1) / 2) * h * 0.14;
+      const sway = (u) => Math.sin(ph + u * 4.2) * h * 0.12 * u + Math.sin(ph * 1.7 + u * 7) * h * 0.05 * u;
+      P.beginPath(); P.moveTo(x + ox - ww, y);
+      for (let i = 1; i <= 8; i++){ const u = i / 8; P.lineTo(x + ox - ww * (1 - u) * (1 - u * 0.2) + sway(u), y - hh * u); }
+      for (let i = 7; i >= 0; i--){ const u = i / 8; P.lineTo(x + ox + ww * (1 - u) * (1 - u * 0.2) + sway(u), y - hh * u); }
+      P.closePath();
+      const g = P.createLinearGradient(x, y, x, y - hh);
+      g.addColorStop(0, "rgba(255,200,70,0.75)"); g.addColorStop(0.3, "rgba(255,150,40,0.62)"); g.addColorStop(0.75, "rgba(235,75,20,0.42)"); g.addColorStop(1, "rgba(200,40,10,0)");
+      P.fillStyle = g; P.fill();
+    }
+    // a bright core at the base
+    const cg = P.createRadialGradient(x, y - h * 0.12, 0, x, y - h * 0.12, h * 0.28);
+    cg.addColorStop(0, "rgba(255,225,120,0.75)"); cg.addColorStop(1, "rgba(255,190,80,0)");
+    P.fillStyle = cg; P.beginPath(); P.arc(x, y - h * 0.12, h * 0.28, 0, Math.PI * 2); P.fill();
+    // sparks drifting up
+    for (let i = 0; i < 2; i++){ const u = ((t * (0.9 + i * 0.4) + seed * 0.37 + i * 0.5) % 1), sx = x + Math.sin(u * 9 + seed + i) * h * 0.35, sy = y - h * (0.6 + u * 1.2);
+      P.fillStyle = "rgba(255," + (180 + i * 40) + ",80," + (0.9 * (1 - u)).toFixed(3) + ")"; P.beginPath(); P.arc(sx, sy, Math.max(0.25, h * 0.04), 0, Math.PI * 2); P.fill(); }
+    P.restore();
+  }
+  // v5.46: the fire goes on the character's real head. During the close-up the stick is drawn into a scratch layer,
+  // the top edge of its silhouette is found (thin bits like antennas are ignored), and the flames sit on that edge.
+  let _fireLayer = null, _fireProf = null, _fireProfAt = 0, _fireSeed = 1, _fireSeedFor = -1;
+  function fireTopProfile(L, m, pp){
+    // look at the upper part of the stick: local x -16..16, y -30..6 (player units, 1.45x)
+    const U = 1.45, sx = Math.abs(m.a) || 1, x0 = Math.floor(m.e + m.a * (pp.x - 16 * U)), y0 = Math.floor(m.f + m.d * (pp.y - 30 * U));
+    const W = Math.ceil(m.a * 32 * U), H = Math.ceil(m.d * 36 * U);
+    if (W < 4 || H < 4) return null;
+    let d; try { d = L.getImageData(x0, y0, W, H).data; } catch(_){ return null; }
+    const tops = new Array(W).fill(Infinity);
+    for (let x = 0; x < W; x++){ for (let y = 0; y < H; y++){ if (d[(y * W + x) * 4 + 3] > 215){ tops[x] = y; break; } } }
+    // ignore thin spikes: a column's top is the lowest top within half a unit either side
+    const r = Math.max(1, Math.round(m.a * 2.6 * U)), eff = tops.map((_, x) => { let v = -Infinity; for (let k = x - r; k <= x + r; k++){ const tv = k < 0 || k >= W ? Infinity : tops[k]; if (tv > v) v = tv; } return v; });
+    let minT = Infinity; eff.forEach(v => { if (v < minT) minT = v; });
+    if (!isFinite(minT)) return null;
+    const band = m.d * 4.5 * U, cols = [];
+    eff.forEach((v, x) => { if (isFinite(v) && v < minT + band) cols.push(x); });
+    if (!cols.length) return null;
+    // back to player-local units (relative to pp, before the 1.45 scale)
+    const toLX = (x) => ((x0 + x - m.e) / m.a - pp.x) / U, toLY = (y) => ((y0 + y - m.f) / m.d - pp.y) / U;
+    return { pts: cols.map(x => [toLX(x), toLY(eff[x]) + 0.5]), minX: toLX(cols[0]), maxX: toLX(cols[cols.length - 1]) };
+  }
+  function drawPlayerCharred(){
+    const zk = (typeof talk !== "undefined" && talk.cut && talk.cut.kind === "zapped" && talkZooming);
+    const zt = (performance.now() - zapAt) / 1000, a = zk ? 1 : (zt < 3.5 ? Math.max(0, 1 - zt / 3.5) : 0);
+    let pp = null; try { pp = fxPlayerPx(); } catch(_){}
+    if (!zk || !pp || !ctx.getTransform){
+      drawPlayer();
+      if (a > 0 && pp){ ctx.save(); ctx.translate(pp.x, pp.y); ctx.scale(1.45, 1.45); try { drawCooked(ctx, game.playerSkin || "classic", a, performance.now() / 1000); } catch(_){} ctx.restore(); }
+      return;
+    }
+    // close-up: draw the stick into a scratch layer so we can find its head
+    const main = ctx, cv = main.canvas, m = main.getTransform();
+    if (!_fireLayer) _fireLayer = document.createElement("canvas");
+    if (_fireLayer.width !== cv.width || _fireLayer.height !== cv.height){ _fireLayer.width = cv.width; _fireLayer.height = cv.height; }
+    const L = _fireLayer.getContext("2d", { willReadFrequently: true });
+    L.setTransform(1, 0, 0, 1, 0, 0); L.clearRect(0, 0, _fireLayer.width, _fireLayer.height); L.setTransform(m);
+    try { ctx = L; drawPlayer(); } finally { ctx = main; }
+    main.save(); main.setTransform(1, 0, 0, 1, 0, 0); main.drawImage(_fireLayer, 0, 0); main.restore();
+    const now = performance.now();
+    if (!_fireProf || now - _fireProfAt > 120){ const pr = fireTopProfile(L, m, pp); if (pr){ _fireProf = pr; _fireProfAt = now; } }
+    if (_fireSeedFor !== zapAt){ _fireSeedFor = zapAt; _fireSeed = 1 + Math.floor(Math.random() * 2147483000); }
+    if (!_fireProf) return;
+    const t = now / 1000, P = _fireProf.pts;
+    let sd = _fireSeed; const R = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+    main.save(); main.translate(pp.x, pp.y); main.scale(1.45, 1.45);
+    // warm light around the head
+    { const cx = (_fireProf.minX + _fireProf.maxX) / 2, cy = P[Math.floor(P.length / 2)][1] + 2;
+      main.save(); main.globalCompositeOperation = "lighter"; const wg = main.createRadialGradient(cx, cy, 0, cx, cy, 11);
+      wg.addColorStop(0, "rgba(255,130,40," + (0.22 + 0.06 * Math.sin(t * 13)).toFixed(3) + ")"); wg.addColorStop(1, "rgba(255,100,30,0)"); main.fillStyle = wg; main.beginPath(); main.arc(cx, cy, 11, 0, Math.PI * 2); main.fill(); main.restore(); }
+    // flames along the real top edge: count by how wide the top is; one big one somewhere near the middle
+    const width = Math.max(2, _fireProf.maxX - _fireProf.minX), n = Math.max(3, Math.min(9, Math.round(width / 2.1) + Math.floor(R() * 2)));
+    const bigAt = Math.floor(n * (0.3 + R() * 0.4)), list = [];
+    for (let k = 0; k < n; k++){
+      const u = (k + 0.25 + R() * 0.5) / n, p = P[Math.min(P.length - 1, Math.floor(u * P.length))];
+      const edge = Math.abs(u - 0.5) * 2, h = k === bigAt ? 5.5 + R() * 2 : k % 3 === 1 ? 2.8 + R() * 1.2 : 1.3 + R() * 1.1;
+      list.push({ x: p[0], y: p[1], h: h * (1 - edge * 0.25), tilt: (u - 0.5) * 0.7 + (R() - 0.5) * 0.25, big: k === bigAt, sd: k * 3 + R() * 9, sp: 0.8 + R() * 0.5 });
+    }
+    list.sort((p, q) => (p.big ? 1 : 0) - (q.big ? 1 : 0));
+    list.forEach(f => { main.save(); main.translate(f.x, f.y); main.rotate(f.tilt); const sv = ctx; ctx = main; try { drawSmallFlame(main, 0, 0, f.h, t * f.sp, f.sd); } finally { ctx = sv; } main.restore(); });
+    try { drawCooked(main, game.playerSkin || "classic", a, t, true); } catch(_){}
+    main.restore();
+  }
+  function drawStrikeScorches(){
+    if (!strikeScorches.length) return;
+    const now = performance.now(), LIFE = 4.5;
+    strikeScorches = strikeScorches.filter(sc => (now - sc.t0) / 1000 < LIFE);
+    for (const sc of strikeScorches){
+      const age = (now - sc.t0) / 1000, R = strikeRng(sc.seed + 7), T = TILE, sz = 0.8 + strikeRng(sc.seed ^ 0x5bd1e995)() * 0.45;   // v5.18: size varies
+      const sx = sc.x * T + T / 2, sy = sc.y * T + T / 2, al = age < 0.2 ? age / 0.2 : Math.min(1, (LIFE - age) / 1.5);
+      ctx.save();
+      // irregular burnt patch
+      ctx.beginPath(); const n = 14;
+      for (let i = 0; i <= n; i++){ const a = i / n * Math.PI * 2, rr = T * (0.38 + R() * 0.22) * sz; ctx.lineTo(sx + Math.cos(a) * rr, sy + Math.sin(a) * rr * 0.55); }
+      ctx.closePath();
+      const g = ctx.createRadialGradient(sx, sy, 0, sx, sy, T * 0.6); g.addColorStop(0, "rgba(15,10,8," + (0.75 * al).toFixed(3) + ")"); g.addColorStop(0.6, "rgba(40,28,20," + (0.5 * al).toFixed(3) + ")"); g.addColorStop(1, "rgba(60,45,30,0)");
+      ctx.fillStyle = g; ctx.fill();
+      // burn cracks radiating out
+      ctx.strokeStyle = "rgba(20,14,10," + (0.6 * al).toFixed(3) + ")"; ctx.lineWidth = 0.8;
+      for (let i = 0; i < 6; i++){ let a = R() * Math.PI * 2, x = sx, y = sy; ctx.beginPath(); ctx.moveTo(x, y);
+        for (let j = 0; j < 3; j++){ a += (R() - 0.5) * 0.8; x += Math.cos(a) * T * 0.17; y += Math.sin(a) * T * 0.09; ctx.lineTo(x, y); } ctx.stroke(); }
+      // embers glowing, then dying out
+      if (age < 2.2){ const ea = (1 - age / 2.2);
+        for (let i = 0; i < 7; i++){ const ex = sx + (R() - 0.5) * T * 0.7, ey = sy + (R() - 0.5) * T * 0.35, tw = 0.6 + 0.4 * Math.sin(now / 90 + i * 2.1);
+          ctx.fillStyle = "rgba(255," + (90 + Math.floor(R() * 90)) + ",30," + (ea * tw).toFixed(3) + ")"; ctx.beginPath(); ctx.arc(ex, ey, 0.7 + R() * 0.8, 0, Math.PI * 2); ctx.fill(); } }
+      // a thin curl of smoke
+      if (age < 3.5){ for (let i = 0; i < 4; i++){ const f = ((age * 0.45 + i / 4) % 1), sa = (1 - age / 3.5) * (1 - f);
+        ctx.fillStyle = "rgba(90,90,95," + (0.35 * sa).toFixed(3) + ")"; ctx.beginPath(); ctx.arc(sx + Math.sin(f * 5 + i) * 3, sy - f * T * 1.1, 1.5 + f * 4, 0, Math.PI * 2); ctx.fill(); } }
+      ctx.restore();
+    }
+  }
   function drawLightning(){
     const theme = currentLevelTheme().name;
     if(theme !== "Mountain Stick") return;
@@ -8675,18 +8964,22 @@ function initWildHorse(){
     if(lightningWarning){
       const wx = lightningWarning.x * TILE;
       const wy = lightningWarning.y * TILE;
-      const pulse = Math.sin(Date.now() * 0.02) * 0.3 + 0.5;
       const urgency = 1 - (lightningWarning.timer / LIGHTNING_WARNING_TIME); // Gets brighter as strike approaches
-      
+      // v5.18: a soft, edgeless glow of charged air (electric blue-white) instead of a hard tan square. It pulses
+      // slowly at first, then faster and brighter as the strike gets close. (v5.21: no static sparks, just the glow)
+      const now = performance.now() / 1000;
+      if (lightningWarning._ph == null){ lightningWarning._ph = 0; lightningWarning._t = now; }
+      lightningWarning._ph += (now - lightningWarning._t) * (1.6 + urgency * urgency * 9); lightningWarning._t = now;
+      const pulse = 0.5 + 0.5 * Math.sin(lightningWarning._ph * Math.PI * 2);
+      const cx = wx + TILE / 2, cy = wy + TILE / 2, R = TILE * (0.85 + 0.2 * pulse + 0.15 * urgency);
+      const a = (0.4 + 0.4 * urgency) * (0.5 + 0.5 * pulse);
       ctx.save();
-      // Light brown/tan warning color to match Mountain Stick theme
-      ctx.fillStyle = `rgba(180, 140, 100, ${(0.3 + urgency * 0.4) * pulse})`;
-      ctx.fillRect(wx, wy, TILE, TILE);
-      
-      // Flashing border - brown/tan
-      ctx.strokeStyle = `rgba(200, 160, 120, ${(0.5 + urgency * 0.5) * pulse})`;
-      ctx.lineWidth = 2 + urgency * 2;
-      ctx.strokeRect(wx + 1, wy + 1, TILE - 2, TILE - 2);
+      const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, R);
+      g.addColorStop(0, `rgba(240,248,255,${Math.min(1, a * 1.25).toFixed(3)})`);
+      g.addColorStop(0.35, `rgba(170,200,255,${(a * 0.8).toFixed(3)})`);
+      g.addColorStop(0.7, `rgba(120,150,255,${(a * 0.3).toFixed(3)})`);
+      g.addColorStop(1, "rgba(110,140,255,0)");
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.fill();
       ctx.restore();
     }
     
@@ -8702,13 +8995,8 @@ function initWildHorse(){
       ctx.fillStyle = `rgba(255, 255, 255, ${flashAlpha})`;
       ctx.fillRect(0, 0, GRID_W * TILE, GRID_H * TILE);
       
-      // Glow around strike point
-      ctx.shadowColor = "#ffffff";
-      ctx.shadowBlur = 30;
-      ctx.fillStyle = "rgba(255, 255, 200, 0.8)";
-      ctx.beginPath();
-      ctx.arc(sx, sy, TILE * 0.8, 0, Math.PI * 2);
-      ctx.fill();
+      // v5.16: an organic ground strike instead of a white ball (jagged flash, ground arcs, sparks, dirt, dust)
+      try { drawStrikeImpact(ctx, sx, sy, 1 - lightningStrike.timer / LIGHTNING_STRIKE_TIME, lightningStrike.seed || 1, !!lightningStrike.sky); } catch(e){ console.warn(e); }
       
       // Draw jagged lightning bolt from top of screen to strike point
       ctx.strokeStyle = "#ffffff";
@@ -9453,7 +9741,7 @@ function initWildHorse(){
       for (const [mx, my] of opts){
         if (!mx && !my) continue;
         const nx = j.x + mx, ny = j.y + my;
-        if (nx < 0 || ny < 1 || nx >= GRID_W || ny >= GRID_H || forestTreeAt(nx, ny) || forestDozerAt(nx, ny)) continue;
+        if (nx < 0 || ny < 1 || nx >= GRID_W || ny >= GRID_H || forestTreeAt(nx, ny) || forestDozerAt(nx, ny) || (nx === game.holeX && ny === game.holeY)) continue;   // v5.21: and never into the sacred hole
         j.x = nx; j.y = ny; if (mx) j.face = mx; break;
       }
       if (j.flee > 0) j.flee = Math.max(0, j.flee - 45);
@@ -9563,7 +9851,7 @@ function initWildHorse(){
     if (--d.moveT > 0) return;
     d.moveT = 80;
     // pick where to go: mostly straight, sometimes a turn; never off the board or into the hole
-    const ok = ([dx, dy]) => { const x = d.x + dx, y = d.y + dy; return x >= 0 && y >= 0 && x < GRID_W && y < GRID_H && !(x === game.holeX && y === game.holeY); };
+    const ok = ([dx, dy]) => { const x = d.x + dx, y = d.y + dy; return x >= 0 && y >= 0 && x < GRID_W && y < GRID_H && !(x === game.holeX && y === game.holeY) && !F.jacks.some(j => j.x === x && j.y === y); };   // v5.19: and never through a lumberjack
     let dir = d.dir;
     if (Math.random() < 0.18 || !ok(dir)){
       const turns = [[dir[1], dir[0]], [-dir[1], -dir[0]]].sort(() => Math.random() - .5);
@@ -9871,9 +10159,113 @@ function initWildHorse(){
     if (moving) for (let i = 0; i < 5; i++){ const f = ((t * 1.3 + i / 5) % 1); P.fillStyle = "rgba(140,110,80," + 0.4 * (1 - f) + ")"; P.beginPath(); P.arc(-24 - f * 8, 8 - f * 5, 1 + f * 2.5, 0, Math.PI * 2); P.fill(); }
     P.restore();
   }
-  function drawBulldozer(x, y, s, face, warn, moving){
-    ctx.save(); ctx.translate(x, y); ctx.scale(s * face, s);
-    try { drawDozer2(ctx, performance.now() * 0.001, !!warn, moving !== false); } catch(e){ console.warn(e); }
+  // ---------- v5.16: bulldozer front view (driving down, toward you) and rear view (driving up, away) ----------
+  function dozerTrack(P, x0, x1, y0, y1, t, moving, down){
+    P.fillStyle = "#1b1d22"; P.beginPath(); P.roundRect(x0, y0, x1 - x0, y1 - y0, 2.2); P.fill();
+    P.save(); P.beginPath(); P.roundRect(x0, y0, x1 - x0, y1 - y0, 2.2); P.clip();
+    const off = moving ? ((t * 6) % 2.4) * (down ? 1 : -1) : 0;
+    P.fillStyle = "#33363e"; for (let y = y0 - 2.4; y < y1 + 2.4; y += 2.4){ P.fillRect(x0, y + off, x1 - x0, 1.1); }
+    P.fillStyle = "rgba(255,255,255,0.06)"; P.fillRect(x0 + 0.8, y0, 1.2, y1 - y0);
+    P.restore();
+  }
+  function dozerBeacon(P, x, y, t, warn){
+    const fl = warn ? (Math.sin(t * 18) > 0 ? 1 : 0.25) : 0.55 + 0.25 * Math.sin(t * 5), bc = warn ? "255,50,40" : "255,170,30";
+    const g = P.createRadialGradient(x, y, 0, x, y, warn ? 14 : 7); g.addColorStop(0, "rgba(" + bc + "," + 0.8 * fl + ")"); g.addColorStop(1, "rgba(" + bc + ",0)");
+    P.fillStyle = g; P.beginPath(); P.arc(x, y, warn ? 14 : 7, 0, Math.PI * 2); P.fill();
+    P.fillStyle = "rgb(" + bc + ")"; P.beginPath(); P.roundRect(x - 1.2, y - 1.2, 2.4, 2.4, 0.8); P.fill();
+  }
+  function dozerYellow(P, y0, y1){ const g = P.createLinearGradient(0, y0, 0, y1); g.addColorStop(0, "#ffd84d"); g.addColorStop(0.6, "#f2b705"); g.addColorStop(1, "#c98a00"); return g; }
+  function drawDozerFront(P, t, warn, moving){
+    P.save();
+    P.fillStyle = "rgba(0,0,0,0.4)"; P.beginPath(); P.ellipse(0, 10, 24, 4.2, 0, 0, Math.PI * 2); P.fill();
+    // exhaust puffs rising from the stack
+    for (let i = 0; i < 4; i++){ const f = ((t * (moving ? 0.9 : 0.4) + i / 4) % 1); P.fillStyle = "rgba(70,70,75," + (0.5 * (1 - f)) + ")"; P.beginPath(); P.arc(7.4 + f * 3, -22 - f * 10, 1.1 + f * 3, 0, Math.PI * 2); P.fill(); }
+    // tracks: their tops show above the blade
+    dozerTrack(P, -17, -10, -5, 10, t, moving, true); dozerTrack(P, 10, 17, -5, 10, t, moving, true);
+    [-13.5, 13.5].forEach(x => { P.fillStyle = "#6b7079"; P.beginPath(); P.arc(x, -3.2, 2.4, Math.PI, 0); P.fill(); });   // idler wheels
+    // hood / engine front with the radiator grille
+    P.fillStyle = dozerYellow(P, -11, 1); P.beginPath(); P.roundRect(-10, -11, 20, 12, 1.2); P.fill();
+    P.fillStyle = "#3a3d44"; P.fillRect(-5.5, -9.6, 11, 6.4); P.strokeStyle = "#1e2025"; P.lineWidth = 0.4; for (let x = -4.8; x < 5.5; x += 1.3){ P.beginPath(); P.moveTo(x, -9.3); P.lineTo(x, -3.5); P.stroke(); }
+    P.fillStyle = "rgba(255,255,255,0.3)"; P.fillRect(-9.4, -10.6, 18.8, 0.6);
+    P.fillStyle = "rgba(90,60,30,0.5)"; [[-8, -2, 1.5], [7.5, -1.5, 1.2]].forEach(m => { P.beginPath(); P.ellipse(m[0], m[1], m[2], m[2] * 0.6, 0.3, 0, Math.PI * 2); P.fill(); });
+    // headlights on the hood corners
+    [-8, 8].forEach(x => { const g = P.createRadialGradient(x, -8.2, 0, x, -8.2, 4.2); g.addColorStop(0, "rgba(255,240,180,0.9)"); g.addColorStop(1, "rgba(255,240,180,0)"); P.fillStyle = g; P.beginPath(); P.arc(x, -8.2, 4.2, 0, Math.PI * 2); P.fill();
+      P.fillStyle = "#fff6d0"; P.beginPath(); P.arc(x, -8.2, 1.05, 0, Math.PI * 2); P.fill(); });
+    // exhaust stack
+    P.fillStyle = "#2a2c31"; P.fillRect(6.6, -21, 1.6, 10); P.fillStyle = "#555a63"; P.fillRect(6.2, -21.6, 2.4, 0.8);
+    // cab: frame, glass, the driver looking at you, roof
+    P.fillStyle = "#e0a400"; P.fillRect(-8, -19.4, 16, 1.2);
+    P.fillStyle = "#2f3440"; P.fillRect(-7, -18.2, 14, 7.4);
+    const gl = P.createLinearGradient(-6, -17, 6, -11.5); gl.addColorStop(0, "#6fa6c9"); gl.addColorStop(1, "#24465c");
+    P.fillStyle = gl; P.fillRect(-6.2, -17.4, 12.4, 5.8);
+    P.fillStyle = "#11161d"; P.beginPath(); P.arc(0, -14.8, 1.6, 0, Math.PI * 2); P.fill(); P.beginPath(); P.roundRect(-2.6, -13.4, 5.2, 1.9, 0.9); P.fill();
+    P.fillStyle = "#ffd84d"; P.beginPath(); P.arc(0, -15.4, 1.75, Math.PI, 0); P.fill();   // hard hat
+    P.fillStyle = "rgba(255,255,255,0.35)"; P.beginPath(); P.moveTo(-6, -17.2); P.lineTo(-3.5, -17.2); P.lineTo(-6, -13.8); P.closePath(); P.fill();
+    dozerBeacon(P, 0, -20.6, t, warn);
+    // lift cylinders down to the blade
+    P.strokeStyle = "#8a8f98"; P.lineWidth = 1; [-6.5, 6.5].forEach(x => { P.beginPath(); P.moveTo(x, -2.6); P.lineTo(x * 1.3, -0.4); P.stroke(); });
+    // the blade, square on to you: curved steel face, worn cutting edge, bolts, dents
+    const bl = P.createLinearGradient(0, -1.5, 0, 10); bl.addColorStop(0, "#f7c21c"); bl.addColorStop(0.45, "#c98a00"); bl.addColorStop(0.8, "#e0a400"); bl.addColorStop(1, "#b07a00");
+    P.fillStyle = bl; P.beginPath(); P.moveTo(-20, -0.4); P.quadraticCurveTo(0, -2, 20, -0.4); P.lineTo(20.6, 9); P.lineTo(-20.6, 9); P.closePath(); P.fill();
+    P.strokeStyle = "rgba(90,60,0,0.55)"; P.lineWidth = 0.4; for (let x = -15; x <= 15; x += 6){ P.beginPath(); P.moveTo(x, -0.8); P.lineTo(x, 8.6); P.stroke(); }
+    P.fillStyle = "#b8bdc6"; P.fillRect(-20.6, 8.6, 41.2, 1.8);
+    P.fillStyle = "#6b4f00"; for (let x = -17; x <= 17; x += 4.25){ P.beginPath(); P.arc(x, 7.6, 0.35, 0, Math.PI * 2); P.fill(); }
+    P.strokeStyle = "rgba(80,50,0,0.6)"; P.lineWidth = 0.35; P.beginPath(); P.moveTo(-12, 2); P.lineTo(-10.4, 2.8); P.moveTo(9, 4); P.lineTo(10.8, 4.6); P.stroke();
+    P.fillStyle = "rgba(90,60,30,0.7)"; P.beginPath(); P.ellipse(-4, 5, 3, 1.3, 0.1, 0, Math.PI * 2); P.fill();
+    // dirt piled against the blade, spilling toward you
+    P.fillStyle = "#5a3d22"; P.beginPath(); P.moveTo(-14, 11); P.quadraticCurveTo(0, 5.5, 14, 11); P.closePath(); P.fill();
+    P.fillStyle = "#7a5530"; P.beginPath(); P.moveTo(-10, 11); P.quadraticCurveTo(0, 7.2, 10, 11); P.closePath(); P.fill();
+    for (let i = 0; i < 7; i++){ P.fillStyle = i % 2 ? "#4a3018" : "#8a6238"; P.beginPath(); P.arc(-7 + i * 2.3, 9.4 + Math.sin(i * 2) * 0.7, 0.8, 0, Math.PI * 2); P.fill(); }
+    if (moving) for (let i = 0; i < 6; i++){ const f = ((t * 1.3 + i / 6) % 1), side = i % 2 ? 1 : -1; P.fillStyle = "rgba(140,110,80," + 0.35 * (1 - f) + ")"; P.beginPath(); P.arc(side * (15 + f * 6), 9 - f * 4, 1 + f * 2.4, 0, Math.PI * 2); P.fill(); }
+    P.restore();
+  }
+  function drawDozerRear(P, t, warn, moving){
+    // v5.19: redrawn so it reads as a machine from behind, not a face: low engine housing, fenders over the
+    // tracks with small tail lights on them, a fuel tank with a ladder, a three-tooth ripper at the bottom
+    P.save();
+    P.fillStyle = "rgba(0,0,0,0.4)"; P.beginPath(); P.ellipse(0, 10, 24, 4.2, 0, 0, Math.PI * 2); P.fill();
+    // ends of the blade poke out past the tracks, low down
+    P.fillStyle = "#b98000"; P.fillRect(-20.5, 1, 3.6, 8); P.fillRect(16.9, 1, 3.6, 8);
+    P.fillStyle = "#b8bdc6"; P.fillRect(-20.5, 8.2, 3.6, 1.1); P.fillRect(16.9, 8.2, 3.6, 1.1);
+    // exhaust (only its top shows over the cab) and puffs
+    P.fillStyle = "#2a2c31"; P.fillRect(-6.4, -22, 1.5, 6); P.fillStyle = "#555a63"; P.fillRect(-6.8, -22.6, 2.3, 0.8);
+    for (let i = 0; i < 4; i++){ const f = ((t * (moving ? 0.9 : 0.4) + i / 4) % 1); P.fillStyle = "rgba(70,70,75," + (0.5 * (1 - f)) + ")"; P.beginPath(); P.arc(-5.6 - f * 2, -23 - f * 9, 1.1 + f * 3, 0, Math.PI * 2); P.fill(); }
+    // tracks, with a small dark drive sprocket low at the back of each
+    dozerTrack(P, -17, -10, -1, 10, t, moving, false); dozerTrack(P, 10, 17, -1, 10, t, moving, false);
+    [-13.5, 13.5].forEach(x => { P.fillStyle = "#3e424a"; P.beginPath(); P.arc(x, 4.5, 2.2, 0, Math.PI * 2); P.fill(); P.save(); P.translate(x, 4.5); P.rotate(moving ? -t * 4 : 0);
+      P.fillStyle = "#5a5f68"; for (let k = 0; k < 6; k++){ P.rotate(Math.PI / 3); P.fillRect(-0.35, -2.6, 0.7, 0.8); } P.restore(); });
+    // fenders over the tracks, each with a small tail light
+    P.fillStyle = "#d99c00"; P.fillRect(-17.6, -2.6, 8.2, 1.8); P.fillRect(9.4, -2.6, 8.2, 1.8);
+    [-16, 16].forEach(x => { P.fillStyle = "#b01414"; P.fillRect(x - 0.7, -2.4, 1.4, 1.2); P.fillStyle = "rgba(255,70,60,0.35)"; P.beginPath(); P.arc(x, -1.8, 1.6, 0, Math.PI * 2); P.fill(); });
+    // engine housing / fuel tank: a solid yellow block with seams, a filler cap, a little ladder
+    P.fillStyle = dozerYellow(P, -10, 3); P.beginPath(); P.moveTo(-9.4, 3); P.lineTo(-9.4, -8); P.lineTo(-7.6, -10); P.lineTo(7.6, -10); P.lineTo(9.4, -8); P.lineTo(9.4, 3); P.closePath(); P.fill();
+    P.strokeStyle = "rgba(120,80,0,0.55)"; P.lineWidth = 0.4; P.beginPath(); P.moveTo(-9.4, -4.5); P.lineTo(9.4, -4.5); P.moveTo(-9.4, -0.5); P.lineTo(9.4, -0.5); P.stroke();
+    P.fillStyle = "#3a3d44"; P.beginPath(); P.arc(5.6, -7.2, 0.9, 0, Math.PI * 2); P.fill();   // filler cap
+    P.strokeStyle = "#2a2c31"; P.lineWidth = 0.5; P.beginPath(); P.moveTo(-7.8, -3.5); P.lineTo(-7.8, 2.6); P.moveTo(-6.2, -3.5); P.lineTo(-6.2, 2.6);
+    for (let y = -2.6; y < 2.6; y += 1.5){ P.moveTo(-7.8, y); P.lineTo(-6.2, y); } P.stroke();   // ladder
+    P.fillStyle = "rgba(90,60,30,0.5)"; [[-3, 1.4, 1.8], [4.5, 1.8, 1.5], [1, -6, 1]].forEach(m => { P.beginPath(); P.ellipse(m[0], m[1], m[2], m[2] * 0.55, 0.2, 0, Math.PI * 2); P.fill(); });
+    P.fillStyle = "rgba(255,255,255,0.25)"; P.fillRect(-7.2, -9.6, 14.4, 0.5);
+    // ripper: a steel frame with three short teeth just above the ground
+    P.fillStyle = "#5e636c"; P.fillRect(-7, 3, 14, 1.5); P.fillRect(-7.6, 2, 1.2, 2.5); P.fillRect(6.4, 2, 1.2, 2.5);
+    P.fillStyle = "#454950"; [-4.5, 0, 4.5].forEach(x => { P.beginPath(); P.moveTo(x - 0.8, 4.5); P.lineTo(x + 0.8, 4.5); P.lineTo(x + 0.5, 8.4); P.lineTo(x - 0.1, 9.2); P.lineTo(x - 0.6, 8.4); P.closePath(); P.fill(); });
+    // cab from behind: ROPS frame, rear window, the back of the driver's head and hard hat
+    P.fillStyle = "#e0a400"; P.fillRect(-8, -19.2, 16, 1.2); P.fillRect(-8, -18, 1.2, 8); P.fillRect(6.8, -18, 1.2, 8);
+    P.fillStyle = "#2f3440"; P.fillRect(-6.8, -18, 13.6, 8);
+    const gl = P.createLinearGradient(-6, -17, 6, -11); gl.addColorStop(0, "#5d8eaf"); gl.addColorStop(1, "#203c50");
+    P.fillStyle = gl; P.fillRect(-6.1, -17.3, 12.2, 6.4);
+    P.fillStyle = "#11161d"; P.beginPath(); P.roundRect(-2.8, -12.6, 5.6, 1.7, 0.9); P.fill(); P.beginPath(); P.arc(0, -13.8, 1.6, 0, Math.PI * 2); P.fill();
+    P.fillStyle = "#ffd84d"; P.beginPath(); P.arc(0, -14.4, 1.7, Math.PI, 0); P.fill();
+    P.fillStyle = "rgba(255,255,255,0.22)"; P.beginPath(); P.moveTo(3, -17.2); P.lineTo(6, -17.2); P.lineTo(6, -13.6); P.closePath(); P.fill();
+    dozerBeacon(P, 0, -20.4, t, warn);
+    if (moving) for (let i = 0; i < 6; i++){ const f = ((t * 1.3 + i / 6) % 1), side = i % 2 ? 1 : -1; P.fillStyle = "rgba(140,110,80," + 0.4 * (1 - f) + ")"; P.beginPath(); P.arc(side * (13.5 + f * 4), 10 + f * 3, 1 + f * 2.6, 0, Math.PI * 2); P.fill(); }
+    P.restore();
+  }
+  function drawBulldozer(x, y, s, face, warn, moving, dir){
+    const t = performance.now() * 0.001, mv = moving !== false;
+    // v5.16: driving down the board you see its front, driving up you see its back, otherwise its side
+    const view = dir && dir[1] > 0 ? "front" : dir && dir[1] < 0 ? "rear" : "side";
+    ctx.save(); ctx.translate(x, y); ctx.scale(view === "side" ? s * face : s * 0.85, s);   // v5.17: front/back 15% narrower, true to a real dozer's proportions
+    try { if (view === "front") drawDozerFront(ctx, t, !!warn, mv); else if (view === "rear") drawDozerRear(ctx, t, !!warn, mv); else drawDozer2(ctx, t, !!warn, mv); } catch(e){ console.warn(e); }
     ctx.restore();
   }
 
@@ -9948,7 +10340,7 @@ function initWildHorse(){
     if (Math.max(Math.abs(game.holeX - game.playerX), Math.abs(game.holeY - game.playerY)) <= 1 && forestFogAt(game.holeX, game.holeY)) drawHole(currentLevelTheme());
     // the bulldozer (always visible: it's the one that can squish you)
     const d = F.dozer;
-    if (d) drawBulldozer((d.px + .5) * T, (d.py + .5) * T, 0.95, d.face, d.warn, !(d.pause > 0));
+    if (d) drawBulldozer((d.px + .5) * T, (d.py + .5) * T, 1.5, d.face, d.warn, !(d.pause > 0), d.dir);   // v5.19: bigger than the lumberjacks
   }
   function forestDrawTop(){
     if (!isForest()) return;
@@ -14426,9 +14818,9 @@ function updateSpiderWebs(){
   
   // v5.00: your stick reacts when it grabs a power-up
   const POWER_LINES = {
-    speed:  { classic: "Zoom zoom! Free moves!", lip: "Fast AND fabulous.", twin: "Speed! || Slow down!", rex: "Woof!|(translation: ZOOMIES!)", robot: "VELOCITY: MAXIMUM.", brick: "Leg day paid off." },
-    shield: { classic: "Bring it on!", lip: "Finally, someone protecting this face.", twin: "We're safe! || For now.", rex: "Woof!|(translation: can't touch this)", robot: "SHIELDS UP.", brick: "Armor? I AM armor." },
-    vision: { classic: "Ooh, I see something...", lip: "Ooh, I can see my good side from here.", twin: "I see it! || I see nothing.", mystic: "I always see. Now you do too.", robot: "SCANNING... SECRET LOCATED.", rex: "Sniff sniff!|(translation: something's buried over there)" }
+    speed:  { classic: "Zoom zoom! Free moves!", lip: "Fast AND fabulous.", twin: "Speed! || Slow down!", rex: "Woof!|(translation: ZOOMIES!)", robot: "VELOCITY: MAXIMUM.", brick: "Leg day paid off.", stinky: "Rolling garbage, coming through!", sarge: "Full throttle! Treads hot!" },
+    shield: { classic: "Bring it on!", lip: "Finally, someone protecting this face.", twin: "We're safe! || For now.", rex: "Woof!|(translation: can't touch this)", robot: "SHIELDS UP.", brick: "Armor? I AM armor.", stinky: "Bulletproof trash can. Upgrade.", sarge: "Extra armor. Like I needed it." },
+    vision: { classic: "Ooh, I see something...", lip: "Ooh, I can see my good side from here.", twin: "I see it! || I see nothing.", mystic: "I always see. Now you do too.", robot: "SCANNING... SECRET LOCATED.", rex: "Sniff sniff!|(translation: something's buried over there)", stinky: "I can see the treasure. And it's not trash.", sarge: "Recon complete. Target spotted." }
   };
   function powerSay(type){
     try { const set = POWER_LINES[type] || {}, line = set[talkSkin()] || set.classic; if (!line || talk.cut) return;
@@ -14476,6 +14868,7 @@ function updateSpiderWebs(){
   function updateSpecialEffects(){ syncPowers(); }   // v5.13: powers follow the sticks in your hands
   
   function drawSpecialEffects(){
+    try { syncPowers(); } catch(_){}   // v5.14: every frame, so a power ends the moment its stick leaves your load (knocked away, stolen...)
     // v5.00: speed streaks + free-move counter, shield bubble, vision eyes + trail
     { const pp = fxPlayerPx(), tt = performance.now() / 1000;
       if (activeSpeedBoost > 0){ try { drawSpeedActive(ctx, pp.x, pp.y + 4, tt, activeSpeedBoost, (typeof playerFaceX !== "undefined" && playerFaceX < 0) ? -1 : 1); } catch(_){} }
@@ -18157,7 +18550,7 @@ function sfxMonsterVictoryStreak(){
     if (raw === "rex") return "rex";
     if (raw === "angel") return "angel";
     if (raw === "sick") return "sick";
-    if (raw === "super" || raw === "dip" || raw === "law" || raw === "jogger" || raw === "mystic" || raw === "rock" || raw === "brick" || raw === "lip" || raw === "twin") return raw;
+    if (raw === "super" || raw === "dip" || raw === "law" || raw === "jogger" || raw === "mystic" || raw === "rock" || raw === "brick" || raw === "lip" || raw === "twin" || raw === "stinky" || raw === "sarge") return raw;
     return "classic";
   }
   function setAndStoreSkin(s){
@@ -18181,7 +18574,7 @@ function sfxMonsterVictoryStreak(){
                      ["rex","Rex Stick"],["rick","Rick Stick"],["sally","Sally Stick"],["sick","Sick Stick"],
                      ["super","Super Stick"],["dip","Dip Stick"],["law","Law Stick"],
                      ["jogger","Jogger Stick"],["mystic","Mystic Stick"],["rock","Rock Stick"],
-                     ["brick","Brick Stick"],["lip","Lip Stick"],["twin","Twin Stick"]];   // v4.89: 17 sticks
+                     ["brick","Brick Stick"],["lip","Lip Stick"],["twin","Twin Stick"],["stinky","Stinky Stick"],["sarge","Sergeant Stick"]];   // v5.53: 19 sticks
   function cycleSkin(dir){
     const i = SKIN_LIST.findIndex(s => s[0] === (game.playerSkin || "classic"));
     setAndStoreSkin(SKIN_LIST[(i + dir + SKIN_LIST.length) % SKIN_LIST.length][0]);
@@ -18234,16 +18627,23 @@ function sfxMonsterVictoryStreak(){
     let k = Math.min(250 / w, 176 / h, 4.4);   // fill about 80% of the box, capped so short sticks don't balloon
     // Mystic's pointed hood rises above a normal head; give it a little extra so its body matches the others
     if (skin === "mystic") k = Math.min(k * 1.12, 204 / h);
+    // v5.49: Stinky is a short, wide can; bump him so he fills his box like the others
+    if (skin === "stinky") k = Math.min(k * 1.12, 186 / h);
+    // v5.53: Sergeant's tank is wide and low (flag on one side, gun on the other); let it use more of the box's width
+    if (skin === "sarge") k = Math.min(296 / w, 186 / h);
+    // v5.30: Angel's wings make her box big and shrink her; bump her so her body matches the others
+    if (skin === "angel") k = Math.min(k * 1.22, 230 / h);
     // Rock's guitar and pompadour widen his box; bump him so his body matches the others
     if (skin === "rock") k = Math.min(k * 1.12, 204 / h);
     // Brick's red spikes stand tall above his head; bump him so his body matches the others
     if (skin === "brick") k = Math.min(k * 1.3, 226 / h);
     // v4.02: Jogger's high-top fade adds height above his head; same idea
     if (skin === "jogger") k = Math.min(k * 1.25, 222 / h);
-    prev.fit = { k, cx: (ul + ur) / 2, cy: (ut + ub) / 2 - (skin === "brick" ? 1.2 : skin === "super" ? 1.6 : skin === "jogger" ? 1.0 : 0) };   // v3.98: Brick sits a touch lower so his spikes clear the top
+    prev.fit = { k, cx: (ul + ur) / 2, cy: (ut + ub) / 2 - (skin === "brick" ? 1.2 : skin === "super" ? 1.6 : skin === "jogger" ? 1.0 : skin === "angel" ? -ANGEL_PICK_DROP : skin === "stinky" ? 2.2 : 0) };   // v3.98: Brick sits a touch lower so his spikes clear the top
     skinFitCache[key] = prev;
     return prev.fit;
   }
+  var ANGEL_PICK_DROP = 5.9;   // v5.30: nudge Angel down in the picker so her feet line up with the others
   function skinPickStart(){ if (skinPickRunning) return; skinPickRunning = true; requestAnimationFrame(skinPickFrame); }
 
   const game = {
@@ -20435,21 +20835,22 @@ function sfxMonsterVictoryStreak(){
         bg('#0a0d16', '#020306', null, 40, t);
         const L = [['classic','CLASSIC'],['angel','ANGEL'],['alien','ALIEN'],['robot','ROBO'],['rex','REX'],
                    ['rick','RICK'],['sally','SALLY'],['sick','SICK'],['super','SUPER'],['dip','DIP'],
-                   ['law','LAW'],['jogger','JOGGER'],['mystic','MYSTIC'],['rock','ROCK'],['brick','BRICK'],['lip','LIP'],['twin','TWIN']];
+                   ['law','LAW'],['jogger','JOGGER'],['mystic','MYSTIC'],['rock','ROCK'],['brick','BRICK'],['lip','LIP'],['twin','TWIN'],['stinky','STINKY'],['sarge','SARGE']];
         const mc = ctx, ms = game.playerSkin, mx = game.playerX, my = game.playerY, ml = game.level, mn = fxNoSmooth;
         try {
           ctx = X; fxNoSmooth = true; game.level = 1; game.playerX = 0; game.playerY = 0;   // plain look: no level hats
           L.forEach((w, i) => {
-            const cx = 70 + (i % 6) * 100, cy = 132 + Math.floor(i / 6) * 140, hop = Math.max(0, Math.sin(t * 3.2 - i * 0.42)) * 8;   // v4.89: 6 across for 17
+            const lastRow = Math.floor(i / 7) === Math.floor((L.length - 1) / 7), rowN = lastRow ? ((L.length - 1) % 7) + 1 : 7;
+            const cx = 62 + (i % 7) * 86 + (7 - rowN) * 43, cy = 140 + Math.floor(i / 7) * 145, hop = Math.max(0, Math.sin(t * 3.2 - i * 0.42)) * 8;   // v4.89: 6 across for 17
             glow(cx, cy - 6, 52, '#4dd0ff', 0.12 + hop / 60);
             game.playerSkin = w[0];
-            const fit = skinPickFit(w[0]), k = fit.k * 0.38;
+            const fit = skinPickFit(w[0]), k = fit.k * 0.33;
             X.save(); X.setTransform(1, 0, 0, 1, 0, 0); X.translate(cx - k * fit.cx, cy - 8 - hop - k * fit.cy); X.scale(k, k);
             drawPlayer(); X.restore();
-            text(w[1], cx, cy + 56, 14, '#cdd9e5', { spacing:1 });
+            text(w[1], cx, cy + 50, 13, '#cdd9e5', { spacing:1 });
           });
         } catch(_){} finally { ctx = mc; fxNoSmooth = mn; game.playerSkin = ms; game.playerX = mx; game.playerY = my; game.level = ml; }
-        text('17 STICKS', 320, 575, 58, '#ffffff', { spacing:6 });
+        text('19 STICKS', 320, 575, 58, '#ffffff', { spacing:6 });
         frame('#4dd0ff');
       },
       // 8. Arcade cabinet: a tiny game playing on the screen, buttons blinking
@@ -21088,13 +21489,15 @@ Clear all sticks to advance — watch out for obstacles.`;
     sick:    "*achoo* ...I'm still the king, though.",
     lip:     "Crowned. Contoured. Iconic.",
     twin:    "TWINNING! Two heads, one crown.",
+    stinky:  "A crown on a trash can. Classy.",
+    sarge:   "Promoted to General. About time.",
   };
   const VCER_LAND = 2.6, VCER_SHOW = 7.4;      // seconds: crown lands on the beat drop; then the victory screen
   const VCER_SONG_AT = 15.2;                   // start the STICKS Theme here so its big hit lands with the crown
   let vcer = null, vcerAudio = null, vcerDrawing = false;
   function vcerHeadTop(skin){                  // top of the head in the stick's own coordinates
     const T = { rex:-16.6, robot:-14, alien:-12.2, sally:-13, angel:-11.6, dip:-13.6, sick:-12, jogger:-18.6,
-                mystic:-15.4, rock:-14.2, brick:-17.5, super:-11.5, law:-14.4, rick:-13.4, lip:-13.4, twin:-15.4 };
+                mystic:-15.4, rock:-14.2, brick:-17.5, super:-11.5, law:-14.4, rick:-13.4, lip:-13.4, twin:-15.4, stinky:-6.6, sarge:-10.2 };
     return T[skin] !== undefined ? T[skin] : -11.2;
   }
   function vcerStart(onDone){
@@ -23876,18 +24279,15 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     const h = hex.replace("#", ""), c = [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
     P.save();
     [-2, 2].forEach(ex => { const g = P.createRadialGradient(x + ex, y - 11, 0, x + ex, y - 11, 2.4); g.addColorStop(0, "rgba(255,255,255,1)"); g.addColorStop(0.4, _rg(c, 0.9)); g.addColorStop(1, _rg(c, 0)); P.fillStyle = g; P.beginPath(); P.arc(x + ex, y - 11, 2.4, 0, Math.PI * 2); P.fill(); });
-    // v5.07: just the secret square, slowly breathing: soft edges, no border, nothing moving around it
-    const pul = 0.5 + 0.5 * Math.sin(t * 1.5), S = TILE, L = tx - S / 2, Tp = ty - S / 2;
-    // v5.09: rich gold that swells from deep gold to a bright glowing gold
-    const G = [255, 196, 0];
-    for (let k = 3; k >= 1; k--){
-      const pad = k * 3; P.fillStyle = _rg(G, (0.07 + 0.12 * pul) * (4 - k) / 3);
-      P.beginPath(); if (P.roundRect) P.roundRect(L - pad, Tp - pad, S + pad * 2, S + pad * 2, 4 + pad); else P.rect(L - pad, Tp - pad, S + pad * 2, S + pad * 2); P.fill();
-    }
-    const rg = P.createRadialGradient(tx, ty, 0, tx, ty, S * 0.75);
-    rg.addColorStop(0, "rgba(255,236,140," + (0.6 + 0.35 * pul).toFixed(3) + ")"); rg.addColorStop(0.55, _rg(G, 0.5 + 0.3 * pul)); rg.addColorStop(1, _rg([230, 150, 0], 0.4 + 0.25 * pul));
-    P.fillStyle = rg; P.beginPath(); if (P.roundRect) P.roundRect(L, Tp, S, S, 4); else P.rect(L, Tp, S, S); P.fill();
-    drawTileFog(P, L, Tp, S, t, [255, 214, 90], 0.55 + 0.25 * pul);   // v5.11: golden mist churning inside
+    // v5.14: no square. A soft gold glow, no edges, that slowly swells and fades (about every 5 seconds)
+    const pul = 0.5 + 0.5 * Math.sin(t * 1.25);
+    const R = TILE * (0.95 + 0.25 * pul);
+    const g = P.createRadialGradient(tx, ty, 0, tx, ty, R);
+    g.addColorStop(0, "rgba(255,240,170," + (0.55 + 0.35 * pul).toFixed(3) + ")");
+    g.addColorStop(0.3, "rgba(255,210,70," + (0.38 + 0.3 * pul).toFixed(3) + ")");
+    g.addColorStop(0.65, "rgba(255,180,20," + (0.14 + 0.12 * pul).toFixed(3) + ")");
+    g.addColorStop(1, "rgba(255,170,0,0)");
+    P.fillStyle = g; P.beginPath(); P.arc(tx, ty, R, 0, Math.PI * 2); P.fill();
     P.restore();
   }
 
@@ -24020,7 +24420,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     }
     if (game.lives < fx.lastLives){ fx.shake = 1; fx.flash = 1; talk.lastHurt = performance.now(); talk.bubble = null;
       // v4.16: frozen by the snowman? skip the quick hurt line; the ice-block close-up says it instead
-      const frozenHit = ((typeof iceEncase !== "undefined") && iceEncase && performance.now() - iceEncase.t0 < 1000) || (typeof monsterTauntAt !== "undefined" && performance.now() - monsterTauntAt < 1500) || (typeof spiderBiteAt !== "undefined" && performance.now() - spiderBiteAt < 1500) || (typeof monkeyLoseAt !== "undefined" && performance.now() - monkeyLoseAt < 1500);
+      const frozenHit = ((typeof iceEncase !== "undefined") && iceEncase && performance.now() - iceEncase.t0 < 1000) || (typeof monsterTauntAt !== "undefined" && performance.now() - monsterTauntAt < 1500) || (typeof spiderBiteAt !== "undefined" && performance.now() - spiderBiteAt < 1500) || (typeof monkeyLoseAt !== "undefined" && performance.now() - monkeyLoseAt < 1500) || (typeof zapAt !== "undefined" && performance.now() - zapAt < 1500);
       if (!frozenHit){
         const hl = talkPick("hurt").split("|"); fxPop(hl[0], "#ff5a6a", 18);
         if (hl[1]){ const hp = fx.pops[fx.pops.length - 1]; hp.sub = hl[1]; }
@@ -24297,8 +24697,9 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
   const TALK_LINES = {
     lip: {
       beat: ["Ew. You touched my aura.", "That's what you get for staring.", "Flawless victory. Obviously.", "Don't hate me 'cause I'm beautiful."],
-      smash: ["Boom. And not one hair out of place.", "That was so on brand for me."],
+      smash: ["Boom. And not one smudge on these lips.", "That was so on brand for me."],
       frozen: ["Not the lips! They'll crack!", "Ice ice... ugh, my gloss is frozen."],
+      zapped: ["Ugh. This is NOT my good lighting.", "Is this a filter? Tell me it's a filter."],   // v5.22: struck by lightning, a little cooked
       bitten: ["Did it bite my GOOD side?!", "Eight legs and zero respect for beauty."],
       banana: ["Yellow is SO not my color.", "Fine. I'll make banana work. I make everything work."],
       monkeylose: ["A monkey beat me. Delete that photo.", "I was distracted by my reflection."],
@@ -24313,10 +24714,49 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       idle: ["Hold on, fixing my lips.", "Selfie break.", "Is this my angle? This is my angle."],
       moontribute: ["She took my sticks AND my glow.", "Ugh, moon lady has no style."]
     },
+    stinky: {   // v5.48
+      beat: ["Took out the trash.", "That monster smelled worse than me. Respect.", "Garbage in, victory out."],
+      smash: ["KABOOM! Smells like... me, actually.", "Recycled."],
+      frozen: ["Good news: frozen garbage doesn't smell.", "I'm a trash-sicle."],
+      zapped: ["Smells like burnt garbage. So... same.", "Cooked trash. A delicacy."],
+      bitten: ["It bit me? Brave spider.", "Ow. That spider's gonna need a shower."],
+      banana: ["A banana peel in a trash can. Finally, home.", "I've always been part banana. Mostly peel."],
+      monkeylose: ["The monkey took the trash out. Rude.", "Lost to a monkey. Smelled better than me, too."],
+      robbed: ["Hey! Those were MY scraps!", "Stealing from a trash can? New low, monkey."],
+      taunt: ["You stink. And not the good kind.", "Back in the bin, trash."],
+      life: ["One man's trash is another man's extra life.", "Found a life in the bin. Still works!"],
+      start: ["Looks like trash day is here.", "Anyone got a garbage bag I can borrow?", "Fresh out of the dumpster. Let's go."],
+      win: ["I'm not dirty. I'm vintage.", "Smells like victory. And old tuna.", "Garbage day, every day."],
+      hurt: ["Ow! My lid!", "Dented. Again.", "Hey, I bruise like a banana."],
+      feed: ["Finally, something goes IN a hole besides me.", "Dropped off. No sorting required."],
+      pickup: ["Ooh, a stick. Smells new.", "Mine now.", "Five-second rule. It's been a week."],
+      idle: ["Anyone got a garbage bag I can borrow?", "Is it trash day yet?", "*buzz* Not you again, Kevin."],
+      moontribute: ["She took the sticks AND my dignity.", "Fine. I'll dig through the bin for more."]
+    },
+    sarge: {   // v5.53
+      beat: ["Target neutralized.", "Monster down. Mission continues.", "That's how we do it in the tank corps."],
+      smash: ["KABOOM! Direct hit!", "Fire in the hole!"],
+      frozen: ["Turret's frozen solid. Send a blowtorch.", "Cold-weather ops. Not a fan."],
+      zapped: ["Lightning hit the antenna. Should've seen that coming.", "Crispy. Still in command."],
+      bitten: ["A spider got through the armor? Impossible.", "Medic! ...Never mind, it's a scratch."],
+      banana: ["A banana in the treads. Classic ambush.", "Who issued the enemy a banana peel?!"],
+      monkeylose: ["Outflanked by a monkey. This stays off the record.", "Retreat! Regroup! ...Rematch."],
+      robbed: ["Hey! Those are army supplies!", "Thief at six o'clock! Get back here!"],
+      taunt: ["Nice tank. Shame about the driver.", "Permission to lose? Granted."],
+      life: ["Reinforcements have arrived!", "Extra life. Back in the fight."],
+      start: ["Mount up. We roll out.", "Tank's fueled. Flag's up. Let's move.", "Eyes front, soldier. Go!"],
+      win: ["Mission accomplished.", "Hole secured. Outstanding work.", "Victory, soldier. Hoo-ah!"],
+      hurt: ["Took a hit! Armor's holding!", "Ow! That's coming out of your paycheck.", "Dent in the hull. Nothing a hammer can't fix."],
+      feed: ["Supplies delivered.", "Drop zone secured.", "Package is in the hole. Over."],
+      pickup: ["Stick acquired.", "Loading ammo.", "Into the tank it goes."],
+      idle: ["At ease. ...Not too at ease.", "Polishing the cannon.", "Who's on watch? I'm on watch."],
+      moontribute: ["She requisitioned my sticks. Without paperwork!", "Moon lady outranks me. Apparently."]
+    },
     twin: {
       beat: ["We did it! || I did most of it.", "TWINNING!", "Teamwork! || My work.", "Monster down! || Finally."],
       smash: ["KABOOM! || ...Okay, that was cool.", "TWINNING!"],
       frozen: ["Ooh, refreshing! || I can't feel either of our faces.", "We're twin-sicles! || Not funny."],
+      zapped: ["I'm fine! || You're smoking.", "Who ordered extra crispy? || Not me!"],   // v5.22: struck by lightning, a little cooked
       bitten: ["It bit us! || It bit YOU. I'm fine.", "Ow! || Told you we should've gone left."],
       banana: ["We're a banana! || Two heads. One banana. Great.", "TWINNING! ...Banana style."],
       monkeylose: ["Good game, monkey! || I'm not talking about it.", "Rematch? || Never again."],
@@ -24336,6 +24776,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       beat:   ["Monster down! I'll stick with it.", "Nobody messes with my sticks!", "And stay down!", "Another one bites the stick!"],
       smash:  ["Champion's Stick: one. Bad guys: zero.", "Now THAT'S sticking with it!"],   // v3.93: after blowing something up with the Champion's Stick
       frozen: ["Brr... I'm a stick-sicle.", "Somebody get me a hair dryer."],   // v4.10: frozen solid by the Ice Stick snowman
+      zapped: ["Well... that was shocking.", "I'm medium-rare now."],   // v5.22: struck by lightning, a little cooked
       bitten: ["Eight legs, zero manners.", "Ow! Who keeps leaving spiders around?"],   // v4.41: bitten by a Spider Stick spider (zoom-in)
       banana: ["I'm a banana now. This is fine.", "A-peel-ing, right?"],   // v4.57: becoming Banana Stick (zoom-in)
       monkeylose: ["Lost to a monkey. Don't tell anyone.", "Next time, I'm bringing a banana."],   // v4.59: losing a monkey battle (zoom-in)
@@ -24353,6 +24794,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       beat:   ["Be at peace, monster.", "Light always wins.", "Forgiven... and defeated.", "Heaven had my back!"],
       smash:  ["Smitten by the Champion's Stick!", "Heaven's own trophy did that."],   // v3.93: after blowing something up with the Champion's Stick
       frozen: ["Even my halo has frostbite.", "Heaven is warmer than this."],   // v4.10: frozen solid by the Ice Stick snowman
+      zapped: ["I asked for a sign. Not THAT sign.", "Halo's fried. Somebody call upstairs."],   // v5.22: struck by lightning, a little cooked
       bitten: ["I forgive everyone. Except spiders.", "Even my halo got the creepy-crawlies."],   // v4.41: bitten by a Spider Stick spider (zoom-in)
       banana: ["Blessed are the bananas.", "Heaven smells like fruit salad."],   // v4.57: becoming Banana Stick (zoom-in)
       monkeylose: ["Even my halo slipped.", "Forgive me. I got monkeyed."],   // v4.59: losing a monkey battle (zoom-in)
@@ -24370,6 +24812,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       beat:   ["Earth monster: neutralized.", "We have bigger ones on Zorb.", "Probe successful!", "Take that, Earthling!"],
       smash:  ["Earth trophy: surprisingly explosive.", "Even on Zorb, that's impressive!"],   // v3.93: after blowing something up with the Champion's Stick
       frozen: ["Your planet's hospitality is... chilly.", "Note to mothership: bring a coat."],   // v4.10: frozen solid by the Ice Stick snowman
+      zapped: ["Your weather has... strong opinions.", "Note to mothership: Earth bites back."],   // v5.22: struck by lightning, a little cooked
       bitten: ["Your planet's tiny creatures are... bitey.", "Note to mothership: eight legs, very rude."],   // v4.41: bitten by a Spider Stick spider (zoom-in)
       banana: ["Your planet's yellow fruit has CHOSEN me.", "Take me to your smoothie."],   // v4.57: becoming Banana Stick (zoom-in)
       monkeylose: ["Your primates are... surprisingly strong.", "Defeated by a distant cousin."],   // v4.59: losing a monkey battle (zoom-in)
@@ -24387,6 +24830,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       beat:   ["THREAT ELIMINATED.", "MONSTER HAS STOPPED WORKING.", "WIN RATE: 100%.", "BEEP BOOP. YOU LOSE."],
       smash:  ["THREAT DELETED. TROPHY EFFECTIVE.", "CHAMPION PROTOCOL: SUCCESSFUL."],   // v3.93: after blowing something up with the Champion's Stick
       frozen: ["SYSTEM FROZEN. PLEASE RESTART.", "CORE TEMPERATURE: NOT GREAT."],   // v4.10: frozen solid by the Ice Stick snowman
+      zapped: ["SYSTEMS... REBOOTING... BZZT.", "CHARGED TO 4000%. NOT RECOMMENDED."],   // v5.22: struck by lightning, a little cooked
       bitten: ["ALERT: ORGANIC VENOM DETECTED.", "ERROR 8-LEGS: UNSCHEDULED BITE."],   // v4.41: bitten by a Spider Stick spider (zoom-in)
       banana: ["TRANSFORMATION COMPLETE: BANANA.EXE", "POTASSIUM LEVELS: OPTIMAL."],   // v4.57: becoming Banana Stick (zoom-in)
       monkeylose: ["ERROR: OUT-MONKEYED.", "LOSS LOGGED. REVENGE QUEUED."],   // v4.59: losing a monkey battle (zoom-in)
@@ -24404,6 +24848,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       beat:   ["GRRR-WOOF!|(translation: and STAY away.)", "*victory zoomies*|(translation: I won! I won! I won!)", "Bark!|(translation: bad monster. BAD.)", "WOOF!|(translation: I got the red dot. finally.)"],
       smash:  ["AROOO! WOOF!|(translation: best game of fetch EVER.)", "GRRR... WOOF!|(translation: I buried it. In scrap.)"],   // v3.93: after blowing something up with the Champion's Stick
       frozen: ["Arf... arf...|(translation: my nose is SO cold.)", "*shivers*|(translation: I want my blanket.)"],   // v4.10: frozen solid by the Ice Stick snowman
+      zapped: ["Yelp!|(translation: who turned the sky on?)", "*sizzle*|(translation: I smell like a hot dog.)"],   // v5.22: struck by lightning, a little cooked
       bitten: ["Yelp!|(translation: the fuzzy thing BIT me!)", "Grrr... arf!|(translation: I'm telling on you.)"],   // v4.41: bitten by a Spider Stick spider (zoom-in)
       banana: ["Arf!|(translation: I'm a BANANA dog!)", "*tail wag*|(translation: so much carrying room!)"],   // v4.57: becoming Banana Stick (zoom-in)
       monkeylose: ["Yip!|(translation: that monkey cheated!)", "Whine...|(translation: I want a rematch.)"],   // v4.59: losing a monkey battle (zoom-in)
@@ -24421,6 +24866,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       beat:   ["Was that supposed to be hard?", "Too easy.", "Next.", "Rick never loses."],
       smash:  ["Was there ever any doubt?", "Champions don't dodge. They smash."],   // v3.93: after blowing something up with the Champion's Stick
       frozen: ["Not cool. Okay, very cool. Too cool.", "I'm chilling. Against my will."],   // v4.10: frozen solid by the Ice Stick snowman
+      zapped: ["Never gonna give you up... my eyebrows did.", "Well. That's one way to get a perm."],   // v5.22: struck by lightning, a little cooked
       bitten: ["Not the spider. Anything but the spider.", "Spiders: one. Rick: zero."],   // v4.41: bitten by a Spider Stick spider (zoom-in)
       banana: ["Bananas. Why'd it have to be bananas?", "Rick's going bananas."],   // v4.57: becoming Banana Stick (zoom-in)
       monkeylose: ["Monkey: one. Rick: zero.", "I had him. I totally had him."],   // v4.59: losing a monkey battle (zoom-in)
@@ -24438,6 +24884,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       beat:   ["Careful planning pays off.", "Phew. Stayed calm, won.", "Smart over scary.", "Well, that was risky."],
       smash:  ["Phew! Everyone's safe now.", "Sorry, robot. You had it coming."],   // v3.93: after blowing something up with the Champion's Stick
       frozen: ["Okay. Note to self: avoid the snowman.", "This is why we wear layers."],   // v4.10: frozen solid by the Ice Stick snowman
+      zapped: ["Sally's not mad. Sally's crispy.", "Note to self: avoid the glowing spots."],   // v5.22: struck by lightning, a little cooked
       bitten: ["Rude. And hairy. Mostly rude.", "New rule: no webs. Ever."],   // v4.41: bitten by a Spider Stick spider (zoom-in)
       banana: ["Yellow is SO my color.", "Peeled, polished, perfect."],   // v4.57: becoming Banana Stick (zoom-in)
       monkeylose: ["Ugh. It pulled my hair.", "Rude. Absolutely bananas."],   // v4.59: losing a monkey battle (zoom-in)
@@ -24455,23 +24902,25 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       beat:   ["I beat it... *cough* barely.", "ACHOO! You lose!", "Need a nap after that.", "Too sick to lose!"],
       smash:  ["*achoo* ...oh, did I do that?", "Feeling better already!"],   // v3.93: after blowing something up with the Champion's Stick
       frozen: ["*achoo* Great. Now I have a cold. Literally.", "My fever finally broke... into ice."],   // v4.10: frozen solid by the Ice Stick snowman
+      zapped: ["Great. Now I'm sick AND toasted.", "Fever? No. Fried."],   // v5.22: struck by lightning, a little cooked
       bitten: ["Great. Now I'm sick AND bitten.", "*cough* Was that a spider or my fever?"],   // v4.41: bitten by a Spider Stick spider (zoom-in)
       banana: ["Great. A ripe banana with a fever.", "At least bananas are good for a sore throat."],   // v4.57: becoming Banana Stick (zoom-in)
       monkeylose: ["Sick before. Now sick AND sore.", "*cough* Great. Monkey germs."],   // v4.59: losing a monkey battle (zoom-in)
       robbed: ["I'm too sick to chase you!", "*cough* Thief! *cough*"],   // v4.62: a monkey ran off with your sticks (quick bubble)
       taunt:  ["You look sick. Oh wait, you always do.", "Take two losses and call me in the morning."],   // v4.20: the Stick Monster gloating after it beats you
       life:   ["I feel... slightly less sick.", "Doctor says I'll live. Barely."],   // v4.29: picking up an extra life (the tree or the secret tile)
-      start:  ["*cough* Ready...", "I should be in bed.", "Ugh... let's go.", "ACHOO! Okay, go."],
+      start:  ["*cough* Ready...", "I should be in bed.", "Ugh... let's go.", "ACHOO! Okay, go.", "I think I'm catching a cold... again."],
       win:    ["Did we win? *sniff*", "Feeling better already!", "ACHOO! Victory!", "Time for a nap."],
       hurt:   ["ACHOO!", "*cough cough*", "Ugh, so dizzy."],
       feed:   ["*sniff* There.", "Bless me. Achoo!"],
       pickup: ["*cough* Got it.", "Need tissues..."],
-      idle:   ["I need a nap.", "*sniffle*"]
+      idle:   ["I need a nap.", "*sniffle*", "I think I'm catching a cold... again.", "Looks like I'll be taking sick leave."]
     },
     super: {
       beat:   ["Evil never wins!", "All in a hero's day!", "Up, up, and victory!", "Citizens, you're safe!"],
       smash:  ["Justice, served gold-plated!", "Just another day saving the arena."],   // v3.93: after blowing something up with the Champion's Stick
       frozen: ["My one weakness... being an ice cube.", "Even heroes need a thaw."],   // v4.10: frozen solid by the Ice Stick snowman
+      zapped: ["My one weakness... the sky.", "Even heroes get grounded. Literally."],   // v5.22: struck by lightning, a little cooked
       bitten: ["A spider bite... and still no superpowers?", "Even heroes hate spiders."],   // v4.41: bitten by a Spider Stick spider (zoom-in)
       banana: ["Behold: SUPER BANANA!", "Faster than a speeding fruit cart!"],   // v4.57: becoming Banana Stick (zoom-in)
       monkeylose: ["Even heroes slip on a banana.", "My cape got tangled. That's my story."],   // v4.59: losing a monkey battle (zoom-in)
@@ -24489,6 +24938,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       beat:   ["Wait, I won? I WON!", "I meant to do that!", "Did I hit it? I hit it!", "Monster go bye-bye!"],
       smash:  ["Wait, the trophy EXPLODES?!", "I meant to do that. Probably."],   // v3.93: after blowing something up with the Champion's Stick
       frozen: ["Is this a popsicle? Am I the popsicle?", "Why is everything so... slippy?"],   // v4.10: frozen solid by the Ice Stick snowman
+      zapped: ["I'm the dip. And now I'm HOT.", "Extra crispy. Hold the salsa."],   // v5.22: struck by lightning, a little cooked
       bitten: ["Wait, spiders bite?", "I thought it wanted a hug!"],   // v4.41: bitten by a Spider Stick spider (zoom-in)
       banana: ["Wait... am I a fruit now?", "I'm a banana! Is that good?"],   // v4.57: becoming Banana Stick (zoom-in)
       monkeylose: ["Wait, it was a contest?", "I think the monkey won? Neat!"],   // v4.59: losing a monkey battle (zoom-in)
@@ -24506,6 +24956,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       beat:   ["I foresaw your defeat.", "My eyes saw this coming.", "The prophecy is fulfilled.", "Magic revealed the way."],
       smash:  ["I foresaw your doom, metal one.", "The stars said: smash."],   // v3.93: after blowing something up with the Champion's Stick
       frozen: ["I foresaw snow. Not THIS much snow.", "The crystal ball is now an ice ball."],   // v4.10: frozen solid by the Ice Stick snowman
+      zapped: ["I foresaw this. I hoped I was wrong.", "The spirits say: ow."],   // v5.22: struck by lightning, a little cooked
       bitten: ["The cards said beware the hourglass.", "I saw this coming. Still stung."],   // v4.41: bitten by a Spider Stick spider (zoom-in)
       banana: ["The stars foretold... a banana.", "My aura is officially yellow."],   // v4.57: becoming Banana Stick (zoom-in)
       monkeylose: ["The dice were not in my stars.", "I foresaw this. Didn't stop it."],   // v4.59: losing a monkey battle (zoom-in)
@@ -24523,6 +24974,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       beat:   ["You hit a wall. Me.", "Solid. As. Brick.", "Never skip arm day.", "That's what a foundation does."],
       smash:  ["You just got bricked.", "Rock solid. You? Rubble."],   // v3.93: after blowing something up with the Champion's Stick
       frozen: ["Can't move. Still flexing, though.", "Bricks don't freeze. Bricks endure."],   // v4.10: frozen solid by the Ice Stick snowman
+      zapped: ["Bricks don't burn. Bricks... toast.", "Still standing. Slightly smoking."],   // v5.22: struck by lightning, a little cooked
       bitten: ["Bricks don't break. Bricks... bruise.", "That's it. I'm getting a bigger boot."],   // v4.41: bitten by a Spider Stick spider (zoom-in)
       banana: ["Potassium. Gains.", "Brick by brick. Bunch by bunch."],   // v4.57: becoming Banana Stick (zoom-in)
       monkeylose: ["Lost a rep. Not the set.", "That monkey's been lifting."],   // v4.59: losing a monkey battle (zoom-in)
@@ -24540,6 +24992,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       beat:   ["Rock beats monster. Every time.", "Encore? Nah, you're done.", "Monster just got booed off stage.", "That's what I call a breakdown."],
       smash:  ["Now that's a smash hit!", "Thank you, thank you very much!"],   // v3.93: after blowing something up with the Champion's Stick
       frozen: ["Frozen in my prime. Like a legend.", "Ice, ice, baby. Not like this."],   // v4.10: frozen solid by the Ice Stick snowman
+      zapped: ["Loudest gig I've ever played.", "I wanted ELECTRIC guitar. Not this."],   // v5.22: struck by lightning, a little cooked
       bitten: ["Bit by a spider. Still rocking.", "Eight legs and zero rhythm."],   // v4.41: bitten by a Spider Stick spider (zoom-in)
       banana: ["Rock... and peel!", "Top banana, baby!"],   // v4.57: becoming Banana Stick (zoom-in)
       monkeylose: ["Monkey stole the show.", "Off-beat, off-balance, one life down."],   // v4.59: losing a monkey battle (zoom-in)
@@ -24557,6 +25010,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       beat:   ["Outran AND outfought you!", "Feel the burn, monster!", "Personal best!", "Jogging is fun!"],
       smash:  ["Personal best: one pile of scrap!", "Didn't even break stride!"],   // v3.93: after blowing something up with the Champion's Stick
       frozen: ["Cramp! Full-body cramp!", "Can't... feel... my legs."],   // v4.10: frozen solid by the Ice Stick snowman
+      zapped: ["New personal best: fastest hairdo.", "Ran right into that one."],   // v5.22: struck by lightning, a little cooked
       bitten: ["Should've run faster. WAY faster.", "Cramp? Nope. That's a bite."],   // v4.41: bitten by a Spider Stick spider (zoom-in)
       banana: ["Carb load complete!", "Fuel for the final mile!"],   // v4.57: becoming Banana Stick (zoom-in)
       monkeylose: ["Out-sprinted by a monkey.", "Pulled a hamstring. And my pride."],   // v4.59: losing a monkey battle (zoom-in)
@@ -24574,6 +25028,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       beat:   ["You're under arrest.", "Case closed.", "Crime doesn't pay, monster.", "Book 'em!"],
       smash:  ["Case closed. Permanently.", "You have the right to remain scrap."],   // v3.93: after blowing something up with the Champion's Stick
       frozen: ["Freezing an officer? That's a felony.", "You're under arrest... once I thaw."],   // v4.10: frozen solid by the Ice Stick snowman
+      zapped: ["Assaulting an officer? With a BOLT?", "You have the right to remain... crispy."],   // v5.22: struck by lightning, a little cooked
       bitten: ["Biting an officer? That's eight counts!", "You have the right to remain squished."],   // v4.41: bitten by a Spider Stick spider (zoom-in)
       banana: ["Banana in uniform. Stand down, monkey.", "This bunch is under arrest."],   // v4.57: becoming Banana Stick (zoom-in)
       monkeylose: ["Assaulting an officer! A MONKEY!", "Filing this under 'bananas.'"],   // v4.59: losing a monkey battle (zoom-in)
@@ -24607,7 +25062,9 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     "rock": "Midnight show. My favorite kind.",
     "brick": "Dark out. Good. Nobody sees me sweat.",
     "lip": "A UFO? Is my lighting okay for this?",
-    "twin": "Ooh, a UFO! || Ugh, a UFO."
+    "twin": "Ooh, a UFO! || Ugh, a UFO.",
+    "stinky": "A UFO? Probably here for the leftovers.",
+    "sarge": "Night ops. Headlights on."
    },
    "Sparkle Stick": {
     "classic": "Sparkly! Still sticking with it.",
@@ -24626,7 +25083,9 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     "rock": "Sugar, sprinkles and rock 'n' roll.",
     "brick": "Cupcakes? I'm bulking.",
     "lip": "Finally, a level that matches my vibe.",
-    "twin": "SPARKLES! || My eyes."
+    "twin": "SPARKLES! || My eyes.",
+    "stinky": "Glitter sticks to garbage. Forever.",
+    "sarge": "Glitter in the treads. Great. Just great."
    },
    "Forest Stick": {
     "classic": "Into the woods! Sticks, sticks everywhere.",
@@ -24644,8 +25103,10 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     "mystic": "The fog whispers secrets. And sticks.",
     "rock": "Nature's amphitheater. The acoustics are unreal.",
     "brick": "Trees are just nature's dumbbells.",
-    "lip": "Fog is terrible for my hair.",
-    "twin": "Nature walk! || Bugs."
+    "lip": "Fog is terrible for my gloss.",
+    "twin": "Nature walk! || Bugs.",
+    "stinky": "Nature. Also known as an outdoor trash can.",
+    "sarge": "Tree cover. Perfect for an ambush."
    },
    "Sky Stick": {
     "classic": "Up here? I'll stick the landing.",
@@ -24664,7 +25125,9 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     "rock": "Finally, a stage dive with a parachute.",   // (Angel and Super fly in on their own, no parachute: v3.83)
     "brick": "Bricks don't fly. That's what the chute is for.",
     "lip": "The wind better not smudge me.",
-    "twin": "Wheee! || I'm not looking down."
+    "twin": "Wheee! || I'm not looking down.",
+    "stinky": "Up here my smell finally gets some fresh air.",
+    "sarge": "Tanks don't fly. Today they do."
    },
    "Fire Stick": {
     "classic": "Things are heating up!",
@@ -24683,7 +25146,9 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     "rock": "This crowd is on FIRE tonight!",
     "brick": "Bricks are fireproof. Look it up.",
     "lip": "Hot. Like me. But scarier.",
-    "twin": "Toasty! || We're going to burn."
+    "twin": "Toasty! || We're going to burn.",
+    "stinky": "Hot garbage. My natural state.",
+    "sarge": "Hot zone. Keep the hatch shut."
    },
    "Mountain Stick": {
     "classic": "Time to climb. I'll stick with it.",
@@ -24702,7 +25167,9 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     "rock": "Climbing the charts, baby.",
     "brick": "Leg day. Big leg day.",
     "lip": "Hiking? In THESE heels?",
-    "twin": "To the top! || Wake me at the bottom."
+    "twin": "To the top! || Wake me at the bottom.",
+    "stinky": "Mountain air can't fix this.",
+    "sarge": "Uphill in a tank. Easy. ...Mostly."
    },
    "Cursed Stick": {
     "classic": "Cursed? That's a sticky situation.",
@@ -24721,7 +25188,9 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     "rock": "Ghosts? Tough crowd. Dead quiet.",
     "brick": "Ghosts can't scare a wall.",
     "lip": "Ghosts can't take my selfies. Right?",
-    "twin": "Spooky! || Nope. Nope nope."
+    "twin": "Spooky! || Nope. Nope nope.",
+    "stinky": "The ghosts keep telling me I smell. Rude.",
+    "sarge": "Ghosts don't scare me. Paperwork does."
    },
    "Banana Stick": {
     "classic": "Slippery! A sticky situation.",
@@ -24740,7 +25209,9 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     "rock": "Monkeys love a good drum solo.",
     "brick": "Potassium. Gains.",
     "lip": "Monkeys. Don't you dare touch my phone.",
-    "twin": "Bananas! || Monkeys."
+    "twin": "Bananas! || Monkeys.",
+    "stinky": "Banana peels? Don't mind if I do.",
+    "sarge": "Banana peels. The enemy's oldest trick."
    },
    "Ice Stick": {
     "classic": "Brr! Chill, I've got this.",
@@ -24759,7 +25230,9 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     "rock": "Cool crowd tonight.",
     "brick": "Cold plunge. Good for recovery.",
     "lip": "Cold air makes my lips POP. Love it.",
-    "twin": "Snow day! || Frostbite day."
+    "twin": "Snow day! || Frostbite day.",
+    "stinky": "Cold keeps the smell down. Barely.",
+    "sarge": "Snow chains on. Let's roll."
    },
    "Glow Stick": {
     "classic": "Who turned off the lights?",
@@ -24778,7 +25251,9 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     "rock": "Lights down, glow sticks up!",
     "brick": "Under these lights? These arms really pop.",
     "lip": "Flashlight? Please. I'll use my phone for light.",
-    "twin": "Dance party! || I don't dance."
+    "twin": "Dance party! || I don't dance.",
+    "stinky": "Blacklight shows EVERY stain. Uh oh.",
+    "sarge": "Night mode on. Headlights up. Skates? Negative."
    },
    "Spell Stick": {
     "classic": "Magic? I'll stick with it.",
@@ -24797,7 +25272,9 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     "rock": "Magic? I just play by ear.",
     "brick": "Magic? I've got muscle.",
     "lip": "A wizard? Can he do a glow-up spell?",
-    "twin": "Magic! || Tricks."
+    "twin": "Magic! || Tricks.",
+    "stinky": "Can a wizard turn me into potpourri?",
+    "sarge": "Magic? That's not in the field manual."
    },
    "Sea Stick": {
     "classic": "Sharks? Just keep sticking.",
@@ -24816,7 +25293,9 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     "rock": "Gonna need a bigger amp.",
     "brick": "Bricks sink. I don't.",
     "lip": "Waterproof gloss. Let's swim.",
-    "twin": "Splash! || Sharks."
+    "twin": "Splash! || Sharks.",
+    "stinky": "Finally, a bath.",
+    "sarge": "Hope this tank is waterproof."
    },
    "Snake Stick": {
     "classic": "Snakes? A sticky situation.",
@@ -24835,7 +25314,9 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     "rock": "Rattlesnakes? Now that's a rhythm section.",
     "brick": "Snakes, bite this. You'll chip a fang.",
     "lip": "Snakeskin is SO last season.",
-    "twin": "Yeehaw! || Snakes. Why snakes."
+    "twin": "Yeehaw! || Snakes. Why snakes.",
+    "stinky": "Snakes love warm garbage. Back off.",
+    "sarge": "Snakes in the treads? Not on my watch."
    },
    "Spider Stick": {
     "classic": "Webs everywhere. Sticky situation!",
@@ -24854,7 +25335,9 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     "rock": "Eight legs and no rhythm.",
     "brick": "Webs can't hold all this.",
     "lip": "If a spider touches my face, I'm OUT.",
-    "twin": "Cute spiders! || Run."
+    "twin": "Cute spiders! || Run.",
+    "stinky": "Spiders live in me already. Hi, guys.",
+    "sarge": "Spiders in the turret? Not in my army."
    },
    "Victory Stick": {
     "classic": "Final level. I'll stick with it!",
@@ -24873,7 +25356,9 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     "rock": "Thank you, goodnight!",
     "brick": "Final set. Let's get it.",
     "lip": "Crown me already. I'm camera-ready.",
-    "twin": "Last one! || Finally."
+    "twin": "Last one! || Finally.",
+    "stinky": "Garbage to glory. Let's finish this.",
+    "sarge": "My tank against yours. Show me what you got."
    }
   };
   const TALK_EASY_MAX_LEVEL = 4;           // levels 1-4 chat during play; 5+ use zoom-ins
@@ -25168,7 +25653,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     else {
     ctx.save(); ctx.translate(cx, cy); ctx.scale(s, s); ctx.translate(-p.x, -p.y);
     talkZooming = true;
-    try { drawPlayer(); } catch(_){}
+    try { drawPlayerCharred(); } catch(_){}
     talkZooming = false;
     ctx.restore();
     }
@@ -25436,6 +25921,714 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
 
 
 
+  let MYSTIC_HORN = "crimson";
+  let mysticLiftNow = 0;   // v5.25: how high she's floating this frame (so her carry dots can stay on the ground)   // v5.24: crimson (as before), gold or silver
+  function drawMystic2(P, t, opt){   // v5.24: Mystic Stick glow-up (robe, tucked hands, amulet). opt.hoodOff for hat levels, opt.horn = crimson/gold/silver
+    opt = opt || {};
+    const RED = "#9a0d1a", RED_D = "#5e0610", RED_L = "#c3202f", EDGE = "#3a0207", GOLD = "#ffcf5a", GOLD_D = "#b8862a", LINING = "#2a0a2e";
+    const sw = Math.sin(t * 1.3) * 0.8, sw2 = Math.sin(t * 1.3 + 0.8) * 0.6, T = Math.PI * 2;
+    const blink = ((t % 5) / 5) > 0.965 ? 0.15 : 1;
+    P.save(); P.lineCap = "round"; P.lineJoin = "round";
+
+    // faint crimson aura so she reads on dark boards
+    const au = P.createRadialGradient(0, 2, 2, 0, 2, 19);
+    au.addColorStop(0, "rgba(255,90,90,0.16)"); au.addColorStop(0.6, "rgba(200,40,60,0.08)"); au.addColorStop(1, "rgba(200,40,60,0)");
+    P.fillStyle = au; P.beginPath(); P.arc(0, 2, 19, 0, T); P.fill();
+
+    const op = 0.75 + 0.25 * Math.sin(t * 2.6);
+    // the robe: flares out to a wide, swaying hem
+    const robe = () => { P.beginPath(); P.moveTo(-4, -2.4);
+      P.quadraticCurveTo(-8.2, 4, -10.4 + sw, 14.4);
+      P.quadraticCurveTo(-6.6, 13.2 + sw2, -3.2, 14.6); P.quadraticCurveTo(0, 13.6, 3.2, 14.6); P.quadraticCurveTo(6.6, 13.2 - sw2, 10.4 + sw, 14.4);
+      P.quadraticCurveTo(8.2, 4, 4, -2.4); P.closePath(); };
+    const rg = P.createLinearGradient(-10, 0, 10, 0); rg.addColorStop(0, RED_D); rg.addColorStop(0.35, RED); rg.addColorStop(0.7, RED_L); rg.addColorStop(1, RED_D);
+    robe(); P.fillStyle = rg; P.fill(); P.strokeStyle = EDGE; P.lineWidth = 0.7; P.stroke();
+    // open front showing the dark lining
+    P.fillStyle = LINING; P.beginPath(); P.moveTo(-1.2, 1); P.quadraticCurveTo(-2.6, 8, -3.2, 14.4); P.quadraticCurveTo(0, 13.6, 3.2, 14.4); P.quadraticCurveTo(2.6, 8, 1.2, 1); P.closePath(); P.fill();
+    // folds
+    P.strokeStyle = "rgba(40,0,6,0.5)"; P.lineWidth = 0.5;
+    P.beginPath(); P.moveTo(-4, 2); P.quadraticCurveTo(-6, 8, -6.6 + sw * 0.6, 13.8); P.moveTo(4, 2); P.quadraticCurveTo(6, 8, 6.6 + sw * 0.6, 13.8); P.stroke();
+    P.strokeStyle = "rgba(255,120,120,0.25)"; P.lineWidth = 0.4; P.beginPath(); P.moveTo(-6.2, 4); P.quadraticCurveTo(-8, 9, -8.6 + sw * 0.8, 13.6); P.stroke();
+    // gold trim along the hem and down the opening
+    P.strokeStyle = GOLD; P.lineWidth = 0.9;
+    P.beginPath(); P.moveTo(-10.4 + sw, 14.4); P.quadraticCurveTo(-6.6, 13.2 + sw2, -3.2, 14.6); P.quadraticCurveTo(0, 13.6, 3.2, 14.6); P.quadraticCurveTo(6.6, 13.2 - sw2, 10.4 + sw, 14.4); P.stroke();
+    P.lineWidth = 0.6; P.beginPath(); P.moveTo(-1.2, 1); P.quadraticCurveTo(-2.6, 8, -3.2, 14.4); P.moveTo(1.2, 1); P.quadraticCurveTo(2.6, 8, 3.2, 14.4); P.stroke();
+    // bell sleeves with gold cuffs
+    {
+      // hands tucked into the sleeves, which meet in front of her
+      P.save();
+      const sl = (sd) => { P.fillStyle = sd < 0 ? RED : RED_L; P.strokeStyle = EDGE; P.lineWidth = 0.6;
+        P.beginPath(); P.moveTo(sd * 3, -1.4); P.quadraticCurveTo(sd * 7.2, 0.8, sd * 6.6, 5.2); P.lineTo(sd * 0.2, 5.4); P.quadraticCurveTo(sd * 2.2, 2.4, sd * 2.4, 1.2); P.closePath(); P.fill(); P.stroke();
+        P.strokeStyle = GOLD; P.lineWidth = 0.8; P.beginPath(); P.moveTo(sd * 6.6, 5.2); P.lineTo(sd * 0.2, 5.4); P.stroke(); };
+      sl(-1); sl(1);
+      P.restore();
+      // gold amulet with a red gem, on a fine chain
+      P.strokeStyle = GOLD_D; P.lineWidth = 0.35; P.beginPath(); P.moveTo(-2.6, -1.2); P.quadraticCurveTo(0, 1.6, 2.6, -1.2); P.stroke();
+      const ag = P.createRadialGradient(-0.4, 1.4, 0.2, 0, 1.8, 1.9); ag.addColorStop(0, "#fff2b8"); ag.addColorStop(0.5, GOLD); ag.addColorStop(1, GOLD_D);
+      P.fillStyle = ag; P.beginPath(); P.arc(0, 1.9, 1.7, 0, T); P.fill(); P.strokeStyle = "#7a5414"; P.lineWidth = 0.3; P.stroke();
+      const gg = P.createRadialGradient(-0.3, 1.6, 0.1, 0, 1.9, 1); gg.addColorStop(0, "#ff8a8a"); gg.addColorStop(0.6, "#c8102e"); gg.addColorStop(1, "#5a0010");
+      P.fillStyle = gg; P.beginPath(); P.arc(0, 1.9, 0.95, 0, T); P.fill();
+      P.fillStyle = "rgba(255,255,255,0.85)"; P.beginPath(); P.arc(-0.35, 1.55, 0.22, 0, T); P.fill();
+      const gl2 = P.createRadialGradient(0, 1.9, 0, 0, 1.9, 4); gl2.addColorStop(0, "rgba(255,60,80," + (0.35 * op) + ")"); gl2.addColorStop(1, "rgba(255,60,80,0)"); P.fillStyle = gl2; P.beginPath(); P.arc(0, 1.9, 4, 0, T); P.fill();
+    }
+    if (!opt.hoodOff){
+    // the hood: deeper, with a gold rim round the face opening
+    const hood = () => { P.beginPath(); P.moveTo(-6.6, -1.4); P.quadraticCurveTo(-8, -10.4, -2.6, -13.6);
+      P.quadraticCurveTo(0.2, -15.8, 1.4, -14.8); P.quadraticCurveTo(8.2, -11.2, 6.6, -1.4); P.quadraticCurveTo(0, 0.2, -6.6, -1.4); P.closePath(); };
+    const hg = P.createLinearGradient(-7, -14, 7, 0); hg.addColorStop(0, RED_L); hg.addColorStop(0.6, RED); hg.addColorStop(1, RED_D);
+    hood(); P.fillStyle = hg; P.fill(); P.strokeStyle = EDGE; P.lineWidth = 0.7; P.stroke();
+    // little horns through the hood
+    for (const sd of [-1, 1]){
+      const bx = sd * 3.4 + 0.4, by = -11.8;
+      const hgr = P.createLinearGradient(bx, by + 1, bx + sd * 2.6, by - 4.4), HC = ({ gold: ["#8a5d14", "#ffe08a"], silver: ["#5d636e", "#eef2f7"] })[opt.horn] || ["#3a040c", "#8a2232"]; hgr.addColorStop(0, HC[0]); hgr.addColorStop(1, HC[1]);
+      P.fillStyle = hgr; P.strokeStyle = opt.horn === "gold" ? "#5a3a08" : opt.horn === "silver" ? "#3a3e46" : "#1e0105"; P.lineWidth = 0.35;
+      P.beginPath(); P.moveTo(bx - sd * 1.4, by + 0.9); P.quadraticCurveTo(bx + sd * 3.3, by - 0.1, bx + sd * 2.7, by - 4.6); P.quadraticCurveTo(bx + sd * 1.25, by - 1.1, bx + sd * 1.5, by + 1.5); P.closePath(); P.fill(); P.stroke();
+    }
+    // shadowed face opening, gold rim
+    P.fillStyle = "#050203"; P.beginPath(); P.ellipse(0, -6.4, 4, 4.5, 0, 0, T); P.fill();
+    P.strokeStyle = GOLD; P.lineWidth = 0.7; P.beginPath(); P.ellipse(0, -6.4, 4.3, 4.8, 0, 0, T); P.stroke();
+    P.strokeStyle = GOLD_D; P.lineWidth = 0.3; P.beginPath(); P.ellipse(0, -6.4, 4.75, 5.25, 0, Math.PI * 1.1, Math.PI * 1.9); P.stroke();
+    // her long golden hair falling out of the hood (same as now)
+    { const HAIR = "#ecc65a", LIGHT = "#fff0a6", DARK = "#b3832c";
+      const lock = (sd, sway) => { const t0 = -10.4, x0 = 2.6;
+        P.beginPath(); P.moveTo(sd * x0, t0); P.quadraticCurveTo(sd * 4.9, -8, sd * 4.5, -3); P.quadraticCurveTo(sd * 5, 1.6, sd * 6 + sway, 6.6);
+        P.quadraticCurveTo(sd * 4.6 + sway * 0.6, 5.8, sd * 3.6, 4.8); P.quadraticCurveTo(sd * 3.2, 1.6, sd * 2.8, -1.6); P.quadraticCurveTo(sd * 2.7, -6, sd * 1.2, t0 + 0.6); P.closePath();
+        P.fillStyle = HAIR; P.strokeStyle = DARK; P.lineWidth = 0.45; P.fill(); P.stroke();
+        P.strokeStyle = LIGHT; P.lineWidth = 0.5; P.globalAlpha = 0.85; P.beginPath(); P.moveTo(sd * (x0 + 0.4), t0 + 1.4); P.quadraticCurveTo(sd * 4, -5, sd * 4.5 + sway * 0.5, 3.8); P.stroke();
+        P.strokeStyle = DARK; P.lineWidth = 0.35; P.globalAlpha = 0.6; P.beginPath(); P.moveTo(sd * 3.4, -4); P.quadraticCurveTo(sd * 3.7, 0.6, sd * 4.8 + sway * 0.8, 5.6); P.stroke(); P.globalAlpha = 1; };
+      lock(-1, sw * 0.35); lock(1, sw2 * 0.35);
+      P.fillStyle = HAIR; P.strokeStyle = DARK; P.lineWidth = 0.4;
+      P.beginPath(); P.moveTo(-3.1, -9.3); P.quadraticCurveTo(-0.6, -11.8, 3.1, -9.6); P.quadraticCurveTo(1.6, -9.7, 0.2, -8.5); P.quadraticCurveTo(-1.6, -9.1, -3.1, -9.3); P.closePath(); P.fill(); P.stroke();
+    }
+    // glowing eyes
+    P.save(); P.fillStyle = "#ffe14a"; P.shadowColor = "#ffb300"; P.shadowBlur = 8;
+    P.beginPath(); P.ellipse(-1.5, -6.7, 1, 0.62 * blink, -0.12, 0, T); P.fill();
+    P.beginPath(); P.ellipse(1.5, -6.7, 1, 0.62 * blink, 0.12, 0, T); P.fill(); P.restore();
+    P.fillStyle = "rgba(255,255,255,0.9)"; P.beginPath(); P.arc(-1.2, -6.9, 0.25, 0, T); P.arc(1.8, -6.9, 0.25, 0, T); P.fill();
+
+    }
+    P.restore();
+  }
+  const mysticIdle = { x: -1, y: -1, since: 0 };
+  // v5.27: Mystic's magic: two thin ribbons of light spiral up around her (drawn in two passes, behind and in front),
+  // with tiny glowing motes riding them; at the peak her amulet flares
+  function mysticMagic(P, t, m, front){
+    P.save(); P.lineCap = "round";
+    const cols = [[255, 214, 110], [255, 90, 110]];
+    for (let k = 0; k < 2; k++){
+      const c = cols[k], N = 40;
+      let prev = null;
+      for (let i = 0; i <= N; i++){
+        const u = i / N;
+        if (u > Math.min(1, m * 1.35)) break;   // the ribbon climbs as the magic rises
+        const ang = t * 2.1 + u * 7.5 + k * Math.PI, R = 10.5 - u * 5, x = Math.cos(ang) * R, y = 14 - u * 27, depth = Math.sin(ang);
+        if (prev && (depth > 0) === front){
+          const a = m * (0.25 + 0.45 * (depth * 0.5 + 0.5)) * Math.sin(u * Math.PI);
+          P.strokeStyle = "rgba(" + c.join(",") + "," + a.toFixed(3) + ")"; P.lineWidth = 0.45 + 0.35 * (depth * 0.5 + 0.5);
+          P.beginPath(); P.moveTo(prev[0], prev[1]); P.lineTo(x, y); P.stroke();
+        }
+        prev = [x, y];
+      }
+      for (let j = 0; j < 4; j++){
+        const u = (t * 0.32 + j / 4 + k * 0.12) % 1; if (u > Math.min(1, m * 1.35)) continue;
+        const ang = t * 2.1 + u * 7.5 + k * Math.PI, depth = Math.sin(ang);
+        if ((depth > 0) !== front) continue;
+        const x = Math.cos(ang) * (10.5 - u * 5), y = 14 - u * 27, a = m * Math.sin(u * Math.PI);
+        const g = P.createRadialGradient(x, y, 0, x, y, 1.6); g.addColorStop(0, "rgba(255,250,235," + a.toFixed(3) + ")"); g.addColorStop(1, "rgba(" + c.join(",") + ",0)");
+        P.fillStyle = g; P.beginPath(); P.arc(x, y, 1.6, 0, Math.PI * 2); P.fill();
+      }
+    }
+    if (front){ const f = Math.max(0, m - 0.6) / 0.4;   // the amulet flares at the peak
+      if (f > 0){ const g = P.createRadialGradient(0, 1.9, 0, 0, 1.9, 5); g.addColorStop(0, "rgba(255,120,130," + (0.6 * f).toFixed(3) + ")"); g.addColorStop(1, "rgba(255,80,100,0)"); P.fillStyle = g; P.beginPath(); P.arc(0, 1.9, 5, 0, Math.PI * 2); P.fill(); } }
+    P.restore();
+  }
+  // v5.27: her true form, a glowing stick figure, leaps out of the robe; gold threads catch it and pull it back
+  function mysticGhost(P, t, p, sd){
+    const ease = (x) => x * x * (3 - 2 * x);
+    let gx, gy, al = 1, sc = 1, phase;
+    if (p < 0.3){ const e = ease(p / 0.3); gx = sd * 13 * e; gy = -4 * Math.sin(e * Math.PI) + 1 * e; phase = 0; al = Math.min(1, p / 0.08); }
+    else if (p < 0.55){ gx = sd * 13 + Math.sin(t * 30) * 0.5; gy = 1; phase = 1; }
+    else { const e = ease((p - 0.55) / 0.45); gx = sd * 13 * (1 - e); gy = 1 - e; phase = 2; al = 1 - e * e * e; sc = 1 - 0.25 * e; }
+    P.save(); P.lineCap = "round"; P.lineJoin = "round";
+    // gold threads from her sleeves and amulet to the escaping figure
+    if (p > 0.28){
+      const ta = Math.min(1, (p - 0.28) / 0.12) * al, tight = phase === 2 ? 0.2 : 1;
+      [[sd * 5.5, 5], [0, 1.9], [-sd * 4, 5]].forEach(([fx, fy], i) => {
+        const tx = gx - sd * 1.2, ty = gy + 3 + i * 1.6, mx = (fx + tx) / 2, my = (fy + ty) / 2 + 3 * tight + Math.sin(t * 14 + i) * 0.6;
+        P.strokeStyle = "rgba(255,200,90," + (0.3 * ta).toFixed(3) + ")"; P.lineWidth = 1.6; P.beginPath(); P.moveTo(fx, fy); P.quadraticCurveTo(mx, my, tx, ty); P.stroke();
+        P.strokeStyle = "rgba(255,240,190," + (0.9 * ta).toFixed(3) + ")"; P.lineWidth = 0.4; P.beginPath(); P.moveTo(fx, fy); P.quadraticCurveTo(mx, my, tx, ty); P.stroke();
+      });
+    }
+    // the stick figure: leaping out, then reaching away as it's dragged back
+    P.translate(gx, gy); P.scale(sc, sc); P.rotate(sd * (phase === 0 ? 0.25 : phase === 1 ? 0.15 + Math.sin(t * 25) * 0.05 : -0.2));
+    const pose = phase === 0
+      ? [[0, -1.5, 0, 8], [0, 2, -sd * 5, -2], [0, 2, sd * 6, -3], [0, 8, -sd * 5, 13], [0, 8, sd * 5, 12]]
+      : [[0, -1.5, 0, 8], [0, 2, sd * 6, -1 + Math.sin(t * 20)], [0, 2, sd * 6.5, 3], [0, 8, -sd * 3, 14], [0, 8, sd * 2.5, 14.5]];
+    const fig = (w, c) => { P.strokeStyle = c; P.lineWidth = w; P.beginPath(); P.arc(0, -6.5, 4.6, 0, Math.PI * 2);
+      for (const [a, b, c2, d] of pose){ P.moveTo(a, b); P.lineTo(c2, d); } P.stroke(); };
+    fig(4.2, "rgba(255,215,150," + (0.22 * al).toFixed(3) + ")");
+    fig(1.9, "rgba(255,255,255," + (0.92 * al).toFixed(3) + ")");
+    P.fillStyle = "rgba(255,225,74," + al.toFixed(3) + ")"; P.beginPath(); P.ellipse(-1.5, -6.8, 0.8, 0.55, 0, 0, Math.PI * 2); P.ellipse(1.5, -6.8, 0.8, 0.55, 0, 0, Math.PI * 2); P.fill();
+    P.restore();
+  }
+  // v5.48 STINKY STICK. Player coordinates: feet near y=15, head near y=-8.
+  function drawStinky2(P, t, o){
+    o = o || {};
+    const meas = typeof skinMeasuring !== "undefined" && skinMeasuring;   // the picker measures his solid shape only
+    const T = Math.PI * 2, W = "#ffffff";
+    const tk = o.tuck || 0, e = tk * tk * (3 - 2 * tk);
+    P.save(); P.lineCap = "round"; P.lineJoin = "round";
+
+    // soft stink cloud: layered translucent green puffs
+    const puff = (x, y, r, a) => { if (meas) return; const g = P.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, "rgba(150,200,70," + a + ")"); g.addColorStop(0.6, "rgba(120,170,50," + (a * 0.5) + ")"); g.addColorStop(1, "rgba(110,160,40,0)"); P.fillStyle = g; P.beginPath(); P.arc(x, y, r, 0, T); P.fill(); };
+    // trail behind when walking
+    if (o.walk) for (let i = 0; i < 6; i++){ const f = ((t * 0.45 + i / 6) % 1); puff(-7 - f * 17, 7 - f * 5 + Math.sin(f * 7 + i) * 1.2, 2.2 + f * 3, 0.32 * (1 - f)); }
+    // a low haze around him
+    puff(0, 3, 13, 0.16 + 0.04 * Math.sin(t * 1.3)); puff(-4, 9, 7, 0.14); puff(4.5, 8, 6, 0.12);
+
+    // legs
+    const legIn = e * 6.5, sway = Math.sin(t * 2.2) * 0.6;
+    P.fillStyle = "rgba(0,0,0,0.28)"; P.beginPath(); P.ellipse(0, 15.4, 7, 1.3, 0, 0, T); P.fill();
+    P.strokeStyle = W; P.lineWidth = 2;
+    P.beginPath(); P.moveTo(-2.3, 8.5 + legIn * 0.2); P.lineTo(-4.9 + sway, 15 - legIn); P.moveTo(2.3, 8.5 + legIn * 0.2); P.lineTo(4.9 - sway, 15 - legIn); P.stroke();
+    P.save(); P.translate(0, e * 5.5);
+    // arms
+    const wave = Math.sin(t * 2.6) * 1.2;
+    if (e < 0.98){ P.strokeStyle = W; P.lineWidth = 2; P.globalAlpha = 1 - e;
+      P.beginPath(); P.moveTo(-5.6, 1.6); P.quadraticCurveTo(-8.4, 2.6, -9.8 + e * 4, 5.6 + wave * 0.4); P.moveTo(5.6, 1.6); P.quadraticCurveTo(8.4, 2.2, 9.8 - e * 4, 4.4 - wave * 0.4); P.stroke(); P.globalAlpha = 1; }
+
+    // ---- the can ----
+    const can = () => { P.beginPath(); P.moveTo(-5.8, -1.6); P.lineTo(5.8, -1.6); P.lineTo(5.1, 9.4); P.quadraticCurveTo(0, 10.3, -5.1, 9.4); P.closePath(); };
+    // brushed steel: dark edges, a bright vertical sheen, a cooler reflection
+    const cg = P.createLinearGradient(-6, 0, 6, 0);
+    cg.addColorStop(0, "#4c535b"); cg.addColorStop(0.18, "#8c949d"); cg.addColorStop(0.32, "#eef2f5"); cg.addColorStop(0.4, "#b4bcc4");
+    cg.addColorStop(0.62, "#9aa2ab"); cg.addColorStop(0.8, "#c5ccd3"); cg.addColorStop(1, "#555c64");
+    can(); P.fillStyle = cg; P.fill();
+    P.save(); can(); P.clip();
+    // vertical corrugation: each rib a highlight + shadow pair
+    for (let x = -4.8; x <= 4.8; x += 1.6){ P.strokeStyle = "rgba(255,255,255,0.35)"; P.lineWidth = 0.35; P.beginPath(); P.moveTo(x - 0.25, -1.4); P.lineTo((x - 0.25) * 0.9, 9.8); P.stroke();
+      P.strokeStyle = "rgba(40,45,52,0.45)"; P.beginPath(); P.moveTo(x + 0.25, -1.4); P.lineTo((x + 0.25) * 0.9, 9.8); P.stroke(); }
+    // a horizontal band near the bottom
+    P.fillStyle = "rgba(60,66,74,0.35)"; P.fillRect(-6, 7.2, 12, 0.7); P.fillStyle = "rgba(255,255,255,0.3)"; P.fillRect(-6, 6.9, 12, 0.3);
+    // a big dent, properly shaded
+    const dg = P.createRadialGradient(2.2, 3.4, 0.2, 2.6, 3.8, 2.2); dg.addColorStop(0, "rgba(35,40,46,0.55)"); dg.addColorStop(0.7, "rgba(60,66,74,0.2)"); dg.addColorStop(1, "rgba(255,255,255,0)");
+    P.fillStyle = dg; P.beginPath(); P.ellipse(2.6, 3.8, 2.2, 1.6, 0.4, 0, T); P.fill();
+    P.strokeStyle = "rgba(255,255,255,0.75)"; P.lineWidth = 0.35; P.beginPath(); P.ellipse(2.6, 3.8, 2, 1.4, 0.4, 2.2, 3.9); P.stroke();
+    // rust patches
+    [[-3.6, 8.4, 1.6, 0.8], [4.2, 0.6, 0.9, 0.6], [-1.2, 9.1, 1, 0.5]].forEach(([x, y, rx, ry]) => { const rg = P.createRadialGradient(x, y, 0, x, y, rx); rg.addColorStop(0, "rgba(150,70,25,0.75)"); rg.addColorStop(1, "rgba(150,70,25,0)"); P.fillStyle = rg; P.beginPath(); P.ellipse(x, y, rx, ry, 0, 0, T); P.fill(); });
+    // sludge dripping down from the rim
+    const drip = 2.2 + Math.max(0, Math.sin(t * 0.9)) * 2.2;
+    P.fillStyle = "#6f8f2a"; P.beginPath(); P.moveTo(-3.2, -1.6); P.lineTo(-1.2, -1.6); P.quadraticCurveTo(-1.5, 0.2, -1.9, 0.4); P.lineTo(-1.9, drip); P.arc(-2.2, drip, 0.42, 0, Math.PI); P.lineTo(-2.5, 0.8); P.quadraticCurveTo(-3, 0.4, -3.2, -1.6); P.fill();
+    P.fillStyle = "rgba(220,255,140,0.6)"; P.beginPath(); P.arc(-2.35, drip - 0.15, 0.13, 0, T); P.fill();
+    // a sticker: a little peeling skull "PEE-YEW" label
+    P.save(); P.translate(-2.8, 4.1); P.rotate(-0.12);
+    P.fillStyle = "#f4e7a6"; P.beginPath(); P.roundRect(-1.6, -1.1, 3.2, 2.2, 0.3); P.fill(); P.strokeStyle = "rgba(90,70,20,0.6)"; P.lineWidth = 0.15; P.stroke();
+    P.fillStyle = "#3a3a3a"; P.beginPath(); P.arc(0, -0.25, 0.55, 0, T); P.fill(); P.fillRect(-0.35, 0.15, 0.7, 0.4);
+    P.fillStyle = "#f4e7a6"; P.beginPath(); P.arc(-0.22, -0.3, 0.15, 0, T); P.arc(0.22, -0.3, 0.15, 0, T); P.fill();
+    P.fillStyle = "#3a3a3a"; P.font = "bold 0.55px sans-serif"; P.textAlign = "center"; P.fillText("PEE-YEW", 0, 0.95);
+    P.fillStyle = "rgba(255,255,255,0.7)"; P.beginPath(); P.moveTo(1.6, -1.1); P.lineTo(1.6, -0.3); P.lineTo(0.9, -1.1); P.closePath(); P.fill();   // peeling corner
+    P.restore();
+    P.restore();
+    P.strokeStyle = "#3d434a"; P.lineWidth = 0.5; can(); P.stroke();
+    // rivets on the handles
+    // rolled rim
+    const rimg = P.createLinearGradient(0, -2.6, 0, -0.9); rimg.addColorStop(0, "#e9edf1"); rimg.addColorStop(0.5, "#9aa2ab"); rimg.addColorStop(1, "#5b626a");
+    P.fillStyle = rimg; P.beginPath(); P.roundRect(-6.2, -2.5, 12.4, 1.5, 0.75); P.fill(); P.strokeStyle = "#3d434a"; P.lineWidth = 0.3; P.stroke();
+    // handles with rivets
+    [-1, 1].forEach(sd => { P.strokeStyle = "#5d646c"; P.lineWidth = 0.75; P.beginPath(); P.arc(sd * 5.7, 2.7, 1.2, sd < 0 ? Math.PI * 0.55 : -Math.PI * 0.45, sd < 0 ? Math.PI * 1.45 : Math.PI * 0.45); P.stroke();
+      P.strokeStyle = "rgba(255,255,255,0.5)"; P.lineWidth = 0.25; P.beginPath(); P.arc(sd * 5.7, 2.7, 1.25, sd < 0 ? Math.PI * 0.9 : -Math.PI * 0.2, sd < 0 ? Math.PI * 1.2 : Math.PI * 0.1); P.stroke();
+      P.fillStyle = "#c9cfd6"; [1.6, 3.8].forEach(y => { P.beginPath(); P.arc(sd * 5.35, y, 0.28, 0, T); P.fill(); }); });
+
+    // ---- eyes peeking out of the dark gap under a barely lifted lid ----
+    const gap = (1 - e) * (3.5 + 0.3 * Math.sin(t * 1.7));
+    if (gap > 0.2){
+      P.fillStyle = "#07090c"; P.beginPath(); P.moveTo(-5.7, -2.3); P.lineTo(-5.4, -2.5 - gap + 1.2); P.lineTo(5.4, -2.5 - gap + 1.2); P.lineTo(5.7, -2.3); P.closePath(); P.fill();
+      const look = Math.sin(t * 0.7) > 0.55 ? 1 : Math.sin(t * 0.7) < -0.6 ? -1 : 0, blink = ((t % 4.3) / 4.3) > 0.955 ? 0.15 : 1;
+      const ey = -2.5 - Math.max(0.9, gap * 0.38);
+      [-1.7, 1.7].forEach(ex => {
+        const gl = P.createRadialGradient(ex, ey, 0, ex, ey, 1.6); gl.addColorStop(0, "rgba(255,255,220,0.25)"); gl.addColorStop(1, "rgba(255,255,220,0)"); P.fillStyle = gl; P.beginPath(); P.arc(ex, ey, 1.6, 0, Math.PI * 2); P.fill();
+        P.fillStyle = "#f4f1e4"; P.beginPath(); P.ellipse(ex, ey, 1.05, 0.62 * blink, 0, 0, Math.PI * 2); P.fill();
+        if (blink > 0.5){ P.fillStyle = "#111"; P.beginPath(); P.arc(ex + look * 0.45, ey + 0.05, 0.36, 0, Math.PI * 2); P.fill();
+          P.fillStyle = "#fff"; P.beginPath(); P.arc(ex + look * 0.45 + 0.12, ey - 0.12, 0.1, 0, Math.PI * 2); P.fill(); }
+        P.fillStyle = "rgba(7,9,12,0.9)"; P.beginPath(); P.ellipse(ex, ey - 0.55, 1.2, 0.35, 0, 0, Math.PI * 2); P.fill();   // heavy lid
+      });
+    }
+    P.save();
+    const lidY = -2.5 - gap, lidX = 0, lidR = (1 - e) * -0.08 + Math.sin(t * 1.7) * 0.02 * (1 - e);
+    P.translate(lidX, lidY); P.rotate(lidR);
+    const lg = P.createLinearGradient(-6.5, 0, 6.5, 0); lg.addColorStop(0, "#4c535b"); lg.addColorStop(0.3, "#eef2f5"); lg.addColorStop(0.55, "#a7afb8"); lg.addColorStop(1, "#4c535b");
+    P.fillStyle = "#3d434a"; P.beginPath(); P.ellipse(0, 0.35, 6.6, 1.55, 0, 0, T); P.fill();
+    P.fillStyle = lg; P.beginPath(); P.ellipse(0, 0, 6.6, 1.5, 0, 0, T); P.fill();
+    P.strokeStyle = "rgba(60,66,74,0.5)"; P.lineWidth = 0.3; P.beginPath(); P.ellipse(0, -0.05, 4.4, 0.95, 0, 0, T); P.stroke();
+    P.strokeStyle = "rgba(255,255,255,0.7)"; P.lineWidth = 0.3; P.beginPath(); P.ellipse(0, -0.1, 6.2, 1.25, 0, Math.PI * 1.15, Math.PI * 1.6); P.stroke();
+    P.fillStyle = "#6b737c"; P.beginPath(); P.roundRect(-1.6, -2.1, 3.2, 1.2, 0.55); P.fill();
+    P.fillStyle = "rgba(255,255,255,0.45)"; P.fillRect(-1.2, -2, 2.2, 0.3);
+    P.fillStyle = "rgba(150,70,25,0.6)"; P.beginPath(); P.ellipse(3.6, 0.3, 0.9, 0.35, 0, 0, T); P.fill();
+    P.restore();
+    P.restore();
+
+    // stink: green smoky fog rising and drifting
+    for (let i = 0; i < 7; i++){ const f = ((t * 0.28 + i / 7) % 1), x = Math.sin(i * 2.3 + f * 3.5) * (3 + f * 4), y = -3 - f * 15 + e * 4, a = Math.sin(f * Math.PI);
+      puff(x, y, 2.6 + f * 4.2, 0.3 * a); }
+    // flies: a proper housefly each, buzzing in loops, with a faint motion streak
+    for (let i = 0; i < (meas ? 0 : 3); i++){
+      const sp = 3.4 + i * 1.1, a = t * sp + i * 2.1, fx = Math.cos(a) * (9.5 + i * 1.8), fy = -10 + Math.sin(a * 1.6) * 3.2 + e * 4;
+      const vx = -Math.sin(a) * (9.5 + i * 1.8), vy = Math.cos(a * 1.6) * 3.2 * 1.6, dir = Math.atan2(vy, vx);
+      // motion streak
+      P.strokeStyle = "rgba(200,210,220,0.18)"; P.lineWidth = 0.5; P.beginPath(); P.moveTo(fx, fy); P.lineTo(fx - Math.cos(dir) * 2.2, fy - Math.sin(dir) * 2.2); P.stroke();
+      P.save(); P.translate(fx, fy); P.rotate(dir); P.scale(0.9, 0.9);
+      // wings: two blurred, veined, see-through ovals beating fast
+      const beat = Math.sin(t * 70 + i * 2), wa = 0.55 + 0.45 * Math.abs(beat);
+      [-1, 1].forEach(sd => { P.save(); P.rotate(sd * (0.55 + beat * 0.35));
+        const wg = P.createLinearGradient(0, 0, -1.8, sd * 1.4); wg.addColorStop(0, "rgba(235,245,255," + (0.65 * wa) + ")"); wg.addColorStop(1, "rgba(190,215,240," + (0.25 * wa) + ")");
+        P.fillStyle = wg; P.beginPath(); P.ellipse(-0.9, sd * 0.75, 1.25, 0.55, sd * 0.35, 0, Math.PI * 2); P.fill();
+        P.strokeStyle = "rgba(120,140,160," + (0.45 * wa) + ")"; P.lineWidth = 0.08; P.beginPath(); P.moveTo(-0.1, sd * 0.2); P.lineTo(-1.8, sd * 0.9); P.moveTo(-0.6, sd * 0.4); P.lineTo(-1.5, sd * 1.15); P.stroke(); P.restore(); });
+      // legs
+      P.strokeStyle = "#111"; P.lineWidth = 0.12; for (let k = -1; k <= 1; k++){ P.beginPath(); P.moveTo(k * 0.35, 0.25); P.lineTo(k * 0.55 - 0.1, 0.75); P.moveTo(k * 0.35, -0.25); P.lineTo(k * 0.55 - 0.1, -0.75); P.stroke(); }
+      // abdomen: dark, striped, glossy
+      const ag = P.createRadialGradient(-0.6, -0.15, 0.05, -0.45, 0, 0.9); ag.addColorStop(0, "#5b6068"); ag.addColorStop(1, "#14161a");
+      P.fillStyle = ag; P.beginPath(); P.ellipse(-0.5, 0, 0.85, 0.5, 0, 0, Math.PI * 2); P.fill();
+      P.strokeStyle = "rgba(150,155,165,0.55)"; P.lineWidth = 0.1; [-0.75, -0.45, -0.15].forEach(x => { P.beginPath(); P.moveTo(x, -0.42); P.lineTo(x, 0.42); P.stroke(); });
+      // thorax with a metallic green sheen
+      const tg = P.createRadialGradient(0.25, -0.12, 0.02, 0.3, 0, 0.5); tg.addColorStop(0, "#7fa58a"); tg.addColorStop(0.5, "#2f4a3a"); tg.addColorStop(1, "#141a16");
+      P.fillStyle = tg; P.beginPath(); P.ellipse(0.3, 0, 0.5, 0.42, 0, 0, Math.PI * 2); P.fill();
+      // head with big red compound eyes
+      P.fillStyle = "#1a1c20"; P.beginPath(); P.arc(0.82, 0, 0.3, 0, Math.PI * 2); P.fill();
+      [-1, 1].forEach(sd => { const eg = P.createRadialGradient(0.88, sd * 0.2, 0.02, 0.9, sd * 0.2, 0.26); eg.addColorStop(0, "#ff6a5a"); eg.addColorStop(1, "#7a1010");
+        P.fillStyle = eg; P.beginPath(); P.arc(0.9, sd * 0.2, 0.25, 0, Math.PI * 2); P.fill(); P.fillStyle = "rgba(255,255,255,0.7)"; P.beginPath(); P.arc(0.95, sd * 0.2 - 0.08, 0.06, 0, Math.PI * 2); P.fill(); });
+      P.restore();
+    }
+    P.restore();
+  }
+  function drawSarge(P, t, o){
+    o = o || {};
+    const meas = typeof skinMeasuring !== "undefined" && skinMeasuring;   // the picker measures his solid shape only
+    const T = Math.PI * 2, W = "#ffffff", view = o.view || "side";
+    const OL = "#5f6d35", OL_L = "#8d9e52", OL_LL = "#a9b96a", OL_D = "#3e4a22", OL_DD = "#252c14", RUST = "rgba(120,70,30,0.45)";
+    const bl = o.blast || 0, kick = bl > 0 ? Math.sin(Math.min(1, bl * 4) * Math.PI) : 0;
+    const bob = (o.walk ? Math.sin(t * 14) * 0.22 : Math.sin(t * 2) * 0.08);
+    const lg = (y0, y1, a, b, c) => { const g = P.createLinearGradient(0, y0, 0, y1); g.addColorStop(0, a); g.addColorStop(0.5, b); g.addColorStop(1, c); return g; };
+    const star = (x, y, r, col) => { P.fillStyle = col; P.beginPath(); for (let i = 0; i < 10; i++){ const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * 0.42 : r; P.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); } P.closePath(); P.fill(); };
+    const rivets = (x0, x1, y, step) => { for (let x = x0; x <= x1 + 0.01; x += step){ P.fillStyle = "rgba(20,24,10,0.55)"; P.beginPath(); P.arc(x + 0.06, y + 0.08, 0.22, 0, T); P.fill(); P.fillStyle = "rgba(220,230,170,0.55)"; P.beginPath(); P.arc(x, y, 0.18, 0, T); P.fill(); } };
+    const smoke = (x, y, r, a) => { if (a <= 0 || meas) return; const g = P.createRadialGradient(x - r * 0.2, y - r * 0.2, 0, x, y, r); g.addColorStop(0, "rgba(205,205,210," + a + ")"); g.addColorStop(0.6, "rgba(140,140,148," + (a * 0.7) + ")"); g.addColorStop(1, "rgba(110,110,118,0)"); P.fillStyle = g; P.beginPath(); P.arc(x, y, r, 0, T); P.fill(); };
+    const camoBlots = (x0, y0, w, h) => {
+      let sd = 7; const R = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+      const cols = ["rgba(96,78,44,0.85)", "rgba(36,44,22,0.85)", "rgba(130,140,80,0.7)"];
+      for (let i = 0; i < Math.round(w * h / 5); i++){ const cx = x0 + R() * w, cy = y0 + R() * h, r = 0.8 + R() * 1.4;
+        P.fillStyle = cols[i % 3]; P.beginPath(); for (let k = 0; k < 8; k++){ const a = k / 8 * T, rr = r * (0.6 + R() * 0.6); P.lineTo(cx + Math.cos(a) * rr * 1.4, cy + Math.sin(a) * rr * 0.8); } P.closePath(); P.fill(); }
+    };
+    const exhaust = (x, y, dx) => { if (!o.walk) return; for (let i = 0; i < 4; i++){ const f = ((t * 1.4 + i / 4) % 1); smoke(x + dx * f * 5, y - f * 5, 0.7 + f * 2.2, 0.35 * (1 - f)); } };
+    P.save(); P.lineCap = "round"; P.lineJoin = "round";
+    P.fillStyle = "rgba(0,0,0,0.32)"; P.beginPath(); P.ellipse(0, 15.4, view === "side" ? 12 : 13, 1.5, 0, 0, T); P.fill();
+
+    // the flag: bigger, on a whip antenna, says STICKS (side = which way it streams: +1 to the left)
+    const flag = (ax, ay, side) => {
+      const FS = o.flagScale || 1.45, sway = Math.sin(t * 2.6) * 0.5, tx = ax + sway * 0.6, ty = ay - 14 - (FS - 1) * 3;
+      P.strokeStyle = "#2a2d31"; P.lineWidth = 0.4; P.beginPath(); P.moveTo(ax, ay); P.quadraticCurveTo(ax + sway * 0.2, ay - 7, tx, ty); P.stroke();
+      P.fillStyle = "#c9a44a"; P.beginPath(); P.arc(tx, ty - 0.1, 0.35, 0, T); P.fill();
+      const fw = 9.6 * FS * side, fh = 4.9 * FS, wv = (u) => Math.sin(t * 5 - u * 4) * 0.45 * u;
+      P.beginPath(); P.moveTo(tx, ty + 0.2);
+      for (let i = 1; i <= 10; i++){ const u = i / 10; P.lineTo(tx - fw * u, ty + 0.2 + wv(u)); }
+      for (let i = 10; i >= 0; i--){ const u = i / 10; P.lineTo(tx - fw * u, ty + 0.2 + fh + wv(u)); }
+      P.closePath();
+      const fs = o.flagStyle || "white";
+      const fg = P.createLinearGradient(tx, 0, tx - fw, 0);
+      if (fs === "rwb"){ fg.addColorStop(0, "#1d3570"); fg.addColorStop(0.5, "#29479a"); fg.addColorStop(1, "#1a2f63"); }
+      else { fg.addColorStop(0, "#e9e6da"); fg.addColorStop(0.5, "#fbfaf4"); fg.addColorStop(1, "#dedbcd"); }
+      P.fillStyle = fg; P.fill();
+      P.save(); P.clip();
+      if (fs === "rwb"){   // red-and-white bands top and bottom, a white star by the pole
+        for (const yb of [ty + 0.2, ty + 0.2 + fh - 0.75]){ P.beginPath(); for (let i = 0; i <= 10; i++){ const u = i / 10; P.lineTo(tx - fw * u, yb + wv(u)); } for (let i = 10; i >= 0; i--){ const u = i / 10; P.lineTo(tx - fw * u, yb + 0.75 + wv(u)); } P.closePath();
+          P.fillStyle = "#d22a3a"; P.fill();
+          P.beginPath(); for (let i = 0; i <= 10; i++){ const u = i / 10; P.lineTo(tx - fw * u, yb + 0.3 + wv(u)); } for (let i = 10; i >= 0; i--){ const u = i / 10; P.lineTo(tx - fw * u, yb + 0.45 + wv(u)); } P.closePath(); P.fillStyle = "#ffffff"; P.fill(); }
+      }
+      P.fillStyle = "rgba(0,0,0,0.12)"; for (let i = 0; i < 3; i++){ const u = (i + 0.6) / 3; P.fillRect(tx - fw * u - 0.15 * side, ty, 0.35 * side, fh + 1); }
+      P.restore();
+      if (fs !== "rwb"){ P.strokeStyle = "rgba(60,70,30,0.35)"; P.lineWidth = 0.12; P.stroke(); }
+      P.save(); P.fillStyle = fs === "rwb" ? "#ffffff" : "#4a5a26"; P.font = "900 " + (2.45 * FS * (FS > 1 ? 1.12 : 1)).toFixed(2) + "px 'Arial Black', Arial, sans-serif"; P.textAlign = "center"; P.textBaseline = "middle";
+      const word = "STICKS";
+      if (fs === "rwb"){ P.font = "900 2px 'Arial Black', Arial, sans-serif"; }
+      const rev = (side > 0) !== !!o.flip, lw = [...word].map((_, j) => P.measureText(word[rev ? word.length - 1 - j : j]).width), lt = lw.reduce((x, y) => x + y, 0);   // spaced by real letter widths
+    for (let i = 0; i < word.length; i++){ const u = 0.5 + ((lw.slice(0, i).reduce((x, y) => x + y, 0) + lw[i] / 2) / lt - 0.5) * Math.min(0.82, lt / Math.abs(fw) * 1.0); const k = ((side > 0) !== !!o.flip) ? word.length - 1 - i : i;
+        P.save(); P.translate(tx - fw * u, ty + 0.25 + fh / 2 + wv(u)); if (o.flip) P.scale(-1, 1); P.fillText(word[k], 0, 0); P.restore(); }
+      P.restore();
+    };
+
+    // ---- modern soldier head: multicam helmet, mount plate, band, chin straps, wraparound shades, mustache, smile ----
+    const modernHead = (back, H) => {
+      const MC = ["#8b7a55", "#6b6a3f", "#a48f62", "#4f5233", "#5b4a30", "#c2b083"];
+      // smile + mustache first (the shades and helmet sit over the top of the face)
+      if (!back && o.shadesStyle !== "faceless" && o.shadesStyle !== "aviator"){
+        P.save(); if (o.shadesStyle === "aviatorStache") P.translate(0, 0.45);
+        P.strokeStyle = W; P.lineWidth = 0.75; P.beginPath(); P.moveTo(-1.5, H + 2.7); P.quadraticCurveTo(0, H + 3.55, 1.5, H + 2.7); P.stroke();
+        const ms = (sd) => { P.beginPath(); P.moveTo(0, H + 1.55); P.quadraticCurveTo(sd * 1.4, H + 1.05, sd * 2.8, H + 1.6); P.quadraticCurveTo(sd * 3.3, H + 2.15, sd * 2.6, H + 2.65);
+          P.quadraticCurveTo(sd * 1.4, H + 2.3, 0, H + 2.55); P.closePath(); };
+        [-1, 1].forEach(sd => { ms(sd); const mg = P.createLinearGradient(0, H + 1.1, 0, H + 2.7); mg.addColorStop(0, "#6b4a2b"); mg.addColorStop(1, "#3b2715"); P.fillStyle = mg; P.fill();
+          P.strokeStyle = "#24170b"; P.lineWidth = 0.15; P.stroke();
+          P.strokeStyle = "rgba(255,225,180,0.35)"; P.lineWidth = 0.1; for (let k = 0; k < 5; k++){ const x = sd * (0.4 + k * 0.5); P.beginPath(); P.moveTo(x, H + 1.45); P.lineTo(x + sd * 0.15, H + 2.4); P.stroke(); } });
+        P.restore();
+      }
+      // chin straps (not with the aviators: they read as cuts on his head)
+      P.strokeStyle = "#3c3a2c"; P.lineWidth = 0.45;
+      if (o.shadesStyle !== "aviator"){ P.beginPath(); P.moveTo(-4.2, H - 0.6); P.quadraticCurveTo(-3.9, H + 2.6, -2.2, H + 3.7); P.moveTo(4.2, H - 0.6); P.quadraticCurveTo(3.9, H + 2.6, 2.2, H + 3.7); P.stroke(); }
+      // helmet: rounder, comes down over the ears
+      const dome = () => { P.beginPath(); P.moveTo(-5, H + 0.2); P.quadraticCurveTo(-5.6, H - 6.8, 0, H - 6.9); P.quadraticCurveTo(5.6, H - 6.8, 5, H + 0.2); P.quadraticCurveTo(4.2, H - 0.9, 3.4, H - 1.2); P.lineTo(-3.4, H - 1.2); P.quadraticCurveTo(-4.2, H - 0.9, -5, H + 0.2); P.closePath(); };
+      dome(); P.fillStyle = "#94825c"; P.fill();
+      P.save(); dome(); P.clip();
+      let sd = 11; const R = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+      for (let i = 0; i < 26; i++){ const cx = -5.5 + R() * 11, cy = H - 7 + R() * 7.5, r = 0.6 + R() * 1.1;
+        P.fillStyle = MC[i % MC.length]; P.beginPath(); for (let k = 0; k < 7; k++){ const a = k / 7 * T, rr = r * (0.55 + R() * 0.6); P.lineTo(cx + Math.cos(a) * rr * 1.4, cy + Math.sin(a) * rr * 0.75); } P.closePath(); P.fill(); }
+      const sh = P.createRadialGradient(-1.8, H - 5.4, 0.2, 0, H - 2.5, 7); sh.addColorStop(0, "rgba(255,245,215,0.35)"); sh.addColorStop(0.5, "rgba(0,0,0,0)"); sh.addColorStop(1, "rgba(0,0,0,0.38)");
+      P.fillStyle = sh; P.fillRect(-6, H - 8, 12, 9);
+      // the elastic band around it
+      P.strokeStyle = "rgba(70,62,40,0.85)"; P.lineWidth = 0.55; P.beginPath(); P.moveTo(-5.3, H - 2.6); P.quadraticCurveTo(0, H - 3.6, 5.3, H - 2.6); P.stroke();
+      P.restore();
+      dome(); P.strokeStyle = "#3e3524"; P.lineWidth = 0.3; P.stroke();
+      if (!back){
+        // the black mount plate on the front
+        P.fillStyle = "#1c1d1f"; P.beginPath(); P.roundRect(-1.2, H - 5.9, 2.4, 2.9, 0.35); P.fill();
+        P.fillStyle = "#2f3134"; P.beginPath(); P.roundRect(-0.85, H - 5.5, 1.7, 1.3, 0.2); P.fill();
+        P.fillStyle = "rgba(255,255,255,0.35)"; P.fillRect(-1.0, H - 5.8, 2, 0.2);
+        P.fillStyle = "#111"; P.beginPath(); P.arc(0, H - 3.6, 0.25, 0, T); P.fill();
+        if (o.shadesStyle === "faceless") return;
+        if (o.shadesStyle === "aviator" || o.shadesStyle === "aviatorStache"){
+          if (o.bigStache){   // a big ole bushy mustache with curled-up tips, under the glasses
+            const ms = (sd) => { P.beginPath(); P.moveTo(0, H + 2.2);
+              P.bezierCurveTo(sd * 1.0, H + 1.9, sd * 2.2, H + 2.05, sd * 2.9, H + 2.7);
+              P.bezierCurveTo(sd * 3.4, H + 3.05, sd * 4.15, H + 2.95, sd * 4.35, H + 2.15);
+              P.bezierCurveTo(sd * 4.45, H + 1.75, sd * 4.15, H + 1.5, sd * 3.9, H + 1.8);
+              P.bezierCurveTo(sd * 4.05, H + 2.55, sd * 3.55, H + 3.55, sd * 2.55, H + 3.55);
+              P.bezierCurveTo(sd * 1.6, H + 3.8, sd * 0.7, H + 3.45, 0, H + 3.05); P.closePath(); };
+            [-1, 1].forEach(sd => { ms(sd); const mg = P.createLinearGradient(0, H + 1.6, 0, H + 4); mg.addColorStop(0, "#7a5532"); mg.addColorStop(0.55, "#553820"); mg.addColorStop(1, "#33210f");
+              P.fillStyle = mg; P.fill(); P.strokeStyle = "#24170b"; P.lineWidth = 0.16; P.stroke();
+              P.save(); ms(sd); P.clip(); P.strokeStyle = "rgba(255,225,180,0.32)"; P.lineWidth = 0.11;
+              for (let k = 0; k < 9; k++){ const x = sd * (0.3 + k * 0.42); P.beginPath(); P.moveTo(x, H + 1.9); P.quadraticCurveTo(x + sd * 0.35, H + 2.8, x + sd * 0.2, H + 3.8); P.stroke(); }
+              P.restore(); });
+          }
+          // big chrome-silver aviators: teardrop lenses, thin silver wire frame, double bridge, a glint that slides across
+          const lens = (sd) => { P.beginPath(); P.moveTo(sd * 0.28, H - 1.1); P.quadraticCurveTo(sd * 2.1, H - 1.5, sd * 3.75, H - 1.05);
+            P.quadraticCurveTo(sd * 4.05, H + 0.9, sd * 2.9, H + 1.8); P.quadraticCurveTo(sd * 1.5, H + 2.25, sd * 0.6, H + 1.3);
+            P.quadraticCurveTo(sd * 0.22, H + 0.4, sd * 0.28, H - 1.1); P.closePath(); };
+          [-1, 1].forEach(sd => {
+            lens(sd); const g = P.createLinearGradient(0, H - 1.5, 0, H + 2.4);
+            if (o.lensTint === "green"){   // shiny green mirror: bright lime catch at the top, deep emerald band, glowing green below
+              g.addColorStop(0, "#eaffd0"); g.addColorStop(0.18, "#8fe36a"); g.addColorStop(0.4, "#2f9a3e"); g.addColorStop(0.5, "#0f4a22");
+              g.addColorStop(0.64, "#2a8a3a"); g.addColorStop(0.86, "#7fdc66"); g.addColorStop(1, "#3f9a40");
+            } else {
+              g.addColorStop(0, "#fbfcfd"); g.addColorStop(0.22, "#c9d0d6"); g.addColorStop(0.42, "#6f7a84"); g.addColorStop(0.5, "#4a535c");
+              g.addColorStop(0.62, "#9aa4ad"); g.addColorStop(0.85, "#e3e8ec"); g.addColorStop(1, "#b5bdc4");
+            }
+            P.fillStyle = g; P.fill();
+            P.save(); lens(sd); P.clip();
+            const gl = ((t * 0.35 + (sd > 0 ? 0.12 : 0)) % 1.6) * 9 - 5;
+            P.fillStyle = "rgba(255,255,255,0.7)"; P.beginPath(); P.moveTo(gl, H - 2); P.lineTo(gl + 0.9, H - 2); P.lineTo(gl - 0.6, H + 2.6); P.lineTo(gl - 1.5, H + 2.6); P.closePath(); P.fill();
+            P.fillStyle = "rgba(255,255,255,0.85)"; P.beginPath(); P.ellipse(sd * 1.6, H - 0.55, 0.75, 0.22, -0.25 * sd, 0, T); P.fill();
+            P.restore();
+            lens(sd); P.strokeStyle = "#eef1f4"; P.lineWidth = 0.32; P.stroke();
+            lens(sd); P.strokeStyle = "rgba(60,66,72,0.6)"; P.lineWidth = 0.1; P.stroke();
+          });
+          P.strokeStyle = "#e7eaed"; P.lineWidth = 0.3; P.beginPath();
+          P.moveTo(-0.35, H - 1.05); P.lineTo(0.35, H - 1.05); P.stroke();
+          return;
+        }
+        if (o.shadesStyle === "none"){
+          P.fillStyle = W; P.beginPath(); P.ellipse(-1.7, H + 0.15, 0.6, 0.55, 0, 0, T); P.ellipse(1.7, H + 0.15, 0.6, 0.55, 0, 0, T); P.fill();
+          P.strokeStyle = W; P.lineWidth = 0.7; P.beginPath(); P.moveTo(-2.7, H - 0.9); P.lineTo(-0.9, H - 0.75); P.moveTo(0.9, H - 0.75); P.lineTo(2.7, H - 0.9); P.stroke();
+          return;
+        }
+        // wraparound tactical sunglasses: one dark curved shield
+        const shades = () => { P.beginPath(); P.moveTo(-4.3, H - 0.5); P.quadraticCurveTo(0, H - 1.35, 4.3, H - 0.5); P.quadraticCurveTo(4.1, H + 1.1, 2.8, H + 1.2); P.quadraticCurveTo(1.6, H + 1.25, 0.6, H + 0.55); P.quadraticCurveTo(0, H + 0.3, -0.6, H + 0.55); P.quadraticCurveTo(-1.6, H + 1.25, -2.8, H + 1.2); P.quadraticCurveTo(-4.1, H + 1.1, -4.3, H - 0.5); P.closePath(); };
+        const sg = P.createLinearGradient(0, H - 1.2, 0, H + 1.3);
+        if (o.shadesStyle === "silver"){ sg.addColorStop(0, "#5c636b"); sg.addColorStop(0.3, "#c9d0d6"); sg.addColorStop(0.5, "#f4f7f9"); sg.addColorStop(0.62, "#8e979f"); sg.addColorStop(1, "#3c4248"); }
+        else if (o.shadesStyle === "mirror"){ sg.addColorStop(0, "#1b3b6e"); sg.addColorStop(0.35, "#3f8fd6"); sg.addColorStop(0.55, "#9fe3ff"); sg.addColorStop(0.75, "#f0a040"); sg.addColorStop(1, "#7a3a12"); }
+        else { sg.addColorStop(0, "#0b0c0e"); sg.addColorStop(0.6, "#1f2329"); sg.addColorStop(1, "#3b4450"); }
+        shades(); P.fillStyle = sg; P.fill(); P.strokeStyle = "#050506"; P.lineWidth = 0.25; P.stroke();
+        P.fillStyle = "rgba(255,255,255," + (o.shadesStyle === "mirror" || o.shadesStyle === "silver" ? 0.85 : 0.55) + ")"; P.beginPath(); P.ellipse(-2.4, H - 0.3, 1.1, 0.22, -0.12, 0, T); P.fill();
+        if (o.shadesStyle === "mirror" || o.shadesStyle === "silver"){ const gl = (Math.sin(t * 1.3) * 0.5 + 0.5) * 7 - 3.5; P.save(); shades(); P.clip(); P.fillStyle = "rgba(255,255,255,0.55)"; P.beginPath(); P.moveTo(gl - 0.4, H - 1.4); P.lineTo(gl + 0.3, H - 1.4); P.lineTo(gl - 0.6, H + 1.4); P.lineTo(gl - 1.3, H + 1.4); P.closePath(); P.fill(); P.restore(); }
+        P.fillStyle = "rgba(255,255,255,0.3)"; P.beginPath(); P.ellipse(2.2, H - 0.35, 0.7, 0.15, 0.12, 0, T); P.fill();
+      }
+    };
+    // ---- the sergeant (shared) ----
+    const sergeant = (back, hx0, hy0) => {
+      P.save(); P.translate(hx0, hy0);
+      P.strokeStyle = W; P.lineWidth = 2;
+      P.beginPath(); P.moveTo(0, -0.6); P.lineTo(0, -4.6); P.stroke();
+      const sal = back ? 0 : (o.salute || 0), se = sal * sal * (3 - 2 * sal);
+      P.beginPath(); P.moveTo(0, -3.8); P.lineTo(-3.8, -2); P.lineTo(-3.9, -0.4); P.stroke();
+      const ex = 3.6 + se * 0.4, ey = -2 - se * 5.4, hx = 3.9 - se * 1.9, hy = -0.4 - se * 11.6;
+      P.beginPath(); P.moveTo(0, -3.8); P.lineTo(ex, ey); P.lineTo(hx, hy); P.stroke();
+      const H = -9.6;
+      P.beginPath(); P.arc(0, H, 4.2, 0, T); P.stroke();
+      if (!back && !o.goggDown && !o.shades && !o.eyes && !o.modern){ P.lineWidth = 0.8; P.beginPath(); P.moveTo(-2.4, H + 0.1); P.lineTo(-0.8, H + 0.35); P.moveTo(0.8, H + 0.35); P.lineTo(2.4, H + 0.1); P.stroke();
+        if (o.stache){ P.beginPath(); P.moveTo(-1.1, H + 3.25); P.quadraticCurveTo(0, H + 3.7, 1.2, H + 3.2); P.stroke(); } else { P.beginPath(); P.moveTo(-1.6, H + 2); P.quadraticCurveTo(0, H + 2.9, 1.7, H + 1.8); P.stroke(); } }
+      if (!back && o.stache){
+        // a thick, brushy military mustache, in his helmet's dark brown, bristling a little
+        const ms = (sd) => { P.beginPath(); P.moveTo(0, H + 1.60); P.quadraticCurveTo(sd * 1.5, H + 0.85, sd * 3.3, H + 1.65); P.quadraticCurveTo(sd * 4.0, H + 2.35, sd * 3.1, H + 3.25);
+          P.quadraticCurveTo(sd * 1.6, H + 2.75, 0, H + 3.05); P.closePath(); };
+        [-1, 1].forEach(sd => { P.save(); if (o.eyes && sd > 0){ P.translate(0, H + 1.6); P.rotate(-0.2); P.translate(0, -(H + 1.6)); } ms(sd); const mg = P.createLinearGradient(0, H + 1.3, 0, H + 3.2); mg.addColorStop(0, "#6b4a2b"); mg.addColorStop(1, "#3b2715"); P.fillStyle = mg; P.fill();
+          P.strokeStyle = "#24170b"; P.lineWidth = 0.18; P.stroke();
+          P.strokeStyle = "rgba(255,225,180,0.4)"; P.lineWidth = 0.12; for (let k = 0; k < 6; k++){ const x = sd * (0.4 + k * 0.5); P.beginPath(); P.moveTo(x, H + 1.6 + k * 0.05); P.lineTo(x + sd * 0.2, H + 2.75); P.stroke(); }
+          if (o.eyes && sd > 0){ P.strokeStyle = W; P.lineWidth = 0.7; P.beginPath(); P.moveTo(3.2, H + 2.55); P.quadraticCurveTo(3.55, H + 2.35, 3.5, H + 1.95); P.stroke(); }
+          P.restore(); });
+      }
+      if (!back && o.facePaint){
+        [[-1, 1], [1, 1]].forEach(([sd]) => { P.lineWidth = 0.55; P.strokeStyle = "rgba(38,50,22,0.95)"; P.beginPath(); P.moveTo(sd * 1.2, H + 1.1); P.lineTo(sd * 3.2, H + 0.7); P.stroke();
+          P.strokeStyle = "rgba(20,20,18,0.95)"; P.beginPath(); P.moveTo(sd * 1.5, H + 1.7); P.lineTo(sd * 3.3, H + 1.4); P.stroke(); });
+        P.strokeStyle = "rgba(38,50,22,0.9)"; P.lineWidth = 0.45; P.beginPath(); P.moveTo(-0.5, H - 0.3); P.lineTo(0.5, H - 0.3); P.stroke();
+      }
+      if (!back && o.eyes){
+        P.strokeStyle = W; P.fillStyle = W; P.lineWidth = 0.8;
+        if (o.eyes === "brow"){   // stern: heavy brows angled down, narrow eyes
+          P.lineWidth = 0.95; P.beginPath(); P.moveTo(-2.9, H - 1.1); P.lineTo(-0.7, H - 0.45); P.moveTo(0.7, H - 0.45); P.lineTo(2.9, H - 1.1); P.stroke();
+          P.beginPath(); P.ellipse(-1.75, H + 0.25, 0.75, 0.32, 0, 0, T); P.ellipse(1.75, H + 0.25, 0.75, 0.32, 0, 0, T); P.fill();
+        } else if (o.eyes === "dots"){   // determined: solid dot eyes, one brow cocked up
+          P.beginPath(); P.arc(-1.7, H + 0.2, 0.62, 0, T); P.arc(1.7, H + 0.2, 0.62, 0, T); P.fill();
+          P.lineWidth = 0.75; P.beginPath(); P.moveTo(-2.8, H - 0.9); P.lineTo(-0.8, H - 0.6); P.moveTo(0.8, H - 1.05); P.quadraticCurveTo(1.8, H - 1.9, 2.9, H - 1.4); P.stroke();
+        } else {   // skeptical: one eye open wide, the other squinted, brow up over the open one
+          P.beginPath(); P.arc(1.75, H + 0.15, 0.78, 0, T); P.fill();
+          P.lineWidth = 0.8; P.beginPath(); P.moveTo(-2.6, H + 0.25); P.lineTo(-0.9, H + 0.15); P.stroke();
+          P.lineWidth = 0.7; P.beginPath(); P.moveTo(-2.7, H - 0.6); P.lineTo(-0.9, H - 0.35); P.moveTo(0.8, H - 1.0); P.quadraticCurveTo(1.8, H - 1.9, 2.9, H - 1.35); P.stroke();
+        }
+      }
+      if (!back && o.shades){
+        // the smile still shows under the shades
+        P.lineWidth = 0.8; P.strokeStyle = W;
+        if (o.stache){ P.beginPath(); P.moveTo(-1.1, H + 3.25); P.quadraticCurveTo(0, H + 3.7, 1.2, H + 3.2); P.stroke(); }
+        else { P.beginPath(); P.moveTo(-1.6, H + 2); P.quadraticCurveTo(0, H + 2.9, 1.7, H + 1.8); P.stroke(); }
+      }
+      if (!back && o.goggDown){ P.lineWidth = 0.8; P.beginPath(); P.moveTo(-1.9, H + 2.2); P.quadraticCurveTo(0, H + 3.2, 2, H + 2); P.stroke(); }
+      if (o.modern){ modernHead(back, H); P.restore(); return; }
+      P.save(); if (o.eyes) P.translate(0, -0.8);
+      const dome = () => { P.beginPath(); P.moveTo(-5.2, H - 0.8); P.quadraticCurveTo(-5.2, H - 6.7, 0, H - 6.7); P.quadraticCurveTo(5.2, H - 6.7, 5.2, H - 0.8); P.closePath(); };
+      const hg = P.createRadialGradient(-1.2, H - 3.4, 0.3, 0, H - 1.6, 5.8); hg.addColorStop(0, OL_LL); hg.addColorStop(0.55, OL); hg.addColorStop(1, OL_D);
+      dome(); P.fillStyle = hg; P.fill(); P.strokeStyle = OL_DD; P.lineWidth = 0.35; P.stroke();
+      P.save(); dome(); P.clip(); P.strokeStyle = "rgba(30,36,14,0.35)"; P.lineWidth = 0.15;
+      for (let k = -6; k <= 6; k += 1.3){ P.beginPath(); P.moveTo(k, H - 7); P.lineTo(k + 5, H); P.moveTo(k, H - 7); P.lineTo(k - 5, H); P.stroke(); }
+      P.restore();
+      P.fillStyle = OL_D; P.beginPath(); P.roundRect(-5.6, H - 1.3, 11.2, 0.95, 0.45); P.fill();
+      P.fillStyle = "rgba(255,255,255,0.25)"; P.beginPath(); P.ellipse(-1.7, H - 5, 2.2, 0.55, -0.2, 0, T); P.fill();
+      P.restore();
+      const GY = o.goggDown ? H + 0.1 : H - 3.2;
+      if (!o.shades && !o.noGoggles){
+      P.fillStyle = "#5a3d22"; if (o.goggDown){ P.beginPath(); P.moveTo(-4.3, GY - 0.5); P.quadraticCurveTo(0, GY - 1.1, 4.3, GY - 0.5); P.lineTo(4.2, GY + 0.15); P.quadraticCurveTo(0, GY - 0.45, -4.2, GY + 0.15); P.closePath(); P.fill(); } else P.fillRect(-4.6, H - 3.5, 9.2, 0.6);
+      if (!back){ const GR = o.goggDown ? 1.5 : 1.25; [-1.7, 1.7].forEach(gx => { const gg = P.createRadialGradient(gx - 0.3, GY - 0.3, 0.1, gx, GY, GR); gg.addColorStop(0, "#d6f2ff"); gg.addColorStop(0.5, "#4f9fcc"); gg.addColorStop(1, "#1d4f70");
+        P.fillStyle = "#2b2b2b"; P.beginPath(); P.arc(gx, GY, GR, 0, T); P.fill(); P.fillStyle = "#8a8f94"; P.beginPath(); P.arc(gx, GY, GR * 0.86, 0, T); P.fill(); P.fillStyle = gg; P.beginPath(); P.arc(gx, GY, GR * 0.74, 0, T); P.fill();
+        P.fillStyle = "rgba(255,255,255,0.85)"; P.beginPath(); P.ellipse(gx - GR * 0.3, GY - GR * 0.3, GR * 0.22, GR * 0.13, -0.6, 0, T); P.fill(); });
+        P.fillStyle = "#2b2b2b"; P.fillRect(-0.4, GY - 0.25, 0.8, 0.5); }
+      else { P.fillStyle = "#b08a3a"; P.fillRect(-0.5, H - 3.6, 1, 0.8); }
+      }
+      if (o.shades && !back){
+        // aviator sunglasses: gold wire frame, dark teardrop lenses with a sky-blue sheen and a glint
+        const lens = (sd) => { P.beginPath(); P.moveTo(sd * 0.35, H - 0.4); P.quadraticCurveTo(sd * 1.9, H - 0.9, sd * 3.3, H - 0.4); P.quadraticCurveTo(sd * 3.5, H + 1.4, sd * 2.2, H + 1.6); P.quadraticCurveTo(sd * 0.6, H + 1.5, sd * 0.35, H - 0.4); P.closePath(); };
+        [-1, 1].forEach(sd => { lens(sd); const lg2 = P.createLinearGradient(0, H - 0.8, 0, H + 1.6); lg2.addColorStop(0, "#1a1d24"); lg2.addColorStop(0.55, "#2c3a4c"); lg2.addColorStop(1, "#5a7896");
+          P.fillStyle = lg2; P.fill(); P.strokeStyle = "#d4af4a"; P.lineWidth = 0.28; P.stroke();
+          P.fillStyle = "rgba(255,255,255,0.75)"; P.beginPath(); P.ellipse(sd * 1.4, H - 0.05, 0.55, 0.18, -0.4 * sd, 0, T); P.fill(); });
+        P.strokeStyle = "#d4af4a"; P.lineWidth = 0.28; P.beginPath(); P.moveTo(-0.4, H - 0.35); P.quadraticCurveTo(0, H - 0.65, 0.4, H - 0.35); P.moveTo(-3.3, H - 0.4); P.lineTo(-4.1, H - 0.6); P.moveTo(3.3, H - 0.4); P.lineTo(4.1, H - 0.6); P.stroke();
+      }
+      P.restore();
+    };
+
+    if (view === "side"){
+      P.save(); P.translate(-kick * 0.8, 0);
+      flag(-10.4, 3.4, 1);
+      exhaust(-11.5, 6, -1);
+      const run = () => { P.beginPath(); P.moveTo(-10, 9.4); P.lineTo(10.2, 9.4); P.arc(10.2, 12.1, 2.7, -Math.PI / 2, Math.PI / 2); P.lineTo(-10, 14.8); P.arc(-10, 12.1, 2.7, Math.PI / 2, Math.PI * 1.5); P.closePath(); };
+      run(); P.fillStyle = "#1f2124"; P.fill();
+      P.save(); run(); P.clip();
+      const off = o.walk ? (t * 9) % 1.5 : 0;
+      for (let x = -14 + off; x < 14; x += 1.5){ P.fillStyle = "#43474d"; P.fillRect(x, 9.4, 0.85, 0.75); P.fillRect(x - 0.6, 14.05, 0.85, 0.75); P.fillStyle = "#5a5f66"; P.fillRect(x, 9.4, 0.85, 0.2); }
+      P.restore();
+      const wheel = (wx, wy, r, hub) => { const g = P.createRadialGradient(wx - r * 0.3, wy - r * 0.3, 0.1, wx, wy, r); g.addColorStop(0, "#a6aca8"); g.addColorStop(0.7, "#5d625e"); g.addColorStop(1, "#383c3a"); P.fillStyle = g; P.beginPath(); P.arc(wx, wy, r, 0, T); P.fill();
+        P.strokeStyle = "#2b2f2d"; P.lineWidth = 0.18; P.beginPath(); P.arc(wx, wy, r * 0.7, 0, T); P.stroke();
+        P.save(); P.translate(wx, wy); P.rotate(o.walk ? t * 9 / r : 0); P.fillStyle = "#2c302e"; P.beginPath(); P.arc(0, 0, r * 0.3, 0, T); P.fill();
+        P.fillStyle = "#7c827e"; for (let k = 0; k < hub; k++){ P.rotate(T / hub); P.beginPath(); P.arc(0, -r * 0.5, 0.18, 0, T); P.fill(); } P.restore(); };
+      [-6.4, -2.4, 1.6, 5.6].forEach(x => wheel(x, 12.3, 1.75, 6));
+      wheel(-10, 12.1, 1.6, 8); wheel(10.2, 12.1, 1.5, 5);
+      [-4.4, 3.6].forEach(x => wheel(x, 10.05, 0.55, 3));
+      P.fillStyle = lg(8.5, 10.4, OL_L, OL, OL_D); P.beginPath(); P.moveTo(-12, 8.5); P.lineTo(12.2, 8.5); P.lineTo(11.6, 10.4); P.lineTo(-11.6, 10.4); P.closePath(); P.fill();
+      P.strokeStyle = OL_DD; P.lineWidth = 0.3; P.stroke();
+      P.strokeStyle = "rgba(20,24,10,0.5)"; P.lineWidth = 0.18; [-6, 0, 6].forEach(x => { P.beginPath(); P.moveTo(x, 8.6); P.lineTo(x, 10.3); P.stroke(); });
+      rivets(-11, 11, 9.05, 1.1);
+      P.fillStyle = RUST; P.beginPath(); P.ellipse(-8, 10, 1.4, 0.4, 0, 0, T); P.fill(); P.beginPath(); P.ellipse(7, 9.9, 1, 0.35, 0, 0, T); P.fill();
+      P.save(); P.translate(0, bob);
+      const hull = () => { P.beginPath(); P.moveTo(-11.6, 8.6); P.lineTo(-11.4, 4.6); P.quadraticCurveTo(-11, 3.6, -9.6, 3.6); P.lineTo(7.8, 3.6); P.lineTo(12, 6.6); P.lineTo(12, 8.6); P.closePath(); };
+      hull(); P.fillStyle = lg(3.6, 8.6, OL_LL, OL, OL_D); P.fill(); P.strokeStyle = OL_DD; P.lineWidth = 0.35; P.stroke();
+      P.save(); hull(); P.clip();
+      P.strokeStyle = "rgba(20,24,10,0.45)"; P.lineWidth = 0.2; P.beginPath(); P.moveTo(7.8, 3.6); P.lineTo(7.8, 8.6); P.moveTo(-3, 3.6); P.lineTo(-3, 8.6); P.stroke();
+      P.strokeStyle = "rgba(255,255,230,0.3)"; P.lineWidth = 0.2; P.beginPath(); P.moveTo(-11, 3.9); P.lineTo(7.6, 3.9); P.lineTo(11.6, 6.6); P.stroke();
+      P.fillStyle = "rgba(80,60,30,0.4)"; for (let i = 0; i < 9; i++){ P.beginPath(); P.arc(-10 + i * 2.6 + Math.sin(i * 7) * 0.8, 8.2 - (i % 3) * 0.3, 0.35 + (i % 2) * 0.25, 0, T); P.fill(); }
+      P.restore();
+      if (o.camo){ P.save(); hull(); P.clip(); camoBlots(-12, 3, 24, 6); P.restore(); }
+      rivets(-10.4, 6.8, 4.5, 1.15);
+      P.fillStyle = "rgba(240,236,220,0.85)"; P.font = "bold 1.5px 'Courier New', monospace"; P.textAlign = "center"; P.save(); P.translate(3.6, 7.3); if (o.flip) P.scale(-1, 1); P.fillText("07", 0, 0); P.restore();
+      star(-6, 6.3, 1.4, "rgba(242,238,224,0.92)"); P.strokeStyle = "rgba(242,238,224,0.6)"; P.lineWidth = 0.2; P.beginPath(); P.arc(-6, 6.3, 1.75, 0, T); P.stroke();
+      P.fillStyle = "#2b2e31"; P.beginPath(); P.roundRect(10.1, 4.5, 1.3, 1.2, 0.3); P.fill();
+      const hl = P.createRadialGradient(10.6, 5, 0.05, 10.75, 5.1, 0.55); hl.addColorStop(0, "#fffbe0"); hl.addColorStop(1, "#c9b56a"); P.fillStyle = hl; P.beginPath(); P.arc(10.75, 5.1, 0.45, 0, T); P.fill();
+      P.strokeStyle = "#2b2e31"; P.lineWidth = 0.22; P.beginPath(); P.moveTo(11.5, 4.5); P.lineTo(11.5, 5.8); P.stroke();
+      P.lineWidth = 0.35; P.beginPath(); P.arc(12.1, 7.9, 0.5, -Math.PI / 2, Math.PI / 2); P.stroke();
+      for (let i = 0; i < 3; i++){ P.fillStyle = "#2f3236"; P.fillRect(8.3 + i * 0.75, 6.3 - i * 0.5, 0.6, 1.4); P.fillStyle = "#4b5056"; P.fillRect(8.3 + i * 0.75, 6.3 - i * 0.5, 0.6, 0.3); }
+      P.fillStyle = lg(1.2, 3.7, "#7d8f44", "#5c6b2f", "#3f4a20"); P.beginPath(); P.roundRect(-10.6, 1.2, 2.2, 2.5, 0.25); P.fill(); P.strokeStyle = OL_DD; P.lineWidth = 0.2; P.stroke();
+      P.strokeStyle = "rgba(20,24,10,0.6)"; P.lineWidth = 0.15; P.beginPath(); P.moveTo(-10.4, 1.6); P.lineTo(-8.6, 3.4); P.moveTo(-8.6, 1.6); P.lineTo(-10.4, 3.4); P.stroke();
+      P.strokeStyle = "#7a5a32"; P.lineWidth = 0.35; P.beginPath(); P.moveTo(-7.8, 3.45); P.lineTo(-3.6, 3.45); P.stroke(); P.fillStyle = "#666b70"; P.beginPath(); P.moveTo(-3.6, 3.1); P.lineTo(-2.4, 3.2); P.lineTo(-2.6, 3.8); P.lineTo(-3.6, 3.8); P.closePath(); P.fill();
+      P.fillStyle = "#2a2c2f"; P.beginPath(); P.roundRect(-11.9, 4.8, 0.9, 2.2, 0.3); P.fill();
+      // turret
+      P.save(); P.translate(0.4, 3.2);
+      const rec = kick * 1.6;
+      P.fillStyle = lg(-2.4, 0.4, OL_L, OL, OL_D); P.beginPath(); P.roundRect(4.2, -2.2, 2.2, 2.2, 0.6); P.fill(); P.strokeStyle = OL_DD; P.lineWidth = 0.25; P.stroke();
+      P.fillStyle = lg(-1.6, -0.2, OL_LL, OL, OL_D); P.beginPath(); P.roundRect(5.6 - rec, -1.7, 14.4, 1.5, 0.5); P.fill(); P.strokeStyle = OL_DD; P.lineWidth = 0.22; P.stroke();
+      P.fillStyle = OL_D; P.beginPath(); P.roundRect(11.2 - rec, -1.95, 1.6, 1.9, 0.4); P.fill();
+      P.fillStyle = "#2a2d23"; P.beginPath(); P.roundRect(19.4 - rec, -2.05, 1.9, 2.2, 0.4); P.fill();
+      P.fillStyle = "#111"; P.fillRect(19.8 - rec, -2.05, 0.3, 2.2); P.fillRect(20.6 - rec, -2.05, 0.3, 2.2);
+      const tur = () => { P.beginPath(); P.moveTo(-5.6, 0.6); P.lineTo(-6, -1.6); P.quadraticCurveTo(-5.6, -3.6, -2.6, -3.8); P.lineTo(3.2, -3.8); P.quadraticCurveTo(5.6, -3.4, 5.4, 0.6); P.closePath(); };
+      const tg = P.createRadialGradient(-1.5, -3, 0.5, 0, -1, 7); tg.addColorStop(0, OL_LL); tg.addColorStop(0.55, OL); tg.addColorStop(1, OL_D);
+      tur(); P.fillStyle = tg; P.fill(); P.strokeStyle = OL_DD; P.lineWidth = 0.3; P.stroke();
+      if (o.camo){ P.save(); tur(); P.clip(); camoBlots(-6.5, -4.5, 13, 5.5); P.restore(); }
+      P.save(); tur(); P.clip(); P.strokeStyle = "rgba(20,24,10,0.4)"; P.lineWidth = 0.18; P.beginPath(); P.moveTo(-6, -0.6); P.lineTo(5.6, -0.6); P.stroke(); P.restore();
+      rivets(-4.8, 4, -0.15, 1.1);
+      for (let i = 0; i < 3; i++){ P.fillStyle = "#2f3236"; P.beginPath(); P.roundRect(-5.4 + i * 0.7, -3.4 - i * 0.05, 0.55, 0.9, 0.15); P.fill(); }
+      P.fillStyle = "#2b2e31"; P.fillRect(2.6, -4.6, 1.2, 0.9); P.fillStyle = "#6fb3d6"; P.fillRect(2.75, -4.45, 0.9, 0.35);
+      P.fillStyle = OL_DD; P.beginPath(); P.ellipse(-0.4, -3.85, 2.9, 0.7, 0, 0, T); P.fill();
+      P.fillStyle = lg(-5.6, -3.6, OL_L, OL, OL_D); P.beginPath(); P.ellipse(-3.6, -4.9, 2.2, 0.75, -0.5, 0, T); P.fill(); P.strokeStyle = OL_DD; P.lineWidth = 0.2; P.stroke();
+      P.restore();
+      sergeant(false, -0.2, 0.2);
+      // the blast
+      if (bl > 0){
+        const mx = 21.9, my = 2.1;
+        if (bl < 0.18){ const f = bl / 0.18; P.save(); P.globalCompositeOperation = "lighter";
+          const fg = P.createRadialGradient(mx, my, 0, mx, my, 4 + f * 3); fg.addColorStop(0, "rgba(255,250,210,0.95)"); fg.addColorStop(0.35, "rgba(255,180,60,0.8)"); fg.addColorStop(1, "rgba(255,100,20,0)");
+          P.fillStyle = fg; P.beginPath(); P.arc(mx, my, 4 + f * 3, 0, T); P.fill(); P.restore();
+          P.fillStyle = "rgba(255,240,180,0.9)"; P.beginPath(); for (let i = 0; i < 12; i++){ const a = i / 12 * T, rr = i % 2 ? 1.2 : 3.6 + f * 2; P.lineTo(mx + 1 + Math.cos(a) * rr * 1.3, my + Math.sin(a) * rr * 0.7); } P.closePath(); P.fill(); }
+        for (let i = 0; i < 9; i++){ const s0 = (i % 3) * 0.04, f = Math.max(0, Math.min(1, (bl - s0) / (1 - s0)));
+          if (f <= 0) continue;
+          const x = mx + 1.5 + f * (3 + i * 1.1) + Math.sin(i * 2.3) * 1.5, y = my + Math.sin(i * 1.7) * 1.5 - f * (1.5 + (i % 4) * 0.9), r = 1.4 + f * (3 + (i % 3));
+          smoke(x, y, r, 0.6 * (1 - f) * (f < 0.1 ? f * 10 : 1)); }
+        for (let i = 0; i < 4; i++){ const f = Math.min(1, bl * 1.6); smoke(-4 + i * 5, 14.5 - f * 1.5, 1 + f * 2, 0.35 * (1 - bl)); }
+      }
+      P.restore();
+      P.restore();
+    } else {
+      const front = view === "front";
+      if (!front){ exhaust(-4.5, 4.2, -0.3); exhaust(4.5, 4.2, 0.3); }
+      [-1, 1].forEach(sd => {
+        const x0 = sd * 11.9;
+        P.fillStyle = "#1f2124"; P.beginPath(); P.roundRect(x0 - 2.6, 6.6, 5.2, 8.4, 1.6); P.fill();
+        P.save(); P.beginPath(); P.roundRect(x0 - 2.6, 6.6, 5.2, 8.4, 1.6); P.clip();
+        const off = o.walk ? ((t * 9) % 1.4) * (front ? 1 : -1) : 0;
+        for (let y = 5.2 + off; y < 16; y += 1.4){ P.fillStyle = "#43474d"; P.fillRect(x0 - 2.6, y, 5.2, 0.7); P.fillStyle = "#5a5f66"; P.fillRect(x0 - 2.6, y, 5.2, 0.18); }
+        P.restore();
+        const wy = 9.3; const g = P.createRadialGradient(x0 - 0.4, wy - 0.4, 0.1, x0, wy, 1.6); g.addColorStop(0, "#a6aca8"); g.addColorStop(1, "#45494a");
+        P.fillStyle = g; P.beginPath(); P.arc(x0, wy, 1.5, 0, T); P.fill(); P.fillStyle = "#2c302e"; P.beginPath(); P.arc(x0, wy, 0.5, 0, T); P.fill();
+        P.fillStyle = lg(6, 7.2, OL_L, OL, OL_D); P.beginPath(); P.roundRect(x0 - 3, 6, 6, 1.3, 0.4); P.fill(); P.strokeStyle = OL_DD; P.lineWidth = 0.25; P.stroke();
+      });
+      P.save(); P.translate(0, bob);
+      const face = () => { P.beginPath(); P.moveTo(-9.4, 14.2); P.lineTo(-9.4, 6.4); P.lineTo(-8.4, 3.4); P.lineTo(8.4, 3.4); P.lineTo(9.4, 6.4); P.lineTo(9.4, 14.2); P.closePath(); };
+      face(); P.fillStyle = lg(3.4, 14.2, OL_LL, OL, OL_D); P.fill(); P.strokeStyle = OL_DD; P.lineWidth = 0.35; P.stroke();
+      P.save(); face(); P.clip();
+      P.strokeStyle = "rgba(20,24,10,0.45)"; P.lineWidth = 0.2; P.beginPath(); P.moveTo(-9.4, 7); P.lineTo(9.4, 7); P.stroke();
+      P.strokeStyle = "rgba(255,255,230,0.3)"; P.beginPath(); P.moveTo(-8.2, 3.7); P.lineTo(8.2, 3.7); P.stroke();
+      P.fillStyle = "rgba(80,60,30,0.4)"; for (let i = 0; i < 6; i++){ P.beginPath(); P.arc(-7.6 + i * 3, 13.4 - (i % 2) * 0.5, 0.4, 0, T); P.fill(); }
+      P.restore();
+      if (o.camo){ P.save(); face(); P.clip(); camoBlots(-10, 3, 20, 11.5); P.restore(); }
+      rivets(-8.4, 8.4, 7.6, 1.68);
+      if (front){
+        [-6.9, 6.9].forEach(x => { P.fillStyle = "#2b2e31"; P.beginPath(); P.roundRect(x - 0.9, 4.3, 1.8, 1.5, 0.4); P.fill();
+          const hl = P.createRadialGradient(x - 0.2, 4.9, 0.05, x, 5.05, 0.7); hl.addColorStop(0, "#fffbe0"); hl.addColorStop(1, "#c9b56a"); P.fillStyle = hl; P.beginPath(); P.arc(x, 5.05, 0.6, 0, T); P.fill(); });
+        P.fillStyle = "#1a1c1e"; P.beginPath(); P.roundRect(-1.6, 4.4, 3.2, 0.6, 0.25); P.fill();
+        star(0, 10.4, 1.9, "rgba(242,238,224,0.92)"); P.strokeStyle = "rgba(242,238,224,0.6)"; P.lineWidth = 0.22; P.beginPath(); P.arc(0, 10.4, 2.35, 0, T); P.stroke();
+        [-6.4, 6.4].forEach(x => { P.strokeStyle = "#2b2e31"; P.lineWidth = 0.4; P.beginPath(); P.arc(x, 13.4, 0.55, 0, Math.PI); P.stroke(); });
+        P.fillStyle = "rgba(240,236,220,0.85)"; P.font = "bold 1.2px 'Courier New', monospace"; P.textAlign = "center"; P.fillText("07", -6, 9.8);
+      } else {
+        for (let i = 0; i < 8; i++){ P.fillStyle = "#2a2d23"; P.fillRect(-4.8 + i * 1.25, 8, 0.7, 3.4); }
+        [-7.6, 7.6].forEach(x => { P.fillStyle = "#3a0a0a"; P.beginPath(); P.roundRect(x - 0.6, 4.3, 1.2, 0.9, 0.2); P.fill(); P.fillStyle = "#e32a2a"; P.beginPath(); P.arc(x, 4.75, 0.35, 0, T); P.fill(); });
+        [-7.5, 7.5].forEach(x => { P.fillStyle = lg(8.6, 12.6, "#7d8f44", "#5c6b2f", "#3f4a20"); P.beginPath(); P.roundRect(x - 0.9, 8.6, 1.8, 4, 0.25); P.fill(); P.strokeStyle = OL_DD; P.lineWidth = 0.2; P.stroke(); });
+        [-6, 6].forEach(x => { P.fillStyle = "#2a2c2f"; P.beginPath(); P.arc(x, 13.2, 0.55, 0, T); P.fill(); P.fillStyle = "#0e0f10"; P.beginPath(); P.arc(x, 13.2, 0.3, 0, T); P.fill(); });
+      }
+      flag(front ? 8.2 : -8.2, 2.6, front ? -1 : 1);
+      P.save(); P.translate(0, 3.2);
+      const tur = () => { P.beginPath(); P.moveTo(-7, 0.4); P.lineTo(-7.3, -1.8); P.quadraticCurveTo(-6.4, -3.9, -3, -4); P.lineTo(3, -4); P.quadraticCurveTo(6.4, -3.9, 7.3, -1.8); P.lineTo(7, 0.4); P.closePath(); };
+      const tg = P.createRadialGradient(-1.5, -3, 0.5, 0, -1, 7); tg.addColorStop(0, OL_LL); tg.addColorStop(0.55, OL); tg.addColorStop(1, OL_D);
+      tur(); P.fillStyle = tg; P.fill(); P.strokeStyle = OL_DD; P.lineWidth = 0.3; P.stroke();
+      if (o.camo){ P.save(); tur(); P.clip(); camoBlots(-7.5, -4.5, 15, 5.5); P.restore(); }
+      rivets(-6, 6, -0.3, 1.2);
+      for (let i = 0; i < 3; i++){ P.fillStyle = "#2f3236"; P.beginPath(); P.roundRect(-6.6 + i * 0.7, -3.3, 0.55, 0.9, 0.15); P.fill(); P.beginPath(); P.roundRect(4.7 + i * 0.7, -3.3, 0.55, 0.9, 0.15); P.fill(); }
+      P.fillStyle = OL_DD; P.beginPath(); P.ellipse(0, -3.9, 2.9, 0.65, 0, 0, T); P.fill();
+      P.restore();
+      sergeant(!front, 0, 0.2);
+      if (front){
+        // the gun, pointing straight at you, in front of him
+        P.save(); P.translate(0, 3.2);
+        P.fillStyle = lg(-2.6, 0.8, OL_L, OL, OL_D); P.beginPath(); P.roundRect(-3.6, -2.6, 7.2, 3.3, 1); P.fill(); P.strokeStyle = OL_DD; P.lineWidth = 0.25; P.stroke();
+        const mb = 1.65 + kick * 0.15; P.fillStyle = "#2a2d23"; P.beginPath(); P.arc(0, -0.9, mb, 0, T); P.fill();
+        P.fillStyle = "#060606"; P.beginPath(); P.arc(0, -0.9, mb * 0.55, 0, T); P.fill();
+        P.strokeStyle = "rgba(255,255,255,0.25)"; P.lineWidth = 0.18; P.beginPath(); P.arc(0, -0.9, mb, Math.PI * 1.1, Math.PI * 1.6); P.stroke();
+        P.restore();
+        if (bl > 0){
+          if (bl < 0.2){ const f = bl / 0.2; P.save(); P.globalCompositeOperation = "lighter"; const fg = P.createRadialGradient(0, 2.3, 0, 0, 2.3, 4 + f * 4);
+            fg.addColorStop(0, "rgba(255,250,210,0.95)"); fg.addColorStop(0.4, "rgba(255,170,50,0.75)"); fg.addColorStop(1, "rgba(255,100,20,0)"); P.fillStyle = fg; P.beginPath(); P.arc(0, 2.3, 4 + f * 4, 0, T); P.fill(); P.restore(); }
+          for (let i = 0; i < 9; i++){ const f = Math.max(0, Math.min(1, (bl - (i % 3) * 0.04))); const a = i / 9 * T;
+            smoke(Math.cos(a) * f * 7, 2.3 + Math.sin(a) * f * 4 - f * 2, 1.2 + f * 3, 0.55 * (1 - f)); }
+        }
+      }
+      P.restore();
+    }
+    P.restore();
+  }
+
+
+  // v5.53: Sergeant Stick: a stick in a multicam helmet, green aviators and a handlebar mustache, riding a camo tank that drives in all four
+  // directions. Every ~75 s the cannon fires (flash + smoke + a boom); now and then, standing still, he salutes.
+  const sargeIdle = { x: -1, y: -1, since: 0, boomAt: 0 };
+  const SARGE_SCALE = 0.8;   // the tank is drawn at this size around his ground line, so it fits its square
+  function sargeBoom(){
+    try { ensureAudio(); const ac = audioCtx, t0 = ac.currentTime, sr = ac.sampleRate, n = Math.floor(sr * 0.9), b = ac.createBuffer(1, n, sr), d = b.getChannelData(0);
+      let last = 0; for (let i = 0; i < n; i++){ const w = Math.random() * 2 - 1; last = (last + 0.05 * w) / 1.05; d[i] = (i < sr * 0.04 ? w * 0.6 : 0) + last * 3; }
+      const src = ac.createBufferSource(); src.buffer = b; const f = ac.createBiquadFilter(); f.type = "lowpass"; f.frequency.setValueAtTime(1400, t0); f.frequency.exponentialRampToValueAtTime(120, t0 + 0.6);
+      const g = ac.createGain(); g.gain.setValueAtTime(0.0001, t0); g.gain.linearRampToValueAtTime(0.22, t0 + 0.01); g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.85);
+      src.connect(f); f.connect(g); g.connect(ac.destination); src.start(t0); src.stop(t0 + 0.9);
+      const o = ac.createOscillator(), og = ac.createGain(); o.type = "sine"; o.frequency.setValueAtTime(85, t0); o.frequency.exponentialRampToValueAtTime(38, t0 + 0.4);
+      og.gain.setValueAtTime(0.0001, t0); og.gain.linearRampToValueAtTime(0.28, t0 + 0.015); og.gain.exponentialRampToValueAtTime(0.001, t0 + 0.5);
+      o.connect(og); og.connect(ac.destination); o.start(t0); o.stop(t0 + 0.55);
+    } catch(_){}
+  }
+  function sargePose(){
+    const now = performance.now(), t = now * 0.001;
+    const o = { modern: true, camo: true, flagStyle: "white", shadesStyle: "aviator", lensTint: "green", bigStache: true, view: "side" };   // green aviators + handlebar mustache
+    const meas = typeof skinMeasuring !== "undefined" && skinMeasuring;
+    const ck = (talkZooming && talk.cut) ? talk.cut.kind : "";
+    if (talkZooming){   // close-ups: he faces you; salutes on the good news
+      o.view = "front";
+      if (ck === "win" || ck === "beat" || ck === "life") o.salute = Math.min(1, ((t * 0.9) % 3) / 0.4);
+      return o;
+    }
+    if (fxNoSmooth){   // the picker: side view, fires every 8 s
+      const c = t % 20; if (!meas && c > 5 && c < 6.4) o.blast = (c - 5) / 1.4;
+      return o;
+    }
+    o.flagScale = 2.1;   // on the board the flag is bigger and bolder so STICKS reads
+    if (sargeIdle.x !== game.playerX || sargeIdle.y !== game.playerY){ sargeIdle.x = game.playerX; sargeIdle.y = game.playerY; sargeIdle.since = now; }
+    o.walk = now - sargeIdle.since < 450;
+    const fx0 = typeof playerFaceX !== "undefined" ? playerFaceX : 1, fy0 = typeof playerFaceY !== "undefined" ? playerFaceY : 0;
+    if (Math.abs(fy0) > Math.abs(fx0)) o.view = fy0 > 0 ? "front" : "back";
+    else { o.view = "side"; o.flip = fx0 < 0; }
+    const c = t % 75;   // v5.53: fires about once every 75 s (was 20)
+    if (o.view !== "back" && c < 1.4){ o.blast = c / 1.4; if (now - sargeIdle.boomAt > 5000 && !document.hidden){ sargeIdle.boomAt = now; sargeBoom(); } }
+    const s2 = (t + 10) % 20, still = now - sargeIdle.since > 2500;
+    if (still && o.view !== "back" && s2 < 2.4) o.salute = s2 < 0.35 ? s2 / 0.35 : s2 > 2 ? (2.4 - s2) / 0.4 : 1;
+    return o;
+  }
+  // Stinky's timing: tucks into his can every ~12 s while standing still (every 8 s in the picker)
+  const stinkyIdle = { x: -1, y: -1, since: 0, clankAt: 0 };
+  function stinkyPose(){
+    const now = performance.now(), t = now / 1000;
+    let walk = false; try { const fp = fxPlayerPos(); walk = Math.abs(fp.x - game.playerX) + Math.abs(fp.y - game.playerY) > 0.03; } catch(_){}
+    if (typeof skinMeasuring !== "undefined" && skinMeasuring) return { walk: false, tuck: 0 };   // v5.50: measure him fully out, lid up
+    if (fxNoSmooth){ const c = t % 8; return { walk: false, tuck: c < 5.4 ? 0 : c < 5.8 ? (c - 5.4) / 0.4 : c < 7.4 ? 1 : c < 7.8 ? 1 - (c - 7.4) / 0.4 : 0 }; }
+    if (stinkyIdle.x !== game.playerX || stinkyIdle.y !== game.playerY){ stinkyIdle.x = game.playerX; stinkyIdle.y = game.playerY; stinkyIdle.since = now; }
+    const c = t % 28, still = now - stinkyIdle.since > 1500;   // v5.52: every ~28 s on the board (was 12)
+    let tuck = 0; if (still && !walk) tuck = c < 24.6 ? 0 : c < 25.0 ? (c - 24.6) / 0.4 : c < 27.2 ? 1 : c < 27.6 ? 1 - (c - 27.2) / 0.4 : 0;
+    if (tuck >= 1 && now - stinkyIdle.clankAt > 3000 && !talkZooming){ stinkyIdle.clankAt = now; try { beep(320, 0.05, "square", 0.05); setTimeout(() => beep(210, 0.08, "square", 0.04), 45); } catch(_){} }
+    return { walk, tuck };
+  }
   function drawPlayer(){
     if (levelIntro.active && !fxNoSmooth && !talkZooming && !entranceDrawing){   // v2.84: your stick is on the level card; don't show a second one on the board
       fx.vx = game.playerX; fx.vy = game.playerY; return;
@@ -25466,6 +26659,13 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
                    !(game.playerX === game.holeX && game.playerY === game.holeY) && !(typeof onIsland === "function" && onIsland(game.playerX, game.playerY))) ||
                    (currentLevelTheme().name === "Mountain Stick" && creekAt(game.playerX, game.playerY) && !creekBridge(game.playerX, game.playerY) && !mtnSlide));
     const WL = 6.5;   // waterline, just below the waist
+    mysticLiftNow = 0;
+    if ((game.playerSkin || "classic") === "mystic" && !wading && !fxNoSmooth){   // v5.24: Mystic Stick floats (v5.28: not in the picker, where she lines up with the others)
+      const ft = Date.now() * 0.001, lift = 3.2 + Math.sin(ft * 1.6) * 0.9, sh = 1 - (lift - 2.3) / 3;
+      mysticLiftNow = lift;
+      ctx.fillStyle = "rgba(0,0,0," + (0.28 * sh).toFixed(3) + ")"; ctx.beginPath(); ctx.ellipse(0, 15.6, 6.5 * (0.8 + 0.2 * sh), 1.3, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.translate(0, -lift);
+    }
     if (wading){
       ctx.translate(0, 2.5 + Math.sin(Date.now() * 0.003) * 0.6);   // sit a little lower and bob
       ctx.save(); ctx.beginPath(); ctx.rect(-40, -60, 80, 60 + WL); ctx.clip();
@@ -25716,26 +26916,29 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       drawCarryDots();
     };
 
-    // v2.64 Sick Stick: a bandage for a body, stick arms and legs, a thermometer in its mouth,
+    // v2.64 Sick Stick: a bandage for a body, stick arms and legs, (v5.29: no thermometer; a queasy mouth),
     // droopy eyes, a little shiver, and a sweat drop now and then
     const drawSickBody = () => {
       const time = Date.now() * 0.001;
       const shiver = Math.sin(time * 22) * 0.35;
       const droop = Math.sin(time * 1.6) * 1.2;
       ctx.save(); ctx.translate(shiver, 0);
-      // head
+      // head (v5.31: tips back before a sneeze, snaps forward on it)
+      const _sc = (typeof skinMeasuring !== "undefined" && skinMeasuring) ? 6 : (time % 8);
+      const _tip = _sc < 1.1 ? Math.sin(_sc / 1.1 * Math.PI / 2) : _sc < 1.25 ? 1 - (_sc - 1.1) / 0.15 * 2 : _sc < 1.6 ? -1 + (_sc - 1.25) / 0.35 : 0;
+      ctx.save(); ctx.translate(0, -_tip * 1.8);   // lifts on the ah... ah..., jerks down on the CHOO
       ctx.strokeStyle = strokeBase; ctx.lineWidth = 2; ctx.lineCap = "round";
       ctx.beginPath(); ctx.arc(0, -7, 4.6, 0, Math.PI * 2); ctx.stroke();
       // droopy, half-closed eyes
       ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(-2.8, -8); ctx.lineTo(-0.9, -7.6); ctx.moveTo(0.9, -7.6); ctx.lineTo(2.8, -8); ctx.stroke();
-      // thermometer sticking out of the mouth
-      ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 2.2;
-      ctx.beginPath(); ctx.moveTo(1, -4.6); ctx.lineTo(9, -7.6); ctx.stroke();
-      ctx.strokeStyle = "#ff3b3b"; ctx.lineWidth = 0.9;
-      ctx.beginPath(); ctx.moveTo(4.5, -5.9); ctx.lineTo(9, -7.6); ctx.stroke();
-      ctx.fillStyle = "#ff3b3b"; ctx.shadowColor = "#ff3b3b"; ctx.shadowBlur = 4;
-      ctx.beginPath(); ctx.arc(9.4, -7.8, 1.9, 0, Math.PI * 2); ctx.fill(); ctx.shadowBlur = 0;
+      // v5.29: no thermometer (the bandage says it). A wobbly, queasy mouth and a faint feverish flush instead
+      if (_tip > 0.35){ ctx.fillStyle = "rgba(255,110,110,0.32)"; ctx.beginPath(); ctx.ellipse(-2.9, -5.7, 1.2, 0.7, 0, 0, Math.PI * 2); ctx.ellipse(2.9, -5.7, 1.2, 0.7, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = strokeBase; ctx.lineWidth = 0.9; ctx.beginPath(); ctx.ellipse(0, -4.2, 0.9, 0.5 + _tip * 0.9, 0, 0, Math.PI * 2); ctx.stroke(); } else {
+      ctx.fillStyle = "rgba(255,110,110,0.32)"; ctx.beginPath(); ctx.ellipse(-2.9, -5.7, 1.2, 0.7, 0, 0, Math.PI * 2); ctx.ellipse(2.9, -5.7, 1.2, 0.7, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = strokeBase; ctx.lineWidth = 0.9;
+      ctx.beginPath(); ctx.moveTo(-1.8, -4.3); ctx.quadraticCurveTo(-0.9, -5.1, 0, -4.4); ctx.quadraticCurveTo(0.9, -3.7, 1.8, -4.5); ctx.stroke(); }
+      ctx.restore();
       // bandage body
       const bx = -3.6, by = -1.8, bw = 7.2, bh = 12.4, r = 3.4;
       ctx.beginPath(); ctx.moveTo(bx + r, by); ctx.lineTo(bx + bw - r, by); ctx.arc(bx + bw - r, by + r, r, -Math.PI / 2, 0);
@@ -25748,9 +26951,18 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       ctx.fillStyle = "#b9824f";                                                         // the little air holes
       [[-1.8, 0.3], [0, 0.3], [1.8, 0.3], [-1.8, 8.6], [0, 8.6], [1.8, 8.6]].forEach(h => { ctx.beginPath(); ctx.arc(h[0], h[1], 0.35, 0, Math.PI * 2); ctx.fill(); });
       // droopy stick arms and legs
+      // v5.31: his gimmick is the sneeze. Every 8 s: head tips back (ah... ah...), then snaps forward (CHOO!) with a spray
+      const sc = (typeof skinMeasuring !== "undefined" && skinMeasuring) ? 6 : (time % 8);
+      const ahh = sc < 1.1 ? Math.sin(sc / 1.1 * Math.PI / 2) : sc < 1.25 ? 1 - (sc - 1.1) / 0.15 * 2 : sc < 1.6 ? -1 + (sc - 1.25) / 0.35 : 0;
       ctx.strokeStyle = strokeBase; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.moveTo(-3.6, 2.5); ctx.lineTo(-8.5, 6.5 + droop); ctx.moveTo(3.6, 2.5); ctx.lineTo(8.5, 6.5 - droop);
+      ctx.beginPath(); ctx.moveTo(-3.6, 2.5); ctx.lineTo(-8.5, 6.5 + droop - ahh * 1.5); ctx.moveTo(3.6, 2.5); ctx.lineTo(8.5, 6.5 - droop - ahh * 1.5);
       ctx.moveTo(-1.8, 10.6); ctx.lineTo(-5.5, 15.5); ctx.moveTo(1.8, 10.6); ctx.lineTo(5.5, 15.5); ctx.stroke();
+      if (sc > 1.1 && sc < 1.9){   // the spray
+        const f = (sc - 1.1) / 0.8;
+        for (let i = 0; i < 11; i++){ const a2 = 0.35 + i * 0.245, d = 2.5 + f * (6 + (i % 3) * 2.2);
+          ctx.fillStyle = "rgba(225,245,255," + (0.95 * (1 - f)).toFixed(3) + ")"; ctx.beginPath(); ctx.arc(Math.cos(a2) * d, -3.6 + Math.sin(a2) * d * 0.55, 0.6 + f * 0.4, 0, Math.PI * 2); ctx.fill(); }
+        if (f < 0.6){ ctx.fillStyle = "rgba(255,255,255," + (1 - f / 0.6).toFixed(3) + ")"; ctx.font = "bold 3.6px sans-serif"; ctx.textAlign = "center"; ctx.fillText("ACHOO!", 0, -12.8 - f * 1.5); }
+      }
       // a sweat drop slides down every couple of seconds
       const dp = (time % 2.4) / 2.4;
       if (dp < 0.6){ const dy = -11 + dp * 10; ctx.globalAlpha = 1 - dp / 0.6; ctx.fillStyle = "#7cc8ff";
@@ -26140,88 +27352,33 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       ctx.restore();
     };
     const drawMysticBody = () => {
-      const time = Date.now() * 0.001;
-      const RED = "#8b0a14", EDGE = "#4a0208", GOLD = "#ffd36b", hatLvl = levelHatOn();
+      const time = Date.now() * 0.001, hatLvl = levelHatOn();
       const sw = Math.sin(time * 1.3) * 0.7, sw2 = Math.sin(time * 1.3 + 0.8) * 0.5;
-      // magic moment: every 7 seconds, about 2.5 seconds of gold sparkles and mist (left out while the picker measures it)
-      const mp = (time % 7) / 7, magic = (mp < 0.36 && !(typeof skinMeasuring !== "undefined" && skinMeasuring)) ? Math.sin((mp / 0.36) * Math.PI) : 0;
-      ctx.save(); ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.shadowBlur = 0;
-      if (magic > 0){
-        // soft golden mist swirling low around it
-        for (let i = 0; i < 3; i++){
-          const a = time * 0.8 + i * 2.1, mx = Math.cos(a) * 6, my = 8 + Math.sin(a) * 2 - i * 3;
-          const mg = ctx.createRadialGradient(mx, my, 0.5, mx, my, 7);
-          mg.addColorStop(0, "rgba(255,211,107," + (0.22 * magic) + ")"); mg.addColorStop(1, "rgba(255,211,107,0)");
-          ctx.fillStyle = mg; ctx.beginPath(); ctx.arc(mx, my, 7, 0, Math.PI * 2); ctx.fill();
-        }
-      }
-      // cloak behind the body: from the shoulders down past the knees, gently swaying
-      ctx.fillStyle = RED; ctx.strokeStyle = EDGE; ctx.lineWidth = 0.8;
-      ctx.beginPath(); ctx.moveTo(-3.6, -2.2);
-      ctx.quadraticCurveTo(-7.2, 4, -7.6 + sw, 12.6);
-      ctx.quadraticCurveTo(-3.8, 11.6 + sw2, 0, 12.8); ctx.quadraticCurveTo(3.8, 11.6 - sw2, 7.6 + sw, 12.6);
-      ctx.quadraticCurveTo(7.2, 4, 3.6, -2.2); ctx.closePath(); ctx.fill(); ctx.stroke();
-      ctx.globalAlpha = 0.35; ctx.lineWidth = 0.6;                                            // a couple of folds
-      ctx.beginPath(); ctx.moveTo(-3.4, 1); ctx.quadraticCurveTo(-4.6, 6, -4.2 + sw * 0.6, 11.8);
-      ctx.moveTo(3.4, 1); ctx.quadraticCurveTo(4.6, 6, 4.2 + sw * 0.6, 11.8); ctx.stroke(); ctx.globalAlpha = 1;
-      // the normal stick body, in front of the cloak
-      ctx.strokeStyle = strokeBase; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.moveTo(0, -1.5); ctx.lineTo(0, 9);
-      ctx.moveTo(0, 2); ctx.lineTo(-5.4, 6.4 + sw2 * 0.4);
-      ctx.moveTo(0, 2); ctx.lineTo(5.4, 6.4 - sw2 * 0.4);
-      ctx.moveTo(0, 9); ctx.lineTo(-5, 15); ctx.moveTo(0, 9); ctx.lineTo(5, 15); ctx.stroke();
-      const blink = ((time % 5) / 5) > 0.965 ? 0.15 : 1;
+      const measuring = (typeof skinMeasuring !== "undefined" && skinMeasuring);   // v5.33: the picker shows her magic too (just not while measuring her size)
+      // v5.27 magic moment: every 9 s for about 2.6 s, two ribbons of light (gold and crimson) spiral up around her
+      const mp = (time % 9) / 9, magic = (mp < 0.29 && !measuring) ? Math.sin((mp / 0.29) * Math.PI) : 0;
+      if (magic > 0) mysticMagic(ctx, time, magic, false);
+      drawMystic2(ctx, time, { hoodOff: hatLvl, horn: MYSTIC_HORN });
       if (hatLvl){
-        // hood off for the level's hat: a normal head, same glowing yellow eyes
+        // hood down for the level's hat: a normal head, her golden hair, the same glowing yellow eyes
+        const blink = ((time % 5) / 5) > 0.965 ? 0.15 : 1;
+        ctx.save(); ctx.strokeStyle = strokeBase; ctx.lineWidth = 2;
         ctx.beginPath(); ctx.arc(0, -6.5, 5, 0, Math.PI * 2); ctx.stroke();
         mysticHair(true, sw, sw2);
-      } else {
-        // the hood: blood red, deep shadow inside
-        ctx.fillStyle = RED; ctx.strokeStyle = EDGE; ctx.lineWidth = 0.8;
-        ctx.beginPath(); ctx.moveTo(-6, -1.8); ctx.quadraticCurveTo(-7.2, -10, -2.4, -13);
-        ctx.quadraticCurveTo(0.2, -15.2, 1.2, -14.3); ctx.quadraticCurveTo(7.4, -10.8, 6, -1.8);
-        ctx.quadraticCurveTo(0, -0.4, -6, -1.8); ctx.closePath(); ctx.fill(); ctx.stroke();
-        // v3.17: two little maroon horns poking out through the hood, curling outward and up
-        for (const sd of [-1, 1]){
-          const bx = sd * 3.2 + 0.4, by = -11.2;
-          const hg = ctx.createLinearGradient(bx, by + 1, bx + sd * 2.6, by - 4.4);
-          hg.addColorStop(0, "#3a040c"); hg.addColorStop(0.6, "#5e0c1a"); hg.addColorStop(1, "#7d1e2e");
-          ctx.fillStyle = hg; ctx.strokeStyle = "#1e0105"; ctx.lineWidth = 0.4;
-          ctx.beginPath(); ctx.moveTo(bx - sd * 1.4, by + 0.9);
-          ctx.quadraticCurveTo(bx + sd * 3.3, by - 0.1, bx + sd * 2.7, by - 4.6);       // outer curve up to the point
-          ctx.quadraticCurveTo(bx + sd * 1.25, by - 1.1, bx + sd * 1.5, by + 1.5);       // inner curve back down
-          ctx.closePath(); ctx.fill(); ctx.stroke();
-          ctx.strokeStyle = "rgba(20,0,4,0.7)"; ctx.lineWidth = 0.3;                     // ridges
-          for (const k of [0.3, 0.55]){ const rx = bx + sd * (0.4 + k * 2.2), ry = by + 0.4 - k * 3.6;
-            ctx.beginPath(); ctx.moveTo(rx - sd * 0.55, ry + 0.25); ctx.lineTo(rx + sd * 0.55, ry - 0.2); ctx.stroke(); }
-          ctx.strokeStyle = "rgba(255,180,180,0.3)"; ctx.lineWidth = 0.3;
-          ctx.beginPath(); ctx.moveTo(bx + sd * 0.6, by - 0.2); ctx.quadraticCurveTo(bx + sd * 2.1, by - 1, bx + sd * 2.3, by - 3.8); ctx.stroke();
-        }
-        ctx.fillStyle = "#050203"; ctx.beginPath(); ctx.ellipse(0, -6.3, 3.8, 4.2, 0, 0, Math.PI * 2); ctx.fill();
-        mysticHair(false, sw, sw2);
+        ctx.fillStyle = "#ffd21f"; ctx.shadowColor = "#ffb300"; ctx.shadowBlur = 7;
+        ctx.beginPath(); ctx.ellipse(-1.45, -6.6, 0.95, 0.6 * blink, -0.12, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(1.45, -6.6, 0.95, 0.6 * blink, 0.12, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
       }
-      ctx.save();
-      ctx.fillStyle = "#ffd21f"; ctx.shadowColor = "#ffb300"; ctx.shadowBlur = 7 + magic * 5;   // eyes glow a bit brighter during the magic
-      ctx.beginPath(); ctx.ellipse(-1.45, -6.6, 0.95, 0.6 * blink, -0.12, 0, Math.PI * 2); ctx.fill();
-      ctx.beginPath(); ctx.ellipse(1.45, -6.6, 0.95, 0.6 * blink, 0.12, 0, Math.PI * 2); ctx.fill();
-      ctx.restore();
-      if (magic > 0){
-        // gold sparkles drifting up around it, twinkling
-        for (let i = 0; i < 9; i++){
-          const ph = (time * 0.55 + i / 9) % 1;
-          const sx = Math.sin(i * 2.4 + time * 0.7) * (5 + (i % 3) * 2.2), sy = 13 - ph * 26;
-          const tw = 0.5 + 0.5 * Math.sin(time * 9 + i * 1.9), a = magic * Math.sin(ph * Math.PI) * (0.5 + tw * 0.5);
-          if (a < 0.03) continue;
-          ctx.globalAlpha = a; ctx.fillStyle = i % 4 === 0 ? "#ffffff" : GOLD;
-          const r = 0.35 + tw * 0.5;
-          ctx.beginPath(); ctx.moveTo(sx, sy - r * 2.2); ctx.lineTo(sx + r * 0.6, sy - r * 0.6); ctx.lineTo(sx + r * 2.2, sy);
-          ctx.lineTo(sx + r * 0.6, sy + r * 0.6); ctx.lineTo(sx, sy + r * 2.2); ctx.lineTo(sx - r * 0.6, sy + r * 0.6);
-          ctx.lineTo(sx - r * 2.2, sy); ctx.lineTo(sx - r * 0.6, sy - r * 0.6); ctx.closePath(); ctx.fill();   // 4-point twinkle
-        }
-        ctx.globalAlpha = 1;
+      if (magic > 0) mysticMagic(ctx, time, magic, true);
+      // v5.27: now and then (only while you stand still) her true stick-figure self bursts out of the robe,
+      // and gold threads of her magic catch it and reel it back in
+      if (!measuring && !talkZooming){
+        const now = performance.now();
+        if (!fxNoSmooth && (mysticIdle.x !== game.playerX || mysticIdle.y !== game.playerY)){ mysticIdle.x = game.playerX; mysticIdle.y = game.playerY; mysticIdle.since = now; }
+        const GP = fxNoSmooth ? 13 : 28, gp = time % GP, g0 = GP - 4;   // v5.34: every 13 s in the picker, every 28 s on the board
+        if (gp > g0 && gp < g0 + 1.7 && (fxNoSmooth || now - mysticIdle.since > 1800 + (gp - g0) * 1000)) mysticGhost(ctx, time, (gp - g0) / 1.7, Math.floor(time / GP) % 2 ? 1 : -1);
       }
-      ctx.restore();
-      drawCarryDots();
     };
 
     // v2.92 Rock Stick: the lean 50s rock 'n' roll king. Glossy black pompadour with one curl hanging down,
@@ -26232,7 +27389,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     const drawRockBody = () => {
       const time = Date.now() * 0.001;
       const measuring = (typeof skinMeasuring !== "undefined" && skinMeasuring);
-      const HAIR = "#15121a", RED = "#e63946", RED_D = "#8f1d28", NECK = "#8d5a2b";
+      const HAIR = "#6b4226", RED = "#e63946", RED_D = "#8f1d28", NECK = "#8d5a2b";
       const hatLvl = levelHatOn();
       const GS = 1.18, LW = 1.6;   // v2.89: guitar a bit bigger; leaner arms, legs and body
       const overhead = wading;
@@ -26334,16 +27491,15 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
         ctx.quadraticCurveTo(0, -9.4, -2.6, -10.0);
         ctx.quadraticCurveTo(-4.2, -9.6, -4.9, -7.6);
         ctx.closePath(); ctx.fill();
-        ctx.strokeStyle = strokeBase; ctx.globalAlpha = 0.85; ctx.lineWidth = 0.55; ctx.stroke(); ctx.globalAlpha = 1;   // light rim so it reads on dark levels
+        ctx.strokeStyle = "#3d2412"; ctx.lineWidth = 0.4; ctx.stroke();   // v5.32: a darker brown edge instead of the white rim
         // shine
-        ctx.strokeStyle = "rgba(255,255,255,0.55)"; ctx.lineWidth = 0.6;
+        ctx.strokeStyle = "rgba(255,225,190,0.5)"; ctx.lineWidth = 0.6;
         ctx.beginPath(); ctx.moveTo(-3.2, -13.0 + fl * 0.2); ctx.quadraticCurveTo(1.0, -15.6 + fl * 0.5, 5.0 + fl * 0.3, -13.6 + fl * 0.85); ctx.stroke();
-        ctx.strokeStyle = "rgba(160,190,255,0.35)"; ctx.lineWidth = 0.4;
+        ctx.strokeStyle = "rgba(190,130,80,0.55)"; ctx.lineWidth = 0.4;
         ctx.beginPath(); ctx.moveTo(-3.8, -11.6 + fl * 0.15); ctx.quadraticCurveTo(0.4, -13.6 + fl * 0.4, 4.6, -12.0 + fl * 0.75); ctx.stroke();
         // v2.94 a loose strand that flops down over the forehead and swings with the beat
         ctx.strokeStyle = HAIR; ctx.lineWidth = 0.7;
         ctx.beginPath(); ctx.moveTo(5.0, -10.9 + fl); ctx.quadraticCurveTo(5.9 + sw * 0.8, -9.4 + fl * 0.5, 4.9 + sw * 1.5, -8.0); ctx.stroke();
-        ctx.strokeStyle = strokeBase; ctx.globalAlpha = 0.5; ctx.lineWidth = 0.25; ctx.stroke(); ctx.globalAlpha = 1;
       }
       // the curl hanging down the forehead (peeks out under a level hat too)
       ctx.strokeStyle = HAIR; ctx.lineWidth = 0.8;
@@ -26502,7 +27658,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
 
     const drawAngelBody = () => {
       const time = Date.now() * 0.001;
-      const floatOffset = Math.sin(time * 2.2) * 1.6;
+      const floatOffset = fxNoSmooth ? 0 : Math.sin(time * 2.2) * 1.6;   // v5.30: still in the picker, lined up with the others
       const headBob = Math.sin(time * 2.0) * 0.25;
 
       // Level-only visibility tweaks for Angel Stick
@@ -27475,13 +28631,22 @@ ctx.restore();
     else if (skin === "brick"){ drawBrickBody(); }
     else if (skin === "lip"){   // v4.89
       const tt = Date.now() * 0.001, ck = (talkZooming && talk.cut) ? talk.cut.kind : "";
-      const ouch = ["bitten", "monkeylose", "frozen", "hurt", "taunt", "moontribute", "robbed"].indexOf(ck) >= 0;
+      const ouch = ["bitten", "monkeylose", "frozen", "hurt", "taunt", "moontribute", "robbed", "zapped"].indexOf(ck) >= 0;
       // every ~9 s (and on wins) she lifts the phone, holds it up, the flash pops, and it goes back down to her side
       const cyc = (ck === "win" || ck === "beat" || ck === "life") ? 1.4 + (tt % 1.2) : (tt % 9);
       const phoneLight = theme.name === "Glow Stick";   // v5.06: on Glow Stick her phone is her flashlight, held out a little
       const raise = phoneLight ? LIP_PHONE_LIGHT_RAISE : ouch ? 0 : cyc < 0.5 ? cyc / 0.5 : cyc < 2.1 ? 1 : cyc < 2.6 ? 1 - (cyc - 2.1) / 0.5 : 0;
       const fp = cyc - 1.1, flash = phoneLight || ouch || fp < 0 || fp > 0.42 ? 0 : (fp < 0.06 ? fp / 0.06 : Math.pow(1 - (fp - 0.06) / 0.36, 1.6));
       drawLipStickArt(ctx, 0, 0, tt, "sass", ouch ? "gasp" : undefined, raise, flash);
+      drawCarryDots();
+    }
+    else if (skin === "stinky"){   // v5.48
+      try { drawStinky2(ctx, Date.now() * 0.001, stinkyPose()); } catch(e){ console.warn(e); }
+      drawCarryDots();
+    }
+    else if (skin === "sarge"){   // v5.53
+      try { const so = sargePose(); ctx.save(); ctx.translate(0, 15); ctx.scale(SARGE_SCALE, SARGE_SCALE); ctx.translate(0, -15);
+        if (so.flip) ctx.scale(-1, 1); drawSarge(ctx, Date.now() * 0.001, so); ctx.restore(); } catch(e){ console.warn(e); }
       drawCarryDots();
     }
     else if (skin === "twin"){   // v4.89
@@ -27494,8 +28659,9 @@ ctx.restore();
       drawClassicBody();
     }
 
+    // v5.22: struck by lightning: soot, frizzled hair standing on end, smoke curling up, a few leftover sparks
     // Santa hat on Ice Stick (floppy style)
-    if (theme.name === "Ice Stick" && skin !== "twin"){
+    if (theme.name === "Ice Stick" && skin !== "twin" && skin !== "stinky" && skin !== "sarge"){
       ctx.save();
       if (skin === "lip"){ ctx.translate(0, -0.9); ctx.translate(0, -12); ctx.rotate(-0.08); ctx.scale(1.3, 1.05); ctx.translate(0, 12); }   // v5.02 fit (v5.07: restored)
       if (skin === "brick") ctx.translate(0, -0.9);   // v3.97: his head sits a little higher on the brick body
@@ -27534,7 +28700,7 @@ ctx.restore();
     
 
     // Snake Stick: cowboy hat on ALL player skins (single overlay so nothing gets missed)
-    if (isSnakeStickLevel() && skin !== "twin"){   // v4.89: the twins keep their ball caps
+    if (isSnakeStickLevel() && skin !== "twin" && skin !== "stinky" && skin !== "sarge"){   // v4.89: the twins keep their ball caps
       const tHat = Date.now() / 1000;
       const swayHat = Math.sin(tHat * 6) * 0.6;
       const headBobHat = Math.sin(tHat * 2) * 0.6;
@@ -27636,6 +28802,15 @@ ctx.restore();
       let ox = px, oy = py;
       const isLipPhone = (game.playerSkin === "lip");
       if (isLipPhone){ const lp = lipPhoneLightPos(px, py); ox = lp.x; oy = lp.y; }
+      // v5.53: Sergeant's light comes from his tank's headlights (no flashlight in hand)
+      const isSarge = (game.playerSkin === "sarge"); let sargeLamps = [];
+      if (isSarge){
+        const K = 1.45 * SARGE_SCALE, lampY = py + 1.45 * (15 + SARGE_SCALE * (5.1 - 15));
+        if (Math.abs(playerFaceY) > Math.abs(playerFaceX)){
+          if (playerFaceY > 0){ sargeLamps = [[px - K * 6.9, lampY], [px + K * 6.9, lampY]]; ox = px; oy = lampY; }   // driving down: both headlights face you
+          else { ox = px; oy = py - 2; }   // driving up: the lights shine ahead, out of sight
+        } else { const sg = playerFaceX < 0 ? -1 : 1; ox = px + sg * K * 10.75; oy = lampY; sargeLamps = [[ox, oy]]; }
+      }
       if (isJog){
         if (joggerView === "down"){ ox = px; oy = py - 13.5; }          // lamp on his forehead, facing you
         else if (joggerView === "up"){ ox = px; oy = py - 17; }         // seen from behind: light shines ahead, over his head
@@ -27666,7 +28841,7 @@ ctx.restore();
       // the flashlight beam, a cone in the facing direction
       const ex = ox + fx*beamLen, ey = oy + fy*beamLen;
       const perpx = -fy, perpy = fx;
-      const w0 = (isJog || isLipPhone) ? TILE*0.3 : TILE*0.5;
+      const w0 = (isJog || isLipPhone) ? TILE*0.3 : (isSarge && sargeLamps.length === 2) ? TILE*0.75 : TILE*0.5;
       octx.beginPath();
       octx.moveTo(ox + perpx*w0, oy + perpy*w0);
       octx.lineTo(ex + perpx*beamHalfW, ey + perpy*beamHalfW);
@@ -27760,8 +28935,15 @@ ctx.restore();
         ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(ox, oy, 1.1, 0, Math.PI*2); ctx.fill();
         ctx.restore();
       }
-      // the flashlight itself, in the figure's hand, pointing the way he walks (not for Jogger or Lip Stick)
-      if (!isJog && !isLipPhone){
+      // v5.53: Sergeant's headlights glow bright where the beam leaves the tank
+      if (isSarge){
+        ctx.save(); ctx.globalCompositeOperation = 'lighter';
+        sargeLamps.forEach(([lx, ly]) => { const lg = ctx.createRadialGradient(lx, ly, 0, lx, ly, 8); lg.addColorStop(0, 'rgba(255,250,225,1)'); lg.addColorStop(0.35, 'rgba(255,238,170,0.6)'); lg.addColorStop(1, 'rgba(255,225,140,0)');
+          ctx.fillStyle = lg; ctx.beginPath(); ctx.arc(lx, ly, 8, 0, Math.PI*2); ctx.fill(); ctx.fillStyle = '#fffbe8'; ctx.beginPath(); ctx.arc(lx, ly, 1.3, 0, Math.PI*2); ctx.fill(); });
+        ctx.restore();
+      }
+      // the flashlight itself, in the figure's hand, pointing the way he walks (not for Jogger, Lip Stick or Sergeant)
+      if (!isJog && !isLipPhone && !isSarge){
       ctx.save();
       // offset to the hand so it isn't drawn over his face when facing up/down
       let _hx = px + fx*4, _hy = py + fy*4;
@@ -28069,7 +29251,7 @@ ctx.restore();
 
 
     // sticks
-    sunsetBack(); drawScenery(); drawStreams(); drawCreek(); drawMountainClouds(); drawMountains(); sunsetFront(); drawWaterfall(); drawBigfootPrints(); drawPeakSticks(); drawMtnHint();   // v3.05: clouds drift behind the mountains so they never hide the trail   // v2.96: mountains, peak sticks and clouds sit under the sticks and player
+    sunsetBack(); drawScenery(); drawStreams(); drawCreek(); drawMountainClouds(); drawMountains(); try { drawStrikeScorches(); } catch(_){} sunsetFront(); drawWaterfall(); drawBigfootPrints(); drawPeakSticks(); drawMtnHint();   // v3.05: clouds drift behind the mountains so they never hide the trail   // v2.96: mountains, peak sticks and clouds sit under the sticks and player
     forestDrawBack();
     try { spellDrawGround(); } catch(e){ console.warn(e); }   // v4.73
     try { fireDrawGround(); } catch(e){ console.warn(e); }    // v4.81
@@ -28093,7 +29275,7 @@ ctx.restore();
       drawWildHorse();
     }
     if (theme.name === "Sky Stick") drawSkyPlaneLayer();   // v3.81: same for the plane (you stand on top of it)
-    drawPlayer();
+    drawPlayerCharred();   // v5.23: blackened for a moment after a lightning hit
     if (theme.name === "Sparkle Stick") spDrawFront();   // v3.39: Starlight Unicorn and the grumpy rain cloud
 
     // Banana Stick celebration confetti (after monkey win)
