@@ -1004,7 +1004,7 @@
 
       <div class="headerBlock">
         <div class="title">
-          <div>STICKS <span class="badge">v5.57</span></div>
+          <div>STICKS <span class="badge">v5.72</span></div>
           <div class="titleBtns">
             <button id="btnSkipLevel" class="btn-mini" aria-label="Skip to Level" title="Skip to Level" style="background:linear-gradient(180deg,#3aa7ff,#2d8ccc); color:#fff;">Level</button>
             <button class="btn-info btn-mini" id="btnInfo" title="How to Play">Info</button>
@@ -13126,7 +13126,9 @@ function updateSpiderWebs(){
     if (kind === "long") t = { kind, tiles: [[x, y], [x + 1, y], [x + 2, y]], cx: (x + 1.5) * T, cy: y * T + T / 2, rx: T * 1.75, ry: T * 0.6 };
     else if (kind === "round") t = { kind, tiles: [[x, y], [x + 1, y], [x, y + 1], [x + 1, y + 1]], cx: (x + 1) * T, cy: (y + 1) * T, rx: T * 1.2, ry: T * 1.05 };
     else if (kind === "sandbar") t = { kind, tiles: [[x, y], [x + 1, y]], cx: (x + 1) * T, cy: y * T + T / 2, rx: T * 1.2, ry: T * 0.52 };
-    else t = { kind: "start", tiles: [[x - 1, y], [x, y], [x + 1, y], [x, y - 1], [x, y + 1]], cx: x * T + T / 2, cy: y * T + T / 2, rx: T * 1.7, ry: T * 1.15 };
+    else {   // v5.59: the start island is a full 3x3 (bigger, and room for the Atlantis portal well inside the beach)
+      const tl = []; for (let dy = -1; dy <= 1; dy++) for (let dx = -2; dx <= 2; dx++) tl.push([x + dx, y + dy]);   // v5.59b: 5 wide, for the big portal
+      t = { kind: "start", tiles: tl, cx: x * T + T / 2, cy: y * T + T / 2, rx: T * 3.65, ry: T * 2.1 }; }
     t.tiles = t.tiles.filter(inGrid);
     t.wob = wob; t.rot = (Math.random() - 0.5) * (kind === "long" ? 0.08 : 0.2); t.seed = Math.random();
     // v4.06: natural coastlines. The shore is a lumpy outline (a few big bays and points, plus small nicks),
@@ -13145,8 +13147,7 @@ function updateSpiderWebs(){
   function ensureIslands(){
     if (!islandsPending) return;
     islandsPending = false; islands = [];
-    const taken = (x, y) => x < 0 || x >= GRID_W || (x === game.holeX && y === game.holeY) || game.sticks.some(s => s.x === x && s.y === y) ||
-                            (atl.on && x >= atl.tx - 1 && x < atl.tx + ATL_W + 1 && y >= atl.ty - 1 && y < atl.ty + ATL_H + 1);   // v5.55: not on Atlantis
+    const taken = (x, y) => x < 0 || x >= GRID_W || (x === game.holeX && y === game.holeY) || game.sticks.some(s => s.x === x && s.y === y);
     islands.push(makeIsland(game.playerX, game.playerY, "start"));
     atlSetup();   // v5.55
     const lanes = [2, 6, 10, 14, 18, 21];   // v2.91: last lane moved up a row so a 2-row island fits
@@ -13196,38 +13197,39 @@ function updateSpiderWebs(){
   const ATL_T = 24;
   function atlRR(P, x, y, w, h, r){ P.beginPath(); P.roundRect(x, y, w, h, r); }
 
-  function drawAtlantisPortal(P, cx, cy, t, r){
+  function drawAtlantisPortal(P, cx, cy, t, r, po){
     // v5.56: a deep blue hole in the sand with a soft white spotlight shining up out of it
     r = r || 10;
     const T = Math.PI * 2, sq = 0.55, fl = 0.85 + 0.1 * Math.sin(t * 3.1) + 0.05 * Math.sin(t * 7.3);
     P.save(); P.translate(cx, cy);
     // uneven blue glow spilling over the ground around the hole
     P.save(); P.globalCompositeOperation = "lighter";
-    [[0, 0, 2.2, 0.5], [r * 0.35, r * 0.15, 1.6, 0.3], [-r * 0.4, -r * 0.1, 1.4, 0.25]].forEach(([ox, oy, k, a]) => {
-      const g = P.createRadialGradient(ox, oy, 0, ox, oy, r * k); g.addColorStop(0, `rgba(30,230,190,${(a * fl).toFixed(2)})`); g.addColorStop(1, "rgba(30,230,190,0)");
+    const gk = (po && po.glow) ? po.glow / 2.2 : 1;
+    [[0, 0, 2.2 * gk, 0.5], [r * 0.35 * gk, r * 0.15 * gk, 1.6 * gk, 0.3], [-r * 0.4 * gk, -r * 0.1 * gk, 1.4 * gk, 0.25]].forEach(([ox, oy, k, a]) => {
+      const g = P.createRadialGradient(ox, oy, 0, ox, oy, r * k); g.addColorStop(0, `rgba(70,235,120,${(a * fl).toFixed(2)})`); g.addColorStop(1, "rgba(70,235,120,0)");
       P.fillStyle = g; P.save(); P.scale(1, 0.75); P.beginPath(); P.arc(ox, oy / 0.75, r * k, 0, T); P.fill(); P.restore(); });
     P.restore();
     // the hole: a slightly irregular opening, pale turquoise at the edge falling away to deep blue
     const holePath = (k) => { P.beginPath(); for (let i = 0; i <= 28; i++){ const a = i / 28 * T, w = 1 + 0.06 * Math.sin(3 * a + 1.3) + 0.04 * Math.sin(5 * a + 0.4);
       const x = Math.cos(a) * r * k * w, y = Math.sin(a) * r * k * w * sq; i ? P.lineTo(x, y) : P.moveTo(x, y); } P.closePath(); };
-    holePath(1); const hg = P.createRadialGradient(0, r * 0.12, 0, 0, 0, r); hg.addColorStop(0, "#022e2c"); hg.addColorStop(0.55, "#06807a"); hg.addColorStop(0.85, "#14d1b4"); hg.addColorStop(1, "#7dffe0");
+    holePath(1); const hg = P.createRadialGradient(0, r * 0.12, 0, 0, 0, r); hg.addColorStop(0, "#03291a"); hg.addColorStop(0.55, "#0b7a45"); hg.addColorStop(0.85, "#33d47e"); hg.addColorStop(1, "#a8ffc8");
     P.fillStyle = hg; P.fill();
     // light glowing up from deep inside
     P.save(); holePath(0.9); P.clip(); P.globalCompositeOperation = "lighter";
-    const cg = P.createRadialGradient(0, r * 0.15, 0, 0, r * 0.15, r * 0.7); cg.addColorStop(0, `rgba(235,248,255,${(0.9 * fl).toFixed(2)})`); cg.addColorStop(0.4, `rgba(90,255,215,${(0.45 * fl).toFixed(2)})`); cg.addColorStop(1, "rgba(40,220,180,0)");
+    const cg = P.createRadialGradient(0, r * 0.15, 0, 0, r * 0.15, r * 0.7); cg.addColorStop(0, `rgba(235,248,255,${(0.9 * fl).toFixed(2)})`); cg.addColorStop(0.4, `rgba(130,255,165,${(0.45 * fl).toFixed(2)})`); cg.addColorStop(1, "rgba(80,225,120,0)");
     P.fillStyle = cg; P.fillRect(-r, -r, r * 2, r * 2);
     P.restore();
     // the far wall in shadow and a wet near lip
-    P.save(); holePath(1); P.clip(); P.fillStyle = "rgba(0,25,25,0.45)"; P.beginPath(); P.ellipse(0, -r * sq * 0.65, r * 1.1, r * sq * 0.55, 0, 0, T); P.fill(); P.restore();
-    P.strokeStyle = "rgba(190,255,240,0.6)"; P.lineWidth = 0.6; P.beginPath(); for (let i = 3; i <= 11; i++){ const a = i / 14 * Math.PI, x = Math.cos(a) * r * 0.99, y = Math.sin(a) * r * 0.99 * sq; i === 3 ? P.moveTo(x, y) : P.lineTo(x, y); } P.stroke();
+    P.save(); holePath(1); P.clip(); { const fw = P.createLinearGradient(0, -r * sq, 0, r * sq * 0.2); fw.addColorStop(0, "rgba(0,25,10,0.5)"); fw.addColorStop(1, "rgba(0,25,10,0)"); P.fillStyle = fw; } P.fillRect(-r * 1.2, -r, r * 2.4, r * 1.3); P.restore();
+    P.strokeStyle = "rgba(200,255,215,0.6)"; P.lineWidth = 0.6; P.beginPath(); for (let i = 3; i <= 11; i++){ const a = i / 14 * Math.PI, x = Math.cos(a) * r * 0.99, y = Math.sin(a) * r * 0.99 * sq; i === 3 ? P.moveTo(x, y) : P.lineTo(x, y); } P.stroke();
     // the spotlight: a soft white beam widening as it rises, feathered edges, gently flickering and swaying
     P.save(); P.globalCompositeOperation = "lighter";
-    const H = r * 4.2, sw = Math.sin(t * 0.9) * r * 0.12;
+    const H = r * ((po && po.beam) || 4.2), sw = Math.sin(t * 0.9) * r * 0.12;
     for (let k = 0; k < 4; k++){ const wb = r * (0.55 + k * 0.17), wt = r * (1.0 + k * 0.38), a = [0.3, 0.16, 0.09, 0.05][k] * fl;
-      const g = P.createLinearGradient(0, 0, 0, -H); g.addColorStop(0, `rgba(250,253,255,${a.toFixed(3)})`); g.addColorStop(0.6, `rgba(230,245,255,${(a * 0.45).toFixed(3)})`); g.addColorStop(1, "rgba(230,245,255,0)");
+      const g = P.createLinearGradient(0, 0, 0, -H); g.addColorStop(0, "rgba(250,253,255,0)"); g.addColorStop(0.14, `rgba(250,253,255,${a.toFixed(3)})`); g.addColorStop(0.6, `rgba(230,245,255,${(a * 0.45).toFixed(3)})`); g.addColorStop(1, "rgba(230,245,255,0)");
       P.fillStyle = g; P.beginPath(); P.moveTo(-wb, 0); P.quadraticCurveTo(-wb * 1.1 + sw * 0.5, -H * 0.5, -wt + sw, -H); P.lineTo(wt + sw, -H); P.quadraticCurveTo(wb * 1.1 + sw * 0.5, -H * 0.5, wb, 0); P.closePath(); P.fill(); }
     // a brighter core streak and dust drifting up through the light
-    const cs = P.createLinearGradient(0, 0, 0, -H * 0.8); cs.addColorStop(0, `rgba(255,255,255,${(0.35 * fl).toFixed(2)})`); cs.addColorStop(1, "rgba(255,255,255,0)");
+    const cs = P.createLinearGradient(0, 0, 0, -H * 0.8); cs.addColorStop(0, "rgba(255,255,255,0)"); cs.addColorStop(0.15, `rgba(255,255,255,${(0.35 * fl).toFixed(2)})`); cs.addColorStop(1, "rgba(255,255,255,0)");
     P.fillStyle = cs; P.beginPath(); P.moveTo(-r * 0.18, 0); P.lineTo(r * 0.18, 0); P.lineTo(r * 0.3 + sw * 0.8, -H * 0.8); P.lineTo(-r * 0.3 + sw * 0.8, -H * 0.8); P.closePath(); P.fill();
     for (let k = 0; k < 8; k++){ const ph = (t * 0.32 + k * 0.125) % 1, y = -ph * H * 0.95, x = Math.sin(k * 2.3 + t * 0.7) * r * (0.3 + ph * 0.6) + sw * ph;
       P.fillStyle = `rgba(255,255,255,${(0.75 * (1 - ph) * fl).toFixed(2)})`; P.beginPath(); P.arc(x, y, 0.45 + (k % 3) * 0.2, 0, T); P.fill(); }
@@ -13244,6 +13246,7 @@ function updateSpiderWebs(){
     P.fillStyle = h; P.beginPath(); P.arc(0, 0, 16, 0, T); P.fill();
     P.rotate(rot);
     // the stick itself: solid polished gold, ringed with engraved bands, a warm golden glow
+    P.strokeStyle = "rgba(40,22,2,0.85)"; P.lineWidth = 1.6; atlRR(P, -10.4, -2.2, 20.8, 4.4, 2.2); P.stroke();   // v5.60: a dark rim so it reads on bright light
     P.shadowColor = "#ffd76a"; P.shadowBlur = 10;
     const g = P.createLinearGradient(0, -1.9, 0, 1.9); g.addColorStop(0, "#fff8d8"); g.addColorStop(0.25, "#ffe08a"); g.addColorStop(0.55, "#e0a92e"); g.addColorStop(0.8, "#a8741a"); g.addColorStop(1, "#6e4a0e");
     P.fillStyle = g; atlRR(P, -10, -1.8, 20, 3.6, 1.8); P.fill(); P.shadowBlur = 0;
@@ -13368,28 +13371,83 @@ function updateSpiderWebs(){
       P.fillStyle = gold(st - 3.2, st - 2.4); P.fillRect(cx - 3.8, st - 3.2, 7.6, 0.8);
       // the statue: an Atlantean mermaid in white marble with gold accents, holding a glowing pearl up to the light
       const statue = () => {
-      P.save(); P.translate(cx, st - 3.2); P.scale(1.5, 1.32);
-      const mb = lg(-2.5, 0, 2.5, 0, [[0, "#8a6418"], [0.35, "#f6d878"], [0.5, "#fff6cf"], [0.7, "#e2b444"], [1, "#9a6c14"]]);
-      // tail curling around the plinth with a fanned fluke
-      P.fillStyle = mb; P.beginPath(); P.moveTo(-1.1, -5.4); P.bezierCurveTo(-1.6, -3, -2.2, -1.2, -0.6, 0); P.lineTo(1.6, 0); P.bezierCurveTo(1.2, -1.4, 1.2, -3.4, 1.0, -5.4); P.closePath(); P.fill();
-      P.beginPath(); P.moveTo(1.2, -0.3); P.quadraticCurveTo(3.2, -0.4, 4.2, -2.4); P.quadraticCurveTo(3.4, -1.0, 3.9, 0.2); P.quadraticCurveTo(2.8, 0.2, 1.2, 0.3); P.closePath(); P.fill();
-      P.strokeStyle = "rgba(110,72,10,0.55)"; P.lineWidth = 0.12; for (let k = 0; k < 4; k++){ P.beginPath(); P.arc(0.1, -4.6 + k * 1.1, 0.9, 0.2 * Math.PI, 0.8 * Math.PI); P.stroke(); }
-      P.fillStyle = "#7ff6ff"; P.beginPath(); P.arc(-0.05, -5.55, 0.35, 0, T); P.fill();   // an aqua gem at her waist
-      // torso, arms, head, flowing hair
-      P.fillStyle = mb; P.beginPath(); P.moveTo(-1.1, -5.6); P.quadraticCurveTo(-1.4, -7.4, -1.4, -8.6); P.lineTo(1.3, -8.6); P.quadraticCurveTo(1.3, -7.4, 1.0, -5.6); P.closePath(); P.fill();
-      P.strokeStyle = mb; P.lineWidth = 0.75; P.beginPath(); P.moveTo(1.1, -8.3); P.quadraticCurveTo(2.2, -10, 1.9, -12.2); P.moveTo(-1.2, -8.3); P.quadraticCurveTo(-2.1, -7.2, -1.5, -6.2); P.stroke();
-      P.fillStyle = (() => { const g = P.createRadialGradient(-0.3, -10, 0.1, 0.05, -9.7, 1.1); g.addColorStop(0, "#fff6cf"); g.addColorStop(1, "#c8952a"); return g; })(); P.beginPath(); P.arc(0.05, -9.7, 0.95, 0, T); P.fill();
-      P.fillStyle = "#b07d1c"; P.beginPath(); P.moveTo(-0.9, -10.3); P.quadraticCurveTo(-2.4, -9.6, -2.1, -7.4); P.quadraticCurveTo(-1.6, -8.4, -1.0, -8.9); P.closePath(); P.fill();
-      P.fillStyle = gold(-11, -10.3); P.beginPath(); P.moveTo(-0.9, -10.4); P.lineTo(-0.6, -11.2); P.lineTo(-0.2, -10.6); P.lineTo(0.15, -11.5); P.lineTo(0.5, -10.6); P.lineTo(0.9, -11.2); P.lineTo(1.0, -10.4); P.closePath(); P.fill();
-      // the pearl she holds up, glowing and lighting a faint beam to the surface
-      glow("#9ffcff", 9 * pulse, () => { const og = P.createRadialGradient(1.7, -13.2, 0.1, 1.9, -13, 1.6); og.addColorStop(0, "#ffffff"); og.addColorStop(0.5, "#c8ffff"); og.addColorStop(1, "#46c8e0"); P.fillStyle = og; P.beginPath(); P.arc(1.9, -13, 1.35, 0, T); P.fill(); });
+      // v5.58: the golden mermaid, sculpted: scaled tail coiling around the plinth, a fanned fluke, slender torso,
+      // flowing hair, a shell crown; one arm raised holding a glowing pearl, the other resting on a little trident
+      P.save(); P.translate(cx, st - 3.2); P.scale(2.0, 1.78);   // v5.58: bigger, so the detail reads
+      const gd = (x0, x1) => lg(x0, 0, x1, 0, [[0, "#7a560f"], [0.3, "#e2b444"], [0.5, "#fff6cf"], [0.68, "#f0c75a"], [1, "#8a6418"]]);
+      const edge = "rgba(90,60,8,0.7)";
+      // a carved wave base she rises from
+      P.fillStyle = gd(-2.6, 2.6); P.beginPath(); P.moveTo(-2.6, 0.9); for (let k = 0; k <= 8; k++){ const x = -2.6 + k * 0.65; P.quadraticCurveTo(x + 0.15, -0.2 - (k % 2) * 0.35, x + 0.65, 0.3); } P.lineTo(2.6, 0.9); P.closePath(); P.fill();
+      P.strokeStyle = "rgba(90,60,8,0.6)"; P.lineWidth = 0.06; for (let k = 0; k < 8; k++){ const x = -2.3 + k * 0.65; P.beginPath(); P.arc(x, 0.35, 0.22, Math.PI, Math.PI * 1.9); P.stroke(); }
+      // tail: tapering from the hips, curling round the plinth
+      const tail = () => { P.beginPath(); P.moveTo(-1.15, -5.5); P.bezierCurveTo(-1.7, -3.6, -2.3, -1.6, -1.2, -0.3); P.quadraticCurveTo(0.2, 0.5, 1.7, 0.1);
+        P.quadraticCurveTo(0.6, -0.5, 0.4, -1.4); P.bezierCurveTo(0.8, -2.8, 1.25, -4.2, 1.05, -5.5); P.closePath(); };
+      tail(); P.fillStyle = gd(-2.3, 1.7); P.fill();
+      P.save(); tail(); P.clip(); P.strokeStyle = "rgba(110,72,10,0.55)"; P.lineWidth = 0.09;
+      for (let r = 0; r < 9; r++) for (let c = -3; c < 3; c++){ const x = c * 0.55 + (r % 2) * 0.27, y = -5.2 + r * 0.6; P.beginPath(); P.arc(x, y, 0.3, 0.15 * Math.PI, 0.85 * Math.PI); P.stroke(); }
+      P.fillStyle = "rgba(255,250,220,0.45)"; P.beginPath(); P.ellipse(-0.8, -3.4, 0.25, 1.8, 0.15, 0, T); P.fill(); P.restore();
+      tail(); P.strokeStyle = edge; P.lineWidth = 0.1; P.stroke();
+      // fluke: two fanned lobes with rays
+      P.save(); P.translate(1.6, 0); P.rotate(-0.35);
+      const fl = () => { P.beginPath(); P.moveTo(0, 0); P.quadraticCurveTo(1.2, -0.9, 2.6, -2.2); P.quadraticCurveTo(2.2, -1, 2.5, -0.3); P.quadraticCurveTo(2.0, 0.1, 2.6, 0.9); P.quadraticCurveTo(1.3, 0.6, 0, 0.3); P.closePath(); };
+      fl(); P.fillStyle = gd(0, 2.6); P.fill(); P.strokeStyle = "rgba(110,72,10,0.5)"; P.lineWidth = 0.07; for (let k = 0; k < 6; k++){ P.beginPath(); P.moveTo(0.1, 0.1); P.lineTo(2.4, -2 + k * 0.55); P.stroke(); }
+      fl(); P.strokeStyle = edge; P.lineWidth = 0.09; P.stroke(); P.restore();
+      // a fin frill at the hips and a belt of pearls with an aqua gem
+      P.fillStyle = gd(-1.6, 1.6); P.beginPath(); P.moveTo(-1.3, -5.3); P.quadraticCurveTo(-2.2, -4.6, -1.9, -4.0); P.quadraticCurveTo(-1.4, -4.6, -1.0, -4.8); P.closePath(); P.fill();
+      for (let k = 0; k < 5; k++){ P.fillStyle = "#fbf6e6"; P.beginPath(); P.arc(-0.95 + k * 0.48, -5.55 + Math.sin(k / 4 * Math.PI) * 0.12, 0.17, 0, T); P.fill(); }
+      P.fillStyle = "#7ff6ff"; P.beginPath(); P.arc(0, -5.5, 0.24, 0, T); P.fill();
+      // torso: waist, ribcage and shoulders, with a shell bodice
+      const torso = () => { P.beginPath(); P.moveTo(-1.0, -5.7); P.bezierCurveTo(-1.25, -6.6, -1.5, -7.6, -1.45, -8.6); P.quadraticCurveTo(0, -9.0, 1.35, -8.6); P.bezierCurveTo(1.35, -7.6, 1.15, -6.6, 0.95, -5.7); P.closePath(); };
+      torso(); P.fillStyle = gd(-1.5, 1.4); P.fill(); torso(); P.strokeStyle = edge; P.lineWidth = 0.09; P.stroke();
+      [-0.45, 0.45].forEach(x => { P.fillStyle = gd(x - 0.45, x + 0.45); P.beginPath(); P.moveTo(x, -7.0); for (let k = 0; k <= 6; k++){ const a = Math.PI + k / 6 * Math.PI; P.lineTo(x + Math.cos(a) * 0.48, -7.35 + Math.sin(a) * 0.42); } P.closePath(); P.fill();
+        P.strokeStyle = "rgba(110,72,10,0.55)"; P.lineWidth = 0.05; for (let k = 1; k < 6; k++){ const a = Math.PI + k / 6 * Math.PI; P.beginPath(); P.moveTo(x, -7.0); P.lineTo(x + Math.cos(a) * 0.45, -7.35 + Math.sin(a) * 0.4); P.stroke(); } });
+      // rim light down her right side from the pearl above, and a soft shadow under the bodice
+      P.save(); torso(); P.clip(); P.fillStyle = lg(0.5, 0, 1.4, 0, [[0, "rgba(255,255,230,0)"], [1, "rgba(255,255,230,0.55)"]]); P.fillRect(0.4, -9, 1.2, 4); P.fillStyle = "rgba(90,60,8,0.3)"; P.fillRect(-1.5, -6.9, 3, 0.35); P.restore();
+      // a pearl necklace at the collarbone with a tiny shell pendant
+      for (let k = 0; k < 7; k++){ const a = Math.PI * (0.2 + k / 6 * 0.6); P.fillStyle = "#fbf6e6"; P.beginPath(); P.arc(Math.cos(a) * 0.75, -8.75 + Math.sin(a) * 0.45, 0.1, 0, T); P.fill(); }
+      P.fillStyle = "#7ff6ff"; P.beginPath(); P.arc(0, -8.2, 0.14, 0, T); P.fill();
+      // raised right arm holding the pearl up; left arm down, hand on a small trident
+      P.strokeStyle = gd(-0.3, 0.3); P.lineWidth = 0.62;
+      P.beginPath(); P.moveTo(1.15, -8.35); P.quadraticCurveTo(2.1, -9.6, 2.0, -11.7); P.stroke();
+      P.beginPath(); P.moveTo(-1.2, -8.3); P.quadraticCurveTo(-2.0, -7.3, -1.9, -6.0); P.stroke();
+      P.fillStyle = "#f0c75a"; P.beginPath(); P.arc(2.0, -11.9, 0.32, 0, T); P.fill(); P.beginPath(); P.arc(-1.9, -5.9, 0.3, 0, T); P.fill();
+      P.strokeStyle = "#7ff6ff"; P.lineWidth = 0.16; P.beginPath(); P.moveTo(1.68, -10.25); P.lineTo(2.3, -10.4); P.moveTo(-1.95, -7.0); P.lineTo(-1.45, -7.1); P.stroke();   // armlets set with aqua
+      P.strokeStyle = "rgba(255,255,230,0.55)"; P.lineWidth = 0.12; P.beginPath(); P.moveTo(1.35, -8.6); P.quadraticCurveTo(2.35, -9.8, 2.25, -11.6); P.stroke();   // light along the raised arm
+      P.strokeStyle = "#e2b444"; P.lineWidth = 0.18; P.beginPath(); P.moveTo(-2.2, -1.0); P.lineTo(-1.7, -9.6); P.stroke();
+      P.lineWidth = 0.14; P.beginPath(); P.moveTo(-2.3, -9.0); P.quadraticCurveTo(-2.25, -9.9, -1.75, -10.0); P.quadraticCurveTo(-1.2, -9.9, -1.15, -9.1); P.moveTo(-1.72, -9.6); P.lineTo(-1.66, -10.6); P.stroke();
+      // neck, head (turned slightly up toward the pearl), and long hair flowing down her back
+      P.fillStyle = gd(-0.3, 0.3); P.fillRect(-0.22, -9.2, 0.44, 0.5);
+      P.fillStyle = (() => { const g = P.createRadialGradient(-0.25, -10.1, 0.1, 0.05, -9.75, 1.05); g.addColorStop(0, "#fff6cf"); g.addColorStop(0.6, "#e8b84a"); g.addColorStop(1, "#9a6c14"); return g; })();
+      P.beginPath(); P.ellipse(0.05, -9.8, 0.82, 0.92, 0.12, 0, T); P.fill(); P.strokeStyle = edge; P.lineWidth = 0.07; P.stroke();
+      // her face, turned up toward the pearl: closed eyes, a fine nose, a small smile
+      P.strokeStyle = "rgba(90,60,8,0.75)"; P.lineWidth = 0.07; P.beginPath(); P.arc(-0.18, -9.95, 0.17, 0.1 * Math.PI, 0.9 * Math.PI); P.moveTo(0.43, -9.98); P.arc(0.3, -9.98, 0.15, 0.1 * Math.PI, 0.9 * Math.PI); P.stroke();
+      P.beginPath(); P.moveTo(0.13, -9.85); P.lineTo(0.2, -9.55); P.lineTo(0.08, -9.5); P.stroke();
+      P.beginPath(); P.arc(0.1, -9.38, 0.16, 0.15 * Math.PI, 0.85 * Math.PI); P.stroke();
+      P.fillStyle = "rgba(255,250,220,0.45)"; P.beginPath(); P.ellipse(0.42, -10.1, 0.18, 0.35, 0.3, 0, T); P.fill();
+      P.fillStyle = gd(-2.6, 0); P.beginPath(); P.moveTo(-0.7, -10.4); P.bezierCurveTo(-2.0, -10.2, -2.6, -8.6, -2.1, -6.6); P.quadraticCurveTo(-2.4, -5.6, -1.7, -5.2); P.quadraticCurveTo(-1.8, -6.6, -1.45, -7.6); P.quadraticCurveTo(-1.0, -8.9, -0.55, -9.3); P.closePath(); P.fill();
+      P.strokeStyle = "rgba(110,72,10,0.5)"; P.lineWidth = 0.06; for (let k = 0; k < 3; k++){ P.beginPath(); P.moveTo(-0.8 - k * 0.2, -10.2); P.bezierCurveTo(-1.8 - k * 0.2, -9.6, -2.1 - k * 0.15, -8.2, -1.9 - k * 0.1, -6.2); P.stroke(); }
+      // shell crown
+      P.fillStyle = gd(-1, 1); P.beginPath(); P.moveTo(-0.8, -10.45); [[-0.55, -11.25], [-0.3, -10.7], [0.05, -11.6], [0.4, -10.7], [0.65, -11.25], [0.9, -10.45]].forEach(([x, y]) => P.lineTo(x, y)); P.closePath(); P.fill();
+      [[-0.55, -11.3], [0.05, -11.65], [0.65, -11.3]].forEach(([x, y]) => { P.fillStyle = "#fbf6e6"; P.beginPath(); P.arc(x, y, 0.1, 0, T); P.fill(); });
+      // the pearl: a glowing orb in a little gold cup, throwing rays and a halo, its light rising to the surface
+      P.fillStyle = gd(1.5, 2.5); P.beginPath(); P.moveTo(1.45, -12.5); P.quadraticCurveTo(2.0, -11.8, 2.55, -12.5); P.lineTo(2.4, -12.1); P.quadraticCurveTo(2.0, -11.95, 1.6, -12.1); P.closePath(); P.fill();
+      P.save(); P.globalCompositeOperation = "lighter";
+      const pr = 0.85 + 0.15 * Math.sin(t * 2.2);
+      for (let k = 0; k < 10; k++){ const a = k / 10 * T + t * 0.25, l = (k % 2 ? 3.2 : 4.8) * pr; const g = P.createLinearGradient(2, -13.2, 2 + Math.cos(a) * l, -13.2 + Math.sin(a) * l); g.addColorStop(0, "rgba(220,255,255,0.55)"); g.addColorStop(1, "rgba(220,255,255,0)");
+        P.strokeStyle = g; P.lineWidth = 0.16; P.beginPath(); P.moveTo(2, -13.2); P.lineTo(2 + Math.cos(a) * l, -13.2 + Math.sin(a) * l); P.stroke(); }
+      { const hg = P.createRadialGradient(2, -13.2, 0, 2, -13.2, 3.4 * pr); hg.addColorStop(0, "rgba(200,255,255,0.7)"); hg.addColorStop(0.4, "rgba(120,230,255,0.25)"); hg.addColorStop(1, "rgba(120,230,255,0)"); P.fillStyle = hg; P.beginPath(); P.arc(2, -13.2, 3.4 * pr, 0, T); P.fill(); }
+      P.strokeStyle = `rgba(200,255,255,${(0.35 + 0.2 * Math.sin(t * 1.6)).toFixed(2)})`; P.lineWidth = 0.08; P.beginPath(); P.ellipse(2, -13.2, 1.9, 0.55, Math.sin(t) * 0.2, 0, T); P.stroke();
+      P.restore();
+      glow("#9ffcff", 9 * pulse, () => { const og = P.createRadialGradient(1.75, -13.45, 0.05, 2, -13.2, 0.95); og.addColorStop(0, "#ffffff"); og.addColorStop(0.5, "#d8ffff"); og.addColorStop(1, "#5ccde6"); P.fillStyle = og; P.beginPath(); P.arc(2, -13.2, 0.82, 0, T); P.fill(); });
+      P.fillStyle = "#ffffff"; P.beginPath(); P.arc(1.75, -13.45, 0.2, 0, T); P.fill();
       // glints running over the gold
-      for (let k = 0; k < 4; k++){ const tw = Math.max(0, Math.sin(t * 2.6 + k * 1.9)), gx = [-0.6, 0.9, 0.2, 1.5][k], gy = [-3, -7.2, -9.9, -11.2][k];
-        if (tw > 0.6){ const a = (tw - 0.6) / 0.4, r = 0.9 * a; P.strokeStyle = `rgba(255,255,240,${a.toFixed(2)})`; P.lineWidth = 0.18; P.beginPath(); P.moveTo(gx - r, gy); P.lineTo(gx + r, gy); P.moveTo(gx, gy - r); P.lineTo(gx, gy + r); P.stroke(); } }
+      for (let k = 0; k < 5; k++){ const tw = Math.max(0, Math.sin(t * 2.6 + k * 1.9)), gx = [-0.6, 0.9, 0.2, 1.5, -1.5][k], gy = [-3, -7.2, -9.9, -10.6, -7.8][k];
+        if (tw > 0.6){ const a2 = (tw - 0.6) / 0.4, r = 0.8 * a2; P.strokeStyle = `rgba(255,255,240,${a2.toFixed(2)})`; P.lineWidth = 0.14; P.beginPath(); P.moveTo(gx - r, gy); P.lineTo(gx + r, gy); P.moveTo(gx, gy - r); P.lineTo(gx, gy + r); P.stroke(); } }
       P.restore();
       };
       statue(); if (o.night) lights.push(["rgba(255,215,110,0.9)", 5, statue]);
-      P.fillStyle = lg(0, st - 16, 0, Y, [[0, "rgba(170,255,255,0.16)"], [1, "rgba(170,255,255,0)"]]); P.fillRect(cx + 2.85 - 1.4, Y, 2.8, Math.max(0, st - 20 - Y));
+      { const px0 = cx + 4, py0 = st - 3.2 - 13.2 * 1.78; if (py0 > Y){ P.save(); P.globalCompositeOperation = "lighter"; P.fillStyle = lg(0, py0, 0, Y, [[0, "rgba(180,255,255,0.32)"], [1, "rgba(180,255,255,0)"]]);
+        P.beginPath(); P.moveTo(px0 - 1, py0); P.lineTo(px0 + 1, py0); P.lineTo(px0 + 5, Y); P.lineTo(px0 - 5, Y); P.closePath(); P.fill(); P.restore(); } }
     }
     P.fillStyle = lg(0, colTop, 0, base, [[0, "rgba(60,120,150,0.95)"], [1, "rgba(30,80,110,0.95)"]]); P.fillRect(cx - 19, colTop, 38, base - 8 - colTop);
     const inner = P.createRadialGradient(cx, base - 18, 1, cx, base - 18, 18); inner.addColorStop(0, `rgba(170,255,250,${(0.55 + pulse * 0.25).toFixed(2)})`); inner.addColorStop(1, "rgba(120,230,240,0)");
@@ -13602,13 +13660,14 @@ function updateSpiderWebs(){
       P.fillStyle = "#ffc83d"; P.beginPath(); P.ellipse(0.3, -3.4, 1.1, 0.8, -0.3, 0, T); P.fill(); P.beginPath(); P.moveTo(1, -3.6); P.lineTo(2.6, -3.2); P.lineTo(1.1, -2.9); P.closePath(); P.fill();
       P.fillStyle = "#0b1620"; P.beginPath(); P.arc(0.5, -3.6, 0.25, 0, T); P.fill(); P.restore(); };
     // schools
-    const creatures = () => {
+    const creatures = o.still ? () => {} : () => {
       const tu = (t * 0.06) % 1; turtle(X + 18 + tu * (W - 36), Y + 14 + Math.sin(t * 0.5) * 2, 1);
       school(X + 46, Y + 34, 26, 7, 0.45, 0, "ytang", 2, 1.5, 0.55);   // v5.56: just a few fish, sized to the board
       school(X + W - 44, Y + 46, 22, 6, -0.4, 1.5, "btang", 1, 1.6, 0.5);
     };
     if (!o.night) creatures();
     // drifting light motes and bubbles
+    if (!o.still){
     P.save(); P.globalCompositeOperation = "lighter";
     for (let k = 0; k < 8; k++){ const x = X + 10 + ((k * 41) % (W - 20)) + Math.sin(t * 0.5 + k * 2) * 6, y = Y + 20 + ((k * 29) % (H - 40)) + Math.cos(t * 0.4 + k) * 4;
       const g = P.createRadialGradient(x, y, 0, x, y, 2.4); g.addColorStop(0, `rgba(200,255,255,${(0.5 + 0.3 * Math.sin(t * 3 + k)).toFixed(2)})`); g.addColorStop(1, "rgba(200,255,255,0)"); P.fillStyle = g; P.beginPath(); P.arc(x, y, 2.4, 0, T); P.fill(); }
@@ -13616,6 +13675,7 @@ function updateSpiderWebs(){
     for (let k = 0; k < 12; k++){ const ph = (t * 0.22 + k * 0.137) % 1, x = X + 8 + ((k * 37) % (W - 16)) + Math.sin(t * 2 + k) * 1.5, y = Y + H - ph * H, r = 0.6 + (k % 3) * 0.4;
       P.strokeStyle = `rgba(225,255,255,${(0.6 * (1 - ph)).toFixed(2)})`; P.lineWidth = 0.4; P.beginPath(); P.arc(x, y, r, 0, T); P.stroke();
       P.fillStyle = `rgba(255,255,255,${(0.7 * (1 - ph)).toFixed(2)})`; P.beginPath(); P.arc(x - r * 0.35, y - r * 0.35, r * 0.25, 0, T); P.fill(); }
+    }
     // light ripples across everything
     P.strokeStyle = "rgba(210,255,255,0.09)"; P.lineWidth = 0.7;
     for (let k = 0; k < 8; k++){ P.beginPath(); for (let x = X; x <= X + W; x += 3){ const y = Y + 6 + k * 13 + Math.sin(x * 0.09 + t * 1.3 + k) * 3 + Math.sin(x * 0.21 - t * 0.9) * 1.5; x === X ? P.moveTo(x, y) : P.lineTo(x, y); } P.stroke(); }
@@ -13633,6 +13693,7 @@ function updateSpiderWebs(){
       P.restore();
       for (const [c, b, fn] of lights){ P.save(); P.shadowColor = c; P.shadowBlur = b * 1.5; fn(); P.restore(); }
       P.globalAlpha = 0.85; creatures(); P.globalAlpha = 1;
+      if (o.still){ if (o.prizeAt) o.prizeAt(px, py); } else {
       // bioluminescent specks drifting in the dark
       P.save(); P.globalCompositeOperation = "lighter";
       for (let k = 0; k < 14; k++){ const x = X + 8 + ((k * 47) % (W - 16)) + Math.sin(t * 0.4 + k * 1.7) * 5, y = Y + 10 + ((k * 31) % (H - 30)) + Math.cos(t * 0.35 + k) * 4, a = 0.35 + 0.35 * Math.sin(t * 2.2 + k * 1.3);
@@ -13642,6 +13703,7 @@ function updateSpiderWebs(){
         P.fillStyle = gg; P.beginPath(); P.arc(gx, gy, 22, 0, T); P.fill(); }
       P.restore();
       prize();
+      }
       P.restore();
     }
     // the way out: a portal on the sand at the front left
@@ -13664,11 +13726,26 @@ function updateSpiderWebs(){
   // the soft, see-through version: the scene fades out at its edge, with only a faint shimmer of a film around it.
   // Drawn into a reused, region-sized layer; the blurred mask is rebuilt only a few times a second.
   const _atlLayers = {};   // v5.56: one cached layer per place Atlantis is drawn (board, close-up, preview)
+  // v5.58: the golden stick on its pedestal, its glow and its light, drawn live over the still city
+  function atlDrawPrize(P, X, Y, W, H, pr, t, o){
+    if (o.noStick) return;
+      const sc = H / 120, [px, py] = pr, pulse = 0.55 + 0.45 * Math.sin(t * 2.2), gx = W / sc / 2, gy = 120 - 35;
+      P.save(); P.translate(X, Y); P.scale(sc, sc);
+      P.save(); P.globalCompositeOperation = "lighter";
+      const gg = P.createRadialGradient(gx, gy, 0, gx, gy, 22); gg.addColorStop(0, `rgba(255,205,90,${(0.45 + pulse * 0.15).toFixed(2)})`); gg.addColorStop(1, "rgba(255,205,90,0)");
+      P.fillStyle = gg; P.beginPath(); P.arc(gx, gy, 22, 0, Math.PI * 2); P.fill(); P.restore();
+      const cone = P.createLinearGradient(0, py - 16, 0, py - 42); cone.addColorStop(0, "rgba(255,225,140,0.5)"); cone.addColorStop(1, "rgba(255,225,140,0)");
+      P.fillStyle = cone; P.beginPath(); P.moveTo(px - 5, py - 16); P.lineTo(px + 5, py - 16); P.lineTo(px + 10, py - 42); P.lineTo(px - 10, py - 42); P.closePath(); P.fill();
+      drawAtlantisStick(P, px, py - 26, t, 0.95);
+      P.font = "900 6.5px 'Arial Black', Arial, sans-serif"; P.textAlign = "center"; P.lineWidth = 1.4; P.strokeStyle = "rgba(10,40,60,0.7)"; P.strokeText("x75", px + 17, py - 32); P.fillStyle = "#ffd76a"; P.fillText("x75", px + 17, py - 32);
+      P.restore();
+  }
   function drawAtlantis(P, tx, ty, tw, th, t, o){
     const slot = (o && o.slot) || "board", LY = _atlLayers[slot] || (_atlLayers[slot] = { L: null, M: null, key: "", mT: -9, sT: -9, sKey: "" });
     const X = tx * ATL_T, Y = ty * ATL_T, W = tw * ATL_T, H = th * ATL_T, m = P.getTransform(), pad = 10;
     const bx = Math.floor(m.a * (X - pad) + m.e), by = Math.floor(m.d * (Y - pad) + m.f), bw = Math.ceil(m.a * (W + pad * 2)) + 2, bh = Math.ceil(m.d * (H + pad * 2)) + 2;
     const key = [bx, by, bw, bh, m.a.toFixed(3)].join(",");
+    if (o && o.prizeOnly){ if (LY.prize) atlDrawPrize(P, X, Y, W, H, LY.prize, t, o); return; }
     if (!LY.L){ LY.L = document.createElement("canvas"); LY.M = document.createElement("canvas"); }
     const L = LY.L, M = LY.M;
     if (L.width !== bw || L.height !== bh){ L.width = bw; L.height = bh; M.width = bw; M.height = bh; LY.key = ""; }
@@ -13676,20 +13753,23 @@ function updateSpiderWebs(){
     if (LY.key !== key){   // the soft edge only needs building when the size or place changes
       LY.key = key; LY.mT = t;
       mc.setTransform(1, 0, 0, 1, 0, 0); mc.filter = "none"; mc.clearRect(0, 0, bw, bh);
-      mc.setTransform(m.a, 0, 0, m.d, m.e - bx, m.f - by); mc.filter = "blur(" + (3.5 * m.a).toFixed(1) + "px)"; mc.fillStyle = "#fff"; atlBlob(mc, X, Y, W, H, 0, 0.99); mc.fill(); mc.filter = "none";
+      mc.setTransform(m.a, 0, 0, m.d, m.e - bx, m.f - by); mc.filter = "blur(" + (3.5 * ((o && o.feather) || 1) * m.a).toFixed(1) + "px)"; mc.fillStyle = "#fff"; atlBlob(mc, X, Y, W, H, 0, 0.99); mc.fill(); mc.filter = "none";
     }
     // the city itself moves slowly, so it's redrawn ~24 times a second and reused in between (it's the costly part)
     const sKey = key + "|" + (o && o.noStick ? 1 : 0);
-    if (LY.sKey !== sKey || t - LY.sT >= (LY.slow ? 1 / 10 : 1 / 18) || t < LY.sT){
+    if (LY.sKey !== sKey || (!(o && o.still) && (t - LY.sT >= (LY.slow ? 1 / 10 : 1 / 18) || t < LY.sT))){
       LY.sKey = sKey; LY.sT = t; const _c0 = performance.now();
       lc.setTransform(1, 0, 0, 1, 0, 0); lc.globalCompositeOperation = "source-over"; lc.clearRect(0, 0, bw, bh);
       lc.setTransform(m.a, 0, 0, m.d, m.e - bx, m.f - by);
       { const sc = H / 120, o2 = Object.assign({}, o || {}); if (o2.exit) o2.exit = [(o2.exit[0] - X) / sc, (o2.exit[1] - Y) / sc];
-        lc.translate(X, Y); lc.scale(sc, sc); drawAtlantisScene(lc, 0, 0, W / sc, 120, t, o2); }
+        if (o2.still) o2.prizeAt = (px, py) => { LY.prize = [px, py]; };
+        lc.translate(X, Y); lc.scale(sc, sc); drawAtlantisScene(lc, 0, 0, W / sc, 120, o2.still ? 0 : t, o2); }
       lc.setTransform(1, 0, 0, 1, 0, 0); lc.globalCompositeOperation = "destination-in"; lc.drawImage(M, 0, 0); lc.globalCompositeOperation = "source-over";
       LY.slow = performance.now() - _c0 > 5;   // a slower computer redraws the city less often
     }
     P.save(); P.setTransform(1, 0, 0, 1, 0, 0); P.drawImage(L, bx, by); P.restore();
+    if (o && o.still && LY.prize && !o.noPrize) atlDrawPrize(P, X, Y, W, H, LY.prize, t, o);
+    if (o && o.noFilm) return;   // v5.58: the full-screen city has no shield edge
     // the film: barely there. A faint edge, plus a few soft highlights that slide around it like light on plastic in water
     P.save(); P.lineJoin = "round";
     atlBlob(P, X, Y, W, H, t, 1); P.strokeStyle = "rgba(190,250,255,0.10)"; P.lineWidth = 1.2; P.stroke();
@@ -13705,105 +13785,658 @@ function updateSpiderWebs(){
     P.restore();
   }
 
-  // v5.55 ATLANTIS (Sea Stick): a shielded sunken city in a random corner. Nothing swims in or out: an island portal
-  // takes you in, the portal inside takes you back. It's safe from sharks, and its gold Atlantis Stick (x75) keeps the
-  // sharks off you until you drop your load in the hole (or leave the level).
-  const ATL_W = 9, ATL_H = 6, ATL_VALUE = 75;   // v5.55: bigger (was 7 x 5)
+
+  // v5.58 ATLANTIS, FULL SCREEN: the whole board becomes the sunken city at night. The temple block sits in the middle;
+  // around it: a far skyline, a moonlit plaza, ruins, kelp forests, coral gardens and gentle sea life. Nothing here hurts.
+  const _atlPlaza = { key: "" }, _atlKelpG = {};
+  function _atlWorldPass(P, t, o, PASS){
+    o = o || {}; const BASE = PASS !== "live", LIVE = PASS !== "base";
+    const T = Math.PI * 2, Wd = GRID_W * TILE, Hd = GRID_H * TILE, FLOOR = 303;
+    const lg = (x0, y0, x1, y1, st) => { const g = P.createLinearGradient(x0, y0, x1, y1); st.forEach(([a, c]) => g.addColorStop(a, c)); return g; };
+    let sd = 11; const rnd = () => { sd = (sd * 9301 + 49297) % 233280; return sd / 233280; };
+    P.save(); P.lineCap = "round"; P.lineJoin = "round";
+    // deep night water, lighter toward the surface
+    if (BASE) P.fillStyle = lg(0, 0, 0, FLOOR, [[0, "#15457f"], [0.5, "#12407a"], [1, "#0e3468"]]), P.fillRect(0, 0, Wd, FLOOR + 4);
+    if (LIVE){
+    // moonbeams slanting down from the surface
+    P.save(); P.globalCompositeOperation = "lighter";
+    for (let k = 0; k < 6; k++){ const x0 = 30 + k * 95 + Math.sin(t * 0.2 + k * 1.7) * 14, a = 0.045 + 0.02 * Math.sin(t * 0.4 + k * 2);
+      P.fillStyle = lg(0, 0, 0, Hd, [[0, `rgba(170,205,255,${(a * 1.6).toFixed(3)})`], [0.7, `rgba(170,205,255,${(a * 0.4).toFixed(3)})`], [1, "rgba(170,205,255,0)"]]);
+      P.beginPath(); P.moveTo(x0, 0); P.lineTo(x0 + 22, 0); P.lineTo(x0 + 90, Hd); P.lineTo(x0 + 40, Hd); P.closePath(); P.fill(); }
+    P.restore();
+    // the surface far above: rippling light
+    P.strokeStyle = "rgba(190,220,255,0.12)"; P.lineWidth = 1;
+    for (let k = 0; k < 4; k++){ P.beginPath(); for (let x = 0; x <= Wd; x += 6){ const y = 6 + k * 9 + Math.sin(x * 0.03 + t * 0.9 + k) * 3; x ? P.lineTo(x, y) : P.moveTo(x, y); } P.stroke(); }
+    }
+    if (BASE){
+    // a far skyline of domes, spires and stepped towers, with warm windows
+    const sky = (y0, col, win, sc, seed) => { sd = seed;
+      for (let x = -10; x < Wd + 10;){ const w = (14 + rnd() * 22) * sc, h = (30 + rnd() * 70) * sc, k = Math.floor(rnd() * 4); P.fillStyle = col;
+        if (k === 0){ P.fillRect(x, y0 - h, w, h); P.beginPath(); P.arc(x + w / 2, y0 - h, w / 2, Math.PI, 0); P.fill(); P.fillRect(x + w / 2 - 0.6, y0 - h - w / 2 - 7 * sc, 1.2, 7 * sc); }
+        else if (k === 1){ P.beginPath(); P.moveTo(x, y0); P.lineTo(x + w * 0.25, y0 - h); P.lineTo(x + w / 2, y0 - h - w * 1.3); P.lineTo(x + w * 0.75, y0 - h); P.lineTo(x + w, y0); P.closePath(); P.fill(); }
+        else if (k === 2){ for (let j = 0; j < 4; j++){ const ww = w * (1 - j * 0.2); P.fillRect(x + (w - ww) / 2, y0 - (j + 1) * h / 4, ww, h / 4 + 0.5); } }
+        else { P.fillRect(x, y0 - h * 0.6, w, h * 0.6); for (let j = 0; j < 3; j++) P.fillRect(x + j * w / 3 + 1, y0 - h * 0.6 - 4 * sc, w / 3 - 2, 4 * sc); }
+        P.fillStyle = win; for (let j = 0; j < 3; j++) if (rnd() > 0.35){ P.fillRect(x + w * (0.25 + rnd() * 0.5), y0 - h * (0.2 + rnd() * 0.5), 1.6 * sc, 2.4 * sc); }
+        x += w + (4 + rnd() * 14) * sc; } };
+    sky(FLOOR + 2, "rgba(40,70,120,0.55)", "rgba(255,205,120,0.5)", 1, 3);
+    sky(FLOOR + 2, "rgba(55,88,140,0.7)", "rgba(255,210,130,0.75)", 1.25, 17);
+    // the sea floor: moonlit sand with ripples
+    P.fillStyle = lg(0, FLOOR - 6, 0, Hd, [[0, "#5b6585"], [0.25, "#4b5474"], [1, "#2e3552"]]);
+    P.beginPath(); P.moveTo(0, FLOOR + 4); for (let x = 0; x <= Wd; x += 12) P.lineTo(x, FLOOR + Math.sin(x * 0.02) * 3); P.lineTo(Wd, Hd); P.lineTo(0, Hd); P.closePath(); P.fill();
+    P.strokeStyle = "rgba(190,205,235,0.12)"; P.lineWidth = 0.8;
+    for (let k = 0; k < 14; k++){ P.beginPath(); for (let x = 0; x <= Wd; x += 6){ const y = FLOOR + 14 + k * 18 + Math.sin(x * 0.05 + k * 1.4) * 2; x ? P.lineTo(x, y) : P.moveTo(x, y); } P.stroke(); }
+    // the plaza: ornate inlaid stonework, one tile per board square. Two stones in a checker, each tile with a fine
+    // gold inset line; every other tile carries a carved star, gold-and-teal diamonds sit where four tiles meet,
+    // and a border of teal wave-tiles frames it all.
+    // v5.58: the plaza never changes, so it's drawn once into its own canvas and reused (it was 12 ms a frame)
+    { const C = _atlPlaza, m = P.getTransform(), k = m.a, rx = 7 * TILE - 4, ry = 14 * TILE - 4, rw = 11 * TILE + 8, rh = Hd - ry, key = k.toFixed(3);
+      if (C.key !== key){ C.key = key; C.cv = C.cv || document.createElement("canvas"); C.cv.width = Math.ceil(rw * k); C.cv.height = Math.ceil(rh * k);
+        const P0 = P; P = C.cv.getContext("2d"); P.setTransform(k, 0, 0, k, -rx * k, -ry * k); P.lineCap = "round"; P.lineJoin = "round";
+        try {
+    { const x0 = 7, x1 = 18, y0 = 14, y1 = GRID_H; sd = 23;
+      for (let gy = y0; gy < y1; gy++) for (let gx = x0; gx < x1; gx++){
+        const X0 = gx * TILE, Y0 = gy * TILE, v = rnd(), chk = (gx + gy) % 2, border = gx === x0 || gx === x1 - 1;
+        P.globalAlpha = border ? 0.75 : 0.9;
+        if (border){   // wave-tile border: deep teal with a gold running-wave scroll
+          P.fillStyle = lg(X0, Y0, X0, Y0 + TILE, [[0, "#1f4d5e"], [1, "#183c4c"]]); P.fillRect(X0 + 1, Y0 + 1, TILE - 2, TILE - 2);
+          P.strokeStyle = "rgba(232,190,100,0.55)"; P.lineWidth = 1.1; P.beginPath();
+          for (let k = 0; k < 2; k++){ const yy = Y0 + 6 + k * 12; P.moveTo(X0 + 3, yy + 3); P.bezierCurveTo(X0 + 3, yy - 3, X0 + 11, yy - 3, X0 + 11, yy + 1); P.bezierCurveTo(X0 + 11, yy + 4, X0 + 7, yy + 4, X0 + 7, yy + 1); P.moveTo(X0 + 11, yy + 3); P.bezierCurveTo(X0 + 13, yy - 3, X0 + 21, yy - 3, X0 + 21, yy + 1); P.bezierCurveTo(X0 + 21, yy + 4, X0 + 17, yy + 4, X0 + 17, yy + 1); }
+          P.stroke();
+        } else {
+          const c0 = chk ? [86, 95, 126] : [70, 78, 108];
+          P.fillStyle = lg(X0, Y0, X0 + TILE, Y0 + TILE, [[0, `rgb(${c0[0] + v * 8 | 0},${c0[1] + v * 8 | 0},${c0[2] + v * 8 | 0})`], [1, `rgb(${c0[0] - 10 + v * 6 | 0},${c0[1] - 10 + v * 6 | 0},${c0[2] - 10 + v * 6 | 0})`]]);
+          P.fillRect(X0 + 1, Y0 + 1, TILE - 2, TILE - 2);
+          P.strokeStyle = "rgba(225,185,95,0.28)"; P.lineWidth = 0.7; P.strokeRect(X0 + 3.5, Y0 + 3.5, TILE - 7, TILE - 7);   // gold inset line
+          if (chk){   // a carved eight-point star with a teal center
+            const cx2 = X0 + TILE / 2, cy2 = Y0 + TILE / 2; P.fillStyle = "rgba(30,36,64,0.35)"; P.beginPath();
+            for (let k = 0; k < 16; k++){ const a = k / 16 * T - Math.PI / 2, r = k % 2 ? 2.6 : 7; P.lineTo(cx2 + Math.cos(a) * r, cy2 + Math.sin(a) * r); } P.closePath(); P.fill();
+            P.strokeStyle = "rgba(220,230,255,0.12)"; P.lineWidth = 0.5; P.stroke();
+            P.fillStyle = "rgba(90,200,205,0.55)"; P.beginPath(); P.arc(cx2, cy2, 1.4, 0, T); P.fill();
+          } else {   // a scallop-shell motif
+            const cx2 = X0 + TILE / 2, cy2 = Y0 + TILE / 2 + 3; P.strokeStyle = "rgba(30,36,64,0.4)"; P.lineWidth = 0.7;
+            P.beginPath(); P.moveTo(cx2 - 6, cy2); P.arc(cx2, cy2, 6, Math.PI, 0); P.stroke(); for (let k = 1; k < 6; k++){ const a = Math.PI + k / 6 * Math.PI; P.beginPath(); P.moveTo(cx2, cy2 + 1); P.lineTo(cx2 + Math.cos(a) * 6, cy2 + Math.sin(a) * 6); P.stroke(); }
+          }
+          P.fillStyle = "rgba(230,236,255,0.07)"; P.fillRect(X0 + 1, Y0 + 1, TILE - 2, 1);
+          if (rnd() > 0.85){ P.fillStyle = "rgba(70,140,90,0.25)"; P.beginPath(); P.ellipse(X0 + (rnd() > 0.5 ? 2 : TILE - 2), Y0 + 4 + rnd() * 16, 1.4, 3, 0, 0, T); P.fill(); }
+        }
+      }
+      P.globalAlpha = 1;
+      P.fillStyle = "rgba(12,16,34,0.3)";
+      for (let gx = x0; gx <= x1; gx++) P.fillRect(gx * TILE - 1, y0 * TILE, 2, (y1 - y0) * TILE);
+      for (let gy = y0; gy <= y1; gy++) P.fillRect(x0 * TILE, gy * TILE - 1, (x1 - x0) * TILE, 2);
+      // little gold-and-teal diamonds where four tiles meet
+      for (let gy = y0 + 1; gy < y1; gy++) for (let gx = x0 + 1; gx < x1; gx++){ const X0 = gx * TILE, Y0 = gy * TILE;
+        P.fillStyle = "#b8862a"; P.beginPath(); P.moveTo(X0, Y0 - 3.2); P.lineTo(X0 + 3.2, Y0); P.lineTo(X0, Y0 + 3.2); P.lineTo(X0 - 3.2, Y0); P.closePath(); P.fill();
+        P.fillStyle = "#4fc6cc"; P.beginPath(); P.moveTo(X0, Y0 - 1.5); P.lineTo(X0 + 1.5, Y0); P.lineTo(X0, Y0 + 1.5); P.lineTo(X0 - 1.5, Y0); P.closePath(); P.fill(); }
+    }
+        } finally { P = P0; } C.sd = sd; }
+      sd = C.sd; P.drawImage(C.cv, rx, ry, C.cv.width / k, C.cv.height / k); }
+    // the trident medallion: a raised round dais of stone and gold with the trident standing out in relief
+    { const mx = 12.5 * TILE, my = 19.5 * TILE, R = 2.3 * TILE, H = 6;   // H = how high the dais rises
+      // the drop shadow it casts on the plaza, and the dais' side wall (seen below its top face)
+      P.fillStyle = "rgba(6,10,26,0.5)"; P.beginPath(); P.ellipse(mx + 4, my + H + 4, R + 3, R + 1, 0, 0, T); P.fill();
+      P.fillStyle = lg(mx - R, 0, mx + R, 0, [[0, "#5e4410"], [0.35, "#a5792a"], [0.6, "#c8952a"], [1, "#4f390d"]]);
+      P.beginPath(); P.arc(mx, my + H, R + 1, 0, Math.PI); P.lineTo(mx - R - 1, my); P.arc(mx, my, R + 1, Math.PI, 0, true); P.closePath(); P.fill();
+      P.strokeStyle = "rgba(40,28,4,0.6)"; P.lineWidth = 0.6; for (let k = 1; k < 3; k++){ P.beginPath(); P.arc(mx, my + k * H / 3, R + 1, 0.05, Math.PI - 0.05); P.stroke(); }
+      // the top: a gold rim, lit from the top-left, shadowed bottom-right
+      P.fillStyle = lg(mx - R, my - R, mx + R, my + R, [[0, "#fff1b8"], [0.35, "#e8b84a"], [0.7, "#b8862a"], [1, "#6e4e10"]]); P.beginPath(); P.arc(mx, my, R + 1, 0, T); P.fill();
+      // the field, sunk a little inside the rim: deep lapis with an inner shadow along its upper-left edge
+      const fr = R - 5;
+      P.fillStyle = (() => { const g = P.createRadialGradient(mx + fr * 0.25, my + fr * 0.25, 0, mx, my, fr); g.addColorStop(0, "#2c4a8a"); g.addColorStop(1, "#13224a"); return g; })(); P.beginPath(); P.arc(mx, my, fr, 0, T); P.fill();
+      P.save(); P.beginPath(); P.arc(mx, my, fr, 0, T); P.clip();
+      P.strokeStyle = "rgba(0,0,0,0.55)"; P.lineWidth = 5; P.beginPath(); P.arc(mx + 2, my + 2, fr + 1.5, 0, T); P.stroke();
+      sd = 41; for (let k = 0; k < 110; k++){ const a = rnd() * T, r = Math.sqrt(rnd()) * (fr - 3), x = mx + Math.cos(a) * r, y = my + Math.sin(a) * r; P.fillStyle = rnd() > 0.88 ? "rgba(110,220,230,0.4)" : "rgba(120,160,230,0.18)"; P.fillRect(x - 1, y - 1, 2, 2); }
+      P.restore();
+      // a wave band engraved into the rim
+      P.strokeStyle = "rgba(110,72,10,0.75)"; P.lineWidth = 0.8; P.beginPath(); for (let k = 0; k <= 120; k++){ const a = k / 120 * T, r = R - 2.2 + Math.sin(k * 1.57) * 0.9; k ? P.lineTo(mx + Math.cos(a) * r, my + Math.sin(a) * r) : P.moveTo(mx + Math.cos(a) * r, my + Math.sin(a) * r); } P.stroke();
+      // the trident in raised relief: drawn three times (shadow down-right, dark body, bright edge up-left) so it stands up off the field
+      const trident = (dx, dy) => { P.beginPath();
+        P.moveTo(mx + dx, my + fr - 4 + dy); P.lineTo(mx + dx, my - fr * 0.78 + dy);
+        P.moveTo(mx - fr * 0.5 + dx, my - fr * 0.62 + dy); P.lineTo(mx - fr * 0.5 + dx, my - fr * 0.3 + dy); P.quadraticCurveTo(mx - fr * 0.5 + dx, my - fr * 0.06 + dy, mx + dx, my - fr * 0.04 + dy); P.quadraticCurveTo(mx + fr * 0.5 + dx, my - fr * 0.06 + dy, mx + fr * 0.5 + dx, my - fr * 0.3 + dy); P.lineTo(mx + fr * 0.5 + dx, my - fr * 0.62 + dy); };
+      const tip = (x, y, dx, dy, c) => { P.fillStyle = c; P.beginPath(); P.moveTo(x + dx, y - 9 + dy); P.lineTo(x + 5 + dx, y + 1 + dy); P.lineTo(x + 1.6 + dx, y - 1 + dy); P.lineTo(x + dx, y + 2 + dy); P.lineTo(x - 1.6 + dx, y - 1 + dy); P.lineTo(x - 5 + dx, y + 1 + dy); P.closePath(); P.fill(); };
+      const tips = [[mx - fr * 0.5, my - fr * 0.62], [mx + fr * 0.5, my - fr * 0.62], [mx, my - fr * 0.78]];
+      P.lineCap = "round"; P.lineJoin = "round";
+      P.strokeStyle = "rgba(0,0,0,0.55)"; P.lineWidth = 5; trident(2.2, 2.6); P.stroke(); tips.forEach(([x, y]) => tip(x, y, 2.2, 2.6, "rgba(0,0,0,0.55)"));
+      P.strokeStyle = "#a5792a"; P.lineWidth = 4.4; trident(0, 0); P.stroke(); tips.forEach(([x, y]) => tip(x, y, 0, 0, "#b8862a"));
+      P.strokeStyle = "#f0c75a"; P.lineWidth = 2.6; trident(-0.5, -0.5); P.stroke();
+      P.strokeStyle = "rgba(255,250,220,0.85)"; P.lineWidth = 0.9; trident(-1.3, -1.3); P.stroke(); tips.forEach(([x, y]) => { P.fillStyle = "rgba(255,245,200,0.9)"; P.beginPath(); P.moveTo(x - 1, y - 8); P.lineTo(x - 4, y); P.lineTo(x - 1.4, y - 1.5); P.closePath(); P.fill(); });
+      for (let k = 0; k < 3; k++){ P.fillStyle = "#3fbfd0"; P.fillRect(mx - 3.2, my + 6 + k * 6, 6.4, 2); P.fillStyle = "rgba(220,255,255,0.7)"; P.fillRect(mx - 3.2, my + 6 + k * 6, 6.4, 0.6); }   // grip bands
+      P.fillStyle = "#6fe3ee"; P.beginPath(); P.moveTo(mx, my - fr * 0.14); P.lineTo(mx + 3.6, my - fr * 0.04); P.lineTo(mx, my + fr * 0.06); P.lineTo(mx - 3.6, my - fr * 0.04); P.closePath(); P.fill(); P.fillStyle = "#fff"; P.beginPath(); P.arc(mx - 1, my - fr * 0.07, 0.8, 0, T); P.fill();
+      // a soft gleam sweeping over the gold
+      if (LIVE){ P.save(); P.beginPath(); P.arc(mx, my, R + 1, 0, T); P.clip(); P.globalCompositeOperation = "lighter"; const gx = mx - R * 1.5 + ((t * 16) % (R * 5)); const gg = P.createLinearGradient(gx - 12, 0, gx + 12, 0); gg.addColorStop(0, "rgba(255,240,200,0)"); gg.addColorStop(0.5, "rgba(255,240,200,0.14)"); gg.addColorStop(1, "rgba(255,240,200,0)"); P.fillStyle = gg; P.fillRect(mx - R - 2, my - R - 2, R * 2 + 4, R * 2 + 4); P.restore(); }
+    }
+    }
+    // ruins on the left: a standing Ionic column, a broken column, and a fallen drum half sunk in the sand.
+    const column = (x, y, h, broken, seed) => { sd = seed; const w = 12;
+      P.fillStyle = "rgba(10,14,30,0.4)"; P.beginPath(); P.ellipse(x + 4, y + 1, w + 4, 3, 0, 0, T); P.fill();
+      P.fillStyle = lg(x - w, 0, x + w, 0, [[0, "#4a5374"], [0.4, "#b3bcdc"], [1, "#465070"]]); P.fillRect(x - w + 1, y - 5, (w - 1) * 2, 5);
+      P.fillStyle = "rgba(240,200,110,0.8)"; P.fillRect(x - w + 1, y - 5.4, (w - 1) * 2, 0.8);   // a gold band at the foot
+      P.fillStyle = lg(x - w, 0, x + w, 0, [[0, "#4f587a"], [0.4, "#c0c8e6"], [1, "#4a5372"]]);
+      P.beginPath(); P.ellipse(x, y - 6.5, w - 2, 2.2, 0, 0, T); P.fill(); P.beginPath(); P.ellipse(x, y - 9.5, w - 3.5, 1.8, 0, 0, T); P.fill();
+      const sw = (u) => (w - 4) * (1 + 0.06 * Math.sin(u * Math.PI)) * (1 - u * 0.08);
+      const top = y - 10 - h;
+      const shaft = () => { P.beginPath(); for (let k = 0; k <= 10; k++){ const u = k / 10; P.lineTo(x - sw(u), y - 10 - u * h); } for (let k = 10; k >= 0; k--){ const u = k / 10; P.lineTo(x + sw(u), y - 10 - u * h); } P.closePath(); };
+      shaft(); P.save(); P.clip();
+      P.fillStyle = lg(x - w, 0, x + w, 0, [[0, "#454e6e"], [0.35, "#aab3d4"], [0.55, "#c9d0ea"], [1, "#424b6a"]]); P.fillRect(x - w, top - 2, w * 2, h + 12);
+      for (let k = -3; k <= 3; k++){ const fx = x + k * 2.6; P.fillStyle = "rgba(30,36,60,0.32)"; P.fillRect(fx - 0.5, top, 1, h + 10); P.fillStyle = "rgba(230,236,255,0.2)"; P.fillRect(fx + 0.6, top, 0.7, h + 10); }
+      if (0) for (let c = 0; c < 2; c++){ let cxx = x - 4 + rnd() * 8, cyy = top + 6 + rnd() * h * 0.5; P.beginPath(); P.moveTo(cxx, cyy); for (let k = 0; k < 4; k++){ cxx += rnd() * 4 - 2; cyy += 4 + rnd() * 4; P.lineTo(cxx, cyy); } P.stroke(); }
+      for (let k = 0; k < 3; k++){ P.fillStyle = `rgba(${60 + rnd() * 30 | 0},${130 + rnd() * 40 | 0},${90 + rnd() * 20 | 0},0.3)`; P.beginPath(); P.ellipse(x - w + rnd() * w * 2, y - 12 - rnd() * h * 0.12, 1.5 + rnd() * 2.5, 2 + rnd() * 4, 0, 0, T); P.fill(); }
+      if (0) for (let k = 0; k < 7; k++){ const bx = x - 5 + rnd() * 10, by = y - 12 - rnd() * h * 0.6; P.fillStyle = "#c9c5b4"; P.beginPath(); P.arc(bx, by, 0.9, 0, T); P.fill(); P.fillStyle = "#555"; P.beginPath(); P.arc(bx, by, 0.35, 0, T); P.fill(); }
+      P.restore();
+      if (broken){
+        P.fillStyle = "#cfd6ee"; P.beginPath(); P.moveTo(x - sw(1), top + 1); P.lineTo(x - 4, top - 4); P.lineTo(x - 1, top + 2); P.lineTo(x + 3, top - 6); P.lineTo(x + sw(1), top + 3); P.lineTo(x + sw(1), top + 6); P.lineTo(x - sw(1), top + 5); P.closePath(); P.fill();
+        P.strokeStyle = "rgba(30,36,60,0.5)"; P.lineWidth = 0.6; P.stroke();
+        [[x + 14, y - 1, 2.4], [x + 19, y, 1.6], [x - 15, y - 0.5, 1.8]].forEach(([cx2, cy2, r]) => { P.fillStyle = "#9aa3c2"; P.beginPath(); P.moveTo(cx2 - r, cy2); P.lineTo(cx2 - r * 0.2, cy2 - r * 1.2); P.lineTo(cx2 + r, cy2 - r * 0.3); P.lineTo(cx2 + r * 0.6, cy2 + r * 0.4); P.closePath(); P.fill(); });
+      } else {
+        P.fillStyle = lg(x - w, 0, x + w, 0, [[0, "#4f587a"], [0.4, "#c8d0ec"], [1, "#4a5372"]]); P.fillRect(x - w + 2, top - 4, (w - 2) * 2, 4);
+        P.fillStyle = "rgba(40,46,72,0.55)"; for (let k = -3; k <= 3; k++){ P.beginPath(); P.ellipse(x + k * 2.7, top - 2, 0.9, 1.3, 0, 0, T); P.fill(); }
+        [-1, 1].forEach(sd2 => { const vx = x + sd2 * (w - 1.5), vy = top - 4; P.fillStyle = "#b7c0e0"; P.beginPath(); P.arc(vx, vy, 3.4, 0, T); P.fill(); P.strokeStyle = "rgba(40,46,72,0.75)"; P.lineWidth = 0.6;
+          P.beginPath(); for (let k = 0; k <= 40; k++){ const a = k / 40 * T * 2.2, r = 3.1 * (1 - k / 46); const px = vx + Math.cos(a * sd2) * r, py = vy + Math.sin(a * sd2) * r; k ? P.lineTo(px, py) : P.moveTo(px, py); } P.stroke(); });
+        P.fillStyle = lg(0, top - 9, 0, top - 5, [[0, "#d6dcf2"], [1, "#8a93b4"]]); P.fillRect(x - w - 2, top - 9, (w + 2) * 2, 3.6);
+        P.fillStyle = "rgba(240,200,110,0.85)"; P.fillRect(x - w - 2, top - 9.4, (w + 2) * 2, 0.9);
+      }
+    };
+    if (BASE){ column(44, FLOOR + 92, 70, false, 5); column(98, FLOOR + 62, 64, false, 9); }   // v5.58: Atlantis is thriving: whole columns
+    if (LIVE) [[44, FLOOR + 92, 70], [98, FLOOR + 62, 64]].forEach(([x, y, h], k) => { const top = y - 10 - h, by = y - 10 - h * 0.55, pu = 0.6 + 0.4 * Math.sin(t * 1.6 + k * 2);
+      // a band of teal inlay with gold edges and glowing runes, a third of the way down
+      P.fillStyle = "#c8952a"; P.fillRect(x - 8.6, by - 4, 17.2, 1); P.fillRect(x - 8.6, by + 3, 17.2, 1);
+      P.fillStyle = lg(x - 8, 0, x + 8, 0, [[0, "#0f3f4a"], [0.45, "#1f8a90"], [1, "#0d3a46"]]); P.fillRect(x - 8.4, by - 3, 16.8, 6);
+      P.save(); P.globalCompositeOperation = "lighter"; P.fillStyle = `rgba(140,255,240,${(0.55 * pu).toFixed(2)})`; for (let j = -2; j <= 2; j++){ P.save(); P.translate(x + j * 3.2, by); P.rotate(Math.PI / 4); P.fillRect(-0.9, -0.9, 1.8, 1.8); P.restore(); } P.restore();
+      // gilded volutes
+      P.strokeStyle = "rgba(240,200,110,0.85)"; P.lineWidth = 0.6; [-1, 1].forEach(sd2 => { P.beginPath(); P.arc(x + sd2 * 10.5, top - 4, 2.2, 0, T); P.stroke(); });
+      // a lantern orb in a little gold cage on top
+      const lx = x, ly = top - 16;
+      P.fillStyle = "#c8952a"; P.fillRect(lx - 4, top - 10.6, 8, 1.4); P.fillRect(lx - 0.6, top - 12, 1.2, 1.5);
+      P.save(); P.globalCompositeOperation = "lighter"; const g = P.createRadialGradient(lx, ly, 0, lx, ly, 16); g.addColorStop(0, `rgba(255,220,140,${(0.55 * pu).toFixed(2)})`); g.addColorStop(1, "rgba(255,200,110,0)"); P.fillStyle = g; P.beginPath(); P.arc(lx, ly, 16, 0, T); P.fill(); P.restore();
+      P.fillStyle = (() => { const gg = P.createRadialGradient(lx - 1, ly - 1, 0, lx, ly, 3.6); gg.addColorStop(0, "#fffbe8"); gg.addColorStop(0.6, "#ffd780"); gg.addColorStop(1, "#c8952a"); return gg; })(); P.beginPath(); P.arc(lx, ly, 3.4, 0, T); P.fill();
+      P.strokeStyle = "#8a6418"; P.lineWidth = 0.6; for (let j = -1; j <= 1; j++){ P.beginPath(); P.moveTo(lx + j * 2.2, ly - 3.6); P.quadraticCurveTo(lx + j * 3.8, ly, lx + j * 2.2, ly + 3.6); P.stroke(); }
+      P.fillStyle = "#c8952a"; P.beginPath(); P.moveTo(lx - 2.4, ly - 3.4); P.lineTo(lx, ly - 6); P.lineTo(lx + 2.4, ly - 3.4); P.closePath(); P.fill(); });
+    {
+    // an arch on the right side: a real stone arch with depth: its thickness shows on the inner face, each block is
+    // cut and shaded on its own, the legs stand on bases and carry capitals, a gold keystone, moss and hanging weed
+    { const ax = Wd - 90, ay = FLOOR + 54, R1 = 36, R0 = 24, D = 5;   // D = how much of the thickness shows
+      let sd2 = 3; const rn = () => { sd2 = (sd2 * 9301 + 49297) % 233280; return sd2 / 233280; };
+      if (BASE){
+      P.fillStyle = "rgba(10,14,30,0.45)"; P.beginPath(); P.ellipse(ax + 6, ay + 2, 46, 4, 0, 0, T); P.fill();
+      // the inner (soffit) face, in shadow, offset back and to the right
+      P.fillStyle = lg(ax - R0, 0, ax + R0, 0, [[0, "#2c3454"], [1, "#3c4566"]]);
+      P.beginPath(); P.moveTo(ax - R0, ay); P.lineTo(ax - R0, ay - 60); P.arc(ax, ay - 60, R0, Math.PI, 0); P.lineTo(ax + R0, ay); P.lineTo(ax + R0 - D, ay); P.lineTo(ax + R0 - D, ay - 60); P.arc(ax + D * 0.2, ay - 60 - D * 0.4, R0 - D, 0, Math.PI, true); P.lineTo(ax - R0 + D * 0.6, ay); P.closePath(); P.fill();
+      // the voussoirs: wedge-shaped blocks, each with its own shade and a lit top edge
+      const N = 11;
+      for (let k = 0; k < N; k++){ const a0 = Math.PI + k / N * Math.PI, a1 = Math.PI + (k + 1) / N * Math.PI, v = rn();
+        const pts = [[ax + Math.cos(a0) * R0, ay - 60 + Math.sin(a0) * R0], [ax + Math.cos(a0) * R1, ay - 60 + Math.sin(a0) * R1], [ax + Math.cos(a1) * R1, ay - 60 + Math.sin(a1) * R1], [ax + Math.cos(a1) * R0, ay - 60 + Math.sin(a1) * R0]];
+        const mid = (a0 + a1) / 2, lit = 0.5 - 0.5 * Math.cos(mid - Math.PI * 1.35);
+        P.fillStyle = `rgb(${(92 + lit * 70 + v * 14) | 0},${(100 + lit * 72 + v * 14) | 0},${(130 + lit * 70 + v * 10) | 0})`;
+        P.beginPath(); pts.forEach((q, i) => i ? P.lineTo(q[0], q[1]) : P.moveTo(q[0], q[1])); P.closePath(); P.fill();
+        P.strokeStyle = "rgba(20,24,44,0.6)"; P.lineWidth = 0.9; P.stroke();
+        P.strokeStyle = "rgba(230,236,255,0.25)"; P.lineWidth = 0.6; P.beginPath(); P.moveTo(pts[1][0], pts[1][1]); P.lineTo(pts[2][0], pts[2][1]); P.stroke(); }
+      // the legs: stacked blocks, a base and a capital on each
+      [-1, 1].forEach(sdx => { const lx = ax + sdx * (R0 + R1) / 2, w = R1 - R0;
+        for (let k = 0; k < 5; k++){ const y0 = ay - 12 - k * 12, v = rn(); P.fillStyle = lg(lx - w / 2, 0, lx + w / 2, 0, [[0, `rgb(${70 + v * 14 | 0},${78 + v * 14 | 0},${108 + v * 10 | 0})`], [0.4, `rgb(${150 + v * 14 | 0},${158 + v * 14 | 0},${190 + v * 10 | 0})`], [1, `rgb(${66 + v * 10 | 0},${74 + v * 10 | 0},${104 + v * 10 | 0})`]]);
+          P.fillRect(lx - w / 2, y0, w, 12); P.strokeStyle = "rgba(20,24,44,0.55)"; P.lineWidth = 0.8; P.strokeRect(lx - w / 2, y0, w, 12);
+          P.fillStyle = "rgba(230,236,255,0.18)"; P.fillRect(lx - w / 2, y0, w, 1); }
+        P.fillStyle = lg(0, ay - 3, 0, ay + 1, [[0, "#b3bcdc"], [1, "#59627f"]]); P.fillRect(lx - w / 2 - 3, ay - 4, w + 6, 5);   // base
+        P.fillStyle = lg(0, ay - 64, 0, ay - 59, [[0, "#c8d0ec"], [1, "#6a7394"]]); P.fillRect(lx - w / 2 - 2.5, ay - 63, w + 5, 4);   // capital
+        P.fillStyle = "rgba(240,200,110,0.75)"; P.fillRect(lx - w / 2 - 2.5, ay - 63.5, w + 5, 0.8); });
+      }
+      if (LIVE){ P.save(); P.globalCompositeOperation = "lighter"; for (let k = 1; k < 14; k++){ const an = Math.PI + k / 14 * Math.PI, a = 0.35 + 0.3 * Math.sin(t * 2 + k); P.fillStyle = `rgba(140,255,240,${a.toFixed(2)})`; P.beginPath(); P.arc(ax + Math.cos(an) * (R0 + 2.5), ay - 60 + Math.sin(an) * (R0 + 2.5), 0.9, 0, T); P.fill(); } P.restore(); }
+      if (LIVE) [-1, 1].forEach(sdx => { const lx = ax + sdx * 16, ly = ay - 66 + Math.sin(t * 1.3 + sdx) * 0.8; P.strokeStyle = "rgba(200,160,80,0.8)"; P.lineWidth = 0.5; P.beginPath(); P.moveTo(lx, ay - 60 - Math.sqrt(Math.max(0, R0 * R0 - 256))); P.lineTo(lx, ly - 3); P.stroke();
+        P.save(); P.globalCompositeOperation = "lighter"; const g = P.createRadialGradient(lx, ly, 0, lx, ly, 10); g.addColorStop(0, "rgba(255,220,140,0.5)"); g.addColorStop(1, "rgba(255,200,110,0)"); P.fillStyle = g; P.beginPath(); P.arc(lx, ly, 10, 0, T); P.fill(); P.restore();
+        P.fillStyle = "#ffe3a0"; P.beginPath(); P.ellipse(lx, ly, 1.8, 2.6, 0, 0, T); P.fill(); P.fillStyle = "#c8952a"; P.fillRect(lx - 2, ly - 3.4, 4, 1); P.fillRect(lx - 2, ly + 2.6, 4, 1); });
+      if (BASE){
+      // gold keystone, raised, with a carved trident
+      P.fillStyle = lg(ax - 6, 0, ax + 6, 0, [[0, "#8a6418"], [0.45, "#ffe9a8"], [1, "#9a7a2a"]]); P.beginPath(); P.moveTo(ax - 6, ay - 100); P.lineTo(ax + 6, ay - 100); P.lineTo(ax + 4, ay - 83); P.lineTo(ax - 4, ay - 83); P.closePath(); P.fill();
+      P.strokeStyle = "rgba(90,60,8,0.85)"; P.lineWidth = 0.7; P.stroke(); P.beginPath(); P.moveTo(ax, ay - 86); P.lineTo(ax, ay - 96); P.moveTo(ax - 2.4, ay - 95); P.quadraticCurveTo(ax - 2.4, ay - 92, ax, ay - 92); P.quadraticCurveTo(ax + 2.4, ay - 92, ax + 2.4, ay - 95); P.stroke();
+      // moss on the top of the arch and in the joints
+      for (let k = 0; k < 8; k++){ const an = Math.PI + (0.15 + rn() * 0.7) * Math.PI, r = R1 - rn() * 3; P.fillStyle = `rgba(${60 + rn() * 30 | 0},${130 + rn() * 40 | 0},${90 + rn() * 20 | 0},0.55)`; P.beginPath(); P.ellipse(ax + Math.cos(an) * r, ay - 60 + Math.sin(an) * r, 2 + rn() * 3, 1.2 + rn() * 1.2, an, 0, T); P.fill(); }
+      }
+      if (LIVE) for (let k = 0; k < 4; k++){ P.strokeStyle = "rgba(60,130,90,0.7)"; P.lineWidth = 1.2; const wx = ax - 14 + k * 9; P.beginPath(); P.moveTo(wx, ay - 84 + Math.abs(k - 1.5) * 4); P.quadraticCurveTo(wx + Math.sin(t + k) * 2, ay - 74, wx + Math.sin(t * 1.2 + k) * 3, ay - 64 + k * 3); P.stroke(); }
+    }
+    }
+    if (LIVE){
+    // a clam about one square wide, slowly opening on a glowing pearl
+    { const gx = Wd - 68, gy = Hd - 40, op = 0.35 + 0.25 * Math.sin(t * 0.6), r = 12;
+      P.fillStyle = "rgba(10,14,30,0.35)"; P.beginPath(); P.ellipse(gx, gy + 7, r + 2, 2.4, 0, 0, T); P.fill();
+      P.fillStyle = lg(0, gy, 0, gy + 7, [[0, "#c9a8d8"], [1, "#6b4f86"]]); P.beginPath(); P.ellipse(gx, gy + 2, r, r * 0.42, 0, 0, Math.PI); P.fill();
+      P.save(); P.globalCompositeOperation = "lighter"; const g = P.createRadialGradient(gx, gy, 0, gx, gy, 8); g.addColorStop(0, `rgba(240,255,255,${(0.5 + op * 0.4).toFixed(2)})`); g.addColorStop(1, "rgba(160,230,255,0)"); P.fillStyle = g; P.beginPath(); P.arc(gx, gy, 8, 0, T); P.fill(); P.restore();
+      P.fillStyle = "#f4f8ff"; P.beginPath(); P.arc(gx, gy + 0.5, 2.6, 0, T); P.fill(); P.fillStyle = "#fff"; P.beginPath(); P.arc(gx - 0.8, gy - 0.3, 0.8, 0, T); P.fill();
+      P.save(); P.translate(gx, gy + 2); P.rotate(-op * 0.55); P.fillStyle = lg(0, -r * 0.7, 0, 0, [[0, "#e0c6ec"], [1, "#7a5c94"]]);
+      P.beginPath(); for (let k = 0; k <= 14; k++){ const a = Math.PI + k / 14 * Math.PI, rr = r + (k % 2 ? 0.8 : 0); P.lineTo(Math.cos(a) * rr, Math.sin(a) * rr * 0.62); } P.closePath(); P.fill();
+      P.strokeStyle = "rgba(80,50,110,0.55)"; P.lineWidth = 0.5; for (let k = 1; k < 7; k++){ const a = Math.PI + k / 7 * Math.PI; P.beginPath(); P.moveTo(0, 0); P.lineTo(Math.cos(a) * r, Math.sin(a) * r * 0.6); P.stroke(); }
+      P.restore(); }
+    }
+    // the city itself in the middle (the temple block, its edges fading into the sea)
+    if (BASE){ drawAtlantis(P, 4.5, 4, 16, 11, t, { night: true, slot: "world", still: true, noPrize: true, noFilm: true, feather: 8, exit: [-999, -999] }); _atlBase.sd = sd; }
+    if (!LIVE){ P.restore(); return; }
+    sd = _atlBase.sd;
+    drawAtlantis(P, 4.5, 4, 16, 11, t, { night: true, noStick: o.noStick, slot: "world", still: true, prizeOnly: true, noFilm: true, feather: 8, exit: [-999, -999] });
+    // the temple, dressed up: warm light pouring from inside down the steps, two gold braziers with dancing flames,
+    // teal banners on the towers, glowing runes along the steps, tower beacons and glints on the gold
+    { const cx = Wd / 2 + 12, base = 307, colTop = 232, pu = 0.8 + 0.2 * Math.sin(t * 2);
+      P.save(); P.globalCompositeOperation = "lighter";
+      // the glow from inside the temple, and its light spilling down the steps onto the plaza
+      { const g = P.createRadialGradient(cx, base - 34, 4, cx, base - 34, 90); g.addColorStop(0, `rgba(255,215,140,${(0.4 * pu).toFixed(2)})`); g.addColorStop(0.5, "rgba(255,190,110,0.12)"); g.addColorStop(1, "rgba(255,190,110,0)"); P.fillStyle = g; P.beginPath(); P.arc(cx, base - 34, 90, 0, T); P.fill(); }
+      P.fillStyle = lg(0, base - 10, 0, base + 80, [[0, `rgba(255,210,140,${(0.28 * pu).toFixed(2)})`], [1, "rgba(255,210,140,0)"]]);
+      P.beginPath(); P.moveTo(cx - 30, base - 10); P.lineTo(cx + 30, base - 10); P.lineTo(cx + 80, base + 80); P.lineTo(cx - 80, base + 80); P.closePath(); P.fill();
+      P.restore();
+      // runes glowing along the front edge of each step
+      for (let r = 0; r < 3; r++){ const y = base - 4 - r * 6.6, w = 58 - r * 9; for (let k = 0; k < 9; k++){ const x = cx - w + k * (w * 2 / 8), a = 0.4 + 0.4 * Math.sin(t * 2 + k + r);
+        P.fillStyle = `rgba(140,255,240,${a.toFixed(2)})`; P.save(); P.translate(x, y); P.rotate(Math.PI / 4); P.fillRect(-1, -1, 2, 2); P.restore(); } }
+      // banners hanging from the towers: teal cloth, gold fringe, a gold trident, rippling
+      [-1, 1].forEach(sdx => { const bx = cx + sdx * 97, by = 160, bw = 16, bh = 46;
+        P.fillStyle = "#c8952a"; P.fillRect(bx - bw / 2 - 2, by - 2, bw + 4, 3);
+        P.beginPath(); P.moveTo(bx - bw / 2, by);
+        for (let k = 0; k <= 8; k++){ const u = k / 8; P.lineTo(bx - bw / 2 + Math.sin(t * 1.6 + u * 4 + sdx) * u * 2.4, by + u * bh); }
+        P.lineTo(bx, by + bh + 7 + Math.sin(t * 1.6 + 4) * 1.5);
+        for (let k = 8; k >= 0; k--){ const u = k / 8; P.lineTo(bx + bw / 2 + Math.sin(t * 1.6 + u * 4 + sdx + 0.4) * u * 2.4, by + u * bh); }
+        P.closePath(); P.fillStyle = lg(bx - bw / 2, 0, bx + bw / 2, 0, [[0, "#0d4a5a"], [0.45, "#1f8a90"], [1, "#0b3f4e"]]); P.fill();
+        P.strokeStyle = "#e2b444"; P.lineWidth = 1; P.stroke();
+        P.strokeStyle = "#f0c75a"; P.lineWidth = 1.2; P.beginPath(); P.moveTo(bx, by + 34); P.lineTo(bx, by + 12); P.moveTo(bx - 4, by + 15); P.quadraticCurveTo(bx - 4, by + 22, bx, by + 22); P.quadraticCurveTo(bx + 4, by + 22, bx + 4, by + 15); P.stroke();
+        P.fillStyle = "#ffe08a"; [[bx - 4, by + 13], [bx, by + 10], [bx + 4, by + 13]].forEach(([x, y]) => { P.beginPath(); P.moveTo(x, y - 3); P.lineTo(x + 1.4, y + 0.6); P.lineTo(x - 1.4, y + 0.6); P.closePath(); P.fill(); }); });
+      // two gold braziers flanking the steps, with dancing gold-and-teal flames and drifting embers
+      [-1, 1].forEach(sdx => { const bx = cx + sdx * 72, by = base + 4;
+        P.fillStyle = "rgba(10,14,30,0.4)"; P.beginPath(); P.ellipse(bx + 2, by + 1, 10, 2.2, 0, 0, T); P.fill();
+        P.fillStyle = lg(bx - 4, 0, bx + 4, 0, [[0, "#6e4e10"], [0.45, "#f0c75a"], [1, "#7a560f"]]); P.fillRect(bx - 2.2, by - 16, 4.4, 16); P.fillRect(bx - 5, by - 3, 10, 3);
+        P.fillStyle = lg(bx - 9, 0, bx + 9, 0, [[0, "#7a560f"], [0.4, "#ffe9a8"], [1, "#8a6418"]]); P.beginPath(); P.moveTo(bx - 9, by - 20); P.quadraticCurveTo(bx, by - 12, bx + 9, by - 20); P.lineTo(bx + 7, by - 16); P.quadraticCurveTo(bx, by - 10, bx - 7, by - 16); P.closePath(); P.fill();
+        P.save(); P.globalCompositeOperation = "lighter";
+        const g = P.createRadialGradient(bx, by - 26, 0, bx, by - 26, 28); g.addColorStop(0, "rgba(255,210,120,0.5)"); g.addColorStop(1, "rgba(255,180,90,0)"); P.fillStyle = g; P.beginPath(); P.arc(bx, by - 26, 28, 0, T); P.fill();
+        for (let k = 0; k < 5; k++){ const fx = bx + (k - 2) * 2.2, hgt = 10 + Math.sin(t * 7 + k * 1.7) * 3 + (k === 2 ? 5 : 0), sw = Math.sin(t * 5 + k) * 1.4;
+          P.fillStyle = lg(0, by - 20, 0, by - 20 - hgt, [[0, k % 2 ? "rgba(120,255,230,0.9)" : "rgba(255,220,120,0.95)"], [1, "rgba(255,160,80,0)"]]);
+          P.beginPath(); P.moveTo(fx - 2.4, by - 19); P.quadraticCurveTo(fx - 2 + sw, by - 19 - hgt * 0.6, fx + sw * 1.6, by - 19 - hgt); P.quadraticCurveTo(fx + 2 + sw, by - 19 - hgt * 0.6, fx + 2.4, by - 19); P.closePath(); P.fill(); }
+        for (let k = 0; k < 4; k++){ const ph = (t * 0.5 + k / 4 + (sdx > 0 ? 0.3 : 0)) % 1; P.fillStyle = `rgba(255,220,140,${(0.9 * (1 - ph)).toFixed(2)})`; P.beginPath(); P.arc(bx + Math.sin(t + k * 2) * 4 * ph, by - 26 - ph * 40, 0.9, 0, T); P.fill(); }
+        P.restore(); });
+      // beacons on top of the towers: soft rays turning slowly
+      P.save(); P.globalCompositeOperation = "lighter";
+      [-1, 1].forEach(sdx => { const tx2 = cx + sdx * 97, ty2 = sdx < 0 ? 166 : 153;
+        for (let k = 0; k < 8; k++){ const a = k / 8 * T + t * 0.3 * sdx, l = k % 2 ? 9 : 15; const g = P.createLinearGradient(tx2, ty2, tx2 + Math.cos(a) * l, ty2 + Math.sin(a) * l); g.addColorStop(0, "rgba(200,255,255,0.5)"); g.addColorStop(1, "rgba(200,255,255,0)"); P.strokeStyle = g; P.lineWidth = 1; P.beginPath(); P.moveTo(tx2, ty2); P.lineTo(tx2 + Math.cos(a) * l, ty2 + Math.sin(a) * l); P.stroke(); }
+        const g = P.createRadialGradient(tx2, ty2, 0, tx2, ty2, 8); g.addColorStop(0, "rgba(220,255,255,0.7)"); g.addColorStop(1, "rgba(220,255,255,0)"); P.fillStyle = g; P.beginPath(); P.arc(tx2, ty2, 8, 0, T); P.fill(); });
+      // glints running over the gold trim of the roof and pediment
+      for (let k = 0; k < 6; k++){ const tw = Math.max(0, Math.sin(t * 1.8 + k * 2.1)); if (tw < 0.75) continue; const a2 = (tw - 0.75) / 0.25, gx = cx - 55 + k * 22, gy = colTop - 8 - (k % 2) * 14, r = 4 * a2;
+        P.strokeStyle = `rgba(255,250,220,${a2.toFixed(2)})`; P.lineWidth = 0.8; P.beginPath(); P.moveTo(gx - r, gy); P.lineTo(gx + r, gy); P.moveTo(gx, gy - r); P.lineTo(gx, gy + r); P.stroke(); }
+      P.restore();
+    }
+    // kelp forests up both sides: tall stalks of ribbon fronds with midribs and glowing gas bladders, a darker back
+    // layer for depth; they sway with the current
+    const kelp = (x, h, ph, back, sz) => { sz = sz || 1; const n = Math.round(10 + h / 30), pts = [];
+      for (let k = 0; k <= n; k++){ const y = Hd - k * h / n, s2 = Math.sin(t * 0.9 + ph + k * 0.35) * (k * 1.05); pts.push([x + s2, y]); }
+      const c1 = back ? "#22543f" : "#4caa74", c2 = back ? "#12301f" : "#1f5a3e", c3 = back ? "#2c6a4e" : "#7fdc9e";
+      P.strokeStyle = lg(0, Hd - h, 0, Hd, [[0, c1], [1, c2]]); P.lineWidth = back ? 1.8 : 2.4; P.beginPath(); pts.forEach((p, i) => i ? P.lineTo(p[0], p[1]) : P.moveTo(p[0], p[1])); P.stroke();
+      for (let k = 1; k <= n; k++){ const [px, py] = pts[k], s3 = k % 2 ? 1 : -1, l = (back ? 14 : 19) * sz * (1 - k / (n * 1.8)), a = s3 * (0.55 + Math.sin(t * 1.2 + k + ph) * 0.18);
+        P.save(); P.translate(px, py); P.rotate(a);
+        // v5.58: each frond is drawn one unit long and stretched, so its gradient is made once and reused (was 12 ms a frame)
+        const gk = (back ? "b" : "f") + s3; if (!_atlKelpG[gk]){ _atlKelpG[gk] = lg(0, 0, s3, 0, [[0, c2], [0.5, c1], [1, c3]]); }
+        P.save(); P.scale(l, 1); P.beginPath(); P.moveTo(0, 0); P.bezierCurveTo(s3 * 0.3, -4.6 * sz, s3 * 0.8, -4 * sz, s3, 0.6); P.bezierCurveTo(s3 * 0.7, 3.4 * sz, s3 * 0.3, 3 * sz, 0, 0); P.closePath();
+        P.fillStyle = _atlKelpG[gk]; P.fill(); P.restore();
+        P.strokeStyle = back ? "rgba(10,30,20,0.4)" : "rgba(200,255,220,0.35)"; P.lineWidth = 0.4; P.beginPath(); P.moveTo(0, 0); P.quadraticCurveTo(s3 * l * 0.5, -0.6, s3 * l * 0.95, 0.2); P.stroke();
+        if (!back && k % 3 === 0){ P.save(); P.globalCompositeOperation = "lighter"; const bk = "bl" + s3; if (!_atlKelpG[bk]){ const g = P.createRadialGradient(s3 * 1.6, 1, 0, s3 * 1.6, 1, 3.4); g.addColorStop(0, "rgba(220,255,160,0.55)"); g.addColorStop(1, "rgba(220,255,160,0)"); _atlKelpG[bk] = g; } P.fillStyle = _atlKelpG[bk]; P.beginPath(); P.arc(s3 * 1.6, 1, 3.4, 0, T); P.fill(); P.restore();
+          P.fillStyle = "#cbe07a"; P.beginPath(); P.arc(s3 * 1.6, 1, 1.3, 0, T); P.fill(); }
+        P.restore(); } };
+    [[30, 250, 0.8, true, 0.8], [Wd - 30, 200, 1.8, true, 1.1], [56, 120, 2.2, true, 0.7], [Wd - 54, 160, 0.3, true, 0.9]].forEach(([x, h, ph, b, z]) => kelp(x, h, ph, b, z));
+    [[8, 330, 0, 1.25], [22, 210, 1.3, 0.85], [40, 130, 2.6, 0.65], [Wd - 8, 290, 0.7, 1.1], [Wd - 24, 330, 2, 1.3], [Wd - 44, 150, 3.1, 0.7]].forEach(([x, h, ph, z]) => kelp(x, h, ph, false, z));
+    // sea grass meadows along the floor edges
+    const grass = (x, y, n, c, z) => { z = z || 1; P.strokeStyle = c; P.lineWidth = 1; for (let k = 0; k < n; k++){ const dx = (k - n / 2) * 1.6, hh = (10 + (k * 7 % 9)) * z; P.beginPath(); P.moveTo(x + dx, y); P.quadraticCurveTo(x + dx + Math.sin(t * 1.4 + k) * 2, y - hh * 0.6, x + dx * 1.4 + Math.sin(t * 1.4 + k) * 4, y - hh); P.stroke(); } };
+    [[150, Hd - 34, 7, 1.3], [150, FLOOR + 40, 5, 0.6], [432, FLOOR + 30, 11, 1.0], [430, Hd - 40, 6, 0.75], [120, FLOOR + 140, 9, 1.6], [455, FLOOR + 150, 4, 0.55], [Wd - 110, FLOOR + 110, 8, 1.15]].forEach(([x, y, n, z], k) => grass(x, y, n, k % 2 ? "rgba(90,170,110,0.8)" : "rgba(70,150,100,0.8)", z));
+    // coral reefs along the front: branching corals with rounded polyp tips, brain coral, tube sponges, a sea fan
+    // lattice, and glowing anemones with soft flowing tentacles
+    const branch = (x, y, s, c0, c1, seed) => { let sd3 = seed; const rn = () => { sd3 = (sd3 * 9301 + 49297) % 233280; return sd3 / 233280; };
+      const arm = (x0, y0, a, l, d) => { const x1 = x0 + Math.cos(a) * l, y1 = y0 + Math.sin(a) * l; P.strokeStyle = lg(x0, y0, x1, y1, [[0, c1], [1, c0]]); P.lineWidth = (1 + d) * 1.1 * s; P.beginPath(); P.moveTo(x0, y0); P.quadraticCurveTo((x0 + x1) / 2 + (rn() - 0.5) * 3, (y0 + y1) / 2, x1, y1); P.stroke();
+        if (d > 0){ arm(x1, y1, a - 0.35 - rn() * 0.3, l * 0.74, d - 1); arm(x1, y1, a + 0.35 + rn() * 0.3, l * 0.74, d - 1); }
+        else { P.fillStyle = c0; P.beginPath(); P.arc(x1, y1, 1.6 * s, 0, T); P.fill(); P.fillStyle = "rgba(255,255,255,0.4)"; P.beginPath(); P.arc(x1 - 0.4, y1 - 0.4, 0.6 * s, 0, T); P.fill(); } };
+      arm(x, y, -Math.PI / 2, 11 * s, 3); };
+    const brain = (x, y, r, c0, c1) => { P.fillStyle = lg(0, y - r, 0, y, [[0, c0], [1, c1]]); P.beginPath(); P.ellipse(x, y, r, r * 0.7, 0, Math.PI, 0); P.closePath(); P.fill();
+      P.strokeStyle = "rgba(80,30,20,0.4)"; P.lineWidth = 0.7; for (let k = 0; k < 4; k++){ P.beginPath(); for (let a = 0; a <= 24; a++){ const u = a / 24, xx = x - r * 0.9 + u * r * 1.8, yy = y - r * 0.15 - k * r * 0.14 + Math.sin(u * 14 + k) * 0.9; a ? P.lineTo(xx, yy) : P.moveTo(xx, yy); } P.stroke(); } };
+    const tubes = (x, y, c) => { [[0, 14], [4, 10], [-4, 9], [7, 6]].forEach(([dx, h]) => { P.fillStyle = lg(x + dx - 2, 0, x + dx + 2, 0, [[0, c[1]], [0.5, c[0]], [1, c[1]]]); P.beginPath(); P.roundRect(x + dx - 1.8, y - h, 3.6, h, 1.4); P.fill(); P.fillStyle = "rgba(40,10,10,0.6)"; P.beginPath(); P.ellipse(x + dx, y - h + 0.6, 1.3, 0.6, 0, 0, T); P.fill(); }); };
+    const fan = (x, y, r, c) => { P.save(); P.translate(x, y); P.rotate(Math.sin(t * 0.7 + x) * 0.05); P.strokeStyle = c; P.lineWidth = 0.7;
+      for (let k = -6; k <= 6; k++){ P.beginPath(); P.moveTo(0, 0); P.quadraticCurveTo(k * r * 0.08, -r * 0.55, k * r * 0.17, -r * (1 - Math.abs(k) * 0.03)); P.stroke(); }
+      for (let k = 1; k <= 6; k++){ P.beginPath(); P.arc(0, 0, r * k / 6.4, Math.PI * 1.12, Math.PI * 1.88); P.stroke(); } P.lineWidth = 1.6; P.beginPath(); P.moveTo(0, 0); P.lineTo(0, -r * 0.3); P.stroke(); P.restore(); };
+    const anemone = (x, y, c, n) => { P.save(); P.globalCompositeOperation = "lighter"; const g = P.createRadialGradient(x, y - 6, 0, x, y - 6, 14); g.addColorStop(0, `rgba(${c},0.35)`); g.addColorStop(1, `rgba(${c},0)`); P.fillStyle = g; P.beginPath(); P.arc(x, y - 6, 14, 0, T); P.fill(); P.restore();
+      for (let k = 0; k < n; k++){ const a = -Math.PI / 2 + (k - (n - 1) / 2) * 0.22, sw = Math.sin(t * 1.6 + k * 0.7) * 2.4, l = 10 + (k % 3) * 2;
+        const ex = x + Math.cos(a) * l + sw, ey = y + Math.sin(a) * l; P.strokeStyle = `rgba(${c},0.85)`; P.lineWidth = 1.6; P.beginPath(); P.moveTo(x, y - 2); P.quadraticCurveTo(x + Math.cos(a) * l * 0.5 + sw * 1.3, y + Math.sin(a) * l * 0.6, ex, ey); P.stroke();
+        P.fillStyle = "rgba(255,255,255,0.8)"; P.beginPath(); P.arc(ex, ey, 1, 0, T); P.fill(); }
+      P.fillStyle = `rgba(${c},0.9)`; P.beginPath(); P.ellipse(x, y, 5, 2.6, 0, 0, T); P.fill(); };
+    brain(112, Hd - 6, 11, "#ffb08a", "#c25a3a");
+    branch(132, Hd - 8, 1.45, "#ff7aa8", "#8a2a50", 3); branch(152, Hd - 4, 0.6, "#ffa060", "#8a4a20", 7);
+    tubes(95, Hd - 2, ["#ffb347", "#8a4a10"]);
+    fan(182, Hd - 4, 26, "rgba(230,120,90,0.85)");
+    anemone(200, Hd - 6, "255,150,220", 11);
+    brain(470, Hd - 6, 14, "#c9a8ff", "#5a3a9a");
+    branch(420, Hd - 8, 0.9, "#a88bff", "#3a2a80", 11); branch(446, Hd - 4, 1.3, "#ff7aa8", "#8a2a50", 19);
+    tubes(488, Hd - 2, ["#7fe0d0", "#1f6a60"]);
+    fan(392, Hd - 4, 15, "rgba(190,130,240,0.85)");
+    anemone(372, Hd - 6, "120,255,220", 11);
+    // little glowing anemones near the ruins and the arch
+    anemone(70, FLOOR + 122, "150,200,255", 7); anemone(Wd - 132, FLOOR + 70, "255,190,120", 9);
+    if (o.under) try { o.under(t); } catch(e){ console.warn(e); }   // v5.66: the citizens swim behind the manta and the fish
+    // sea life: a sea turtle gliding across, schools of fish, a manta ray, glowing jellyfish
+    const fish = (x, y, dir, c, s) => { P.save(); P.translate(x, y); P.scale(dir * s, s); const wag = Math.sin(t * 9 + x) * 0.35;
+      P.save(); P.translate(-2.6, 0); P.rotate(wag); P.fillStyle = c; P.beginPath(); P.moveTo(0.4, 0); P.lineTo(-2, -1.6); P.quadraticCurveTo(-1.4, 0, -2, 1.6); P.closePath(); P.fill(); P.restore();
+      P.fillStyle = c; P.beginPath(); P.ellipse(0, 0, 3, 1.7, 0, 0, T); P.fill(); P.fillStyle = "rgba(255,255,255,0.35)"; P.beginPath(); P.ellipse(0.4, -0.6, 1.6, 0.5, 0, 0, T); P.fill();
+      P.fillStyle = "#fff"; P.beginPath(); P.arc(1.9, -0.4, 0.5, 0, T); P.fill(); P.fillStyle = "#0b1620"; P.beginPath(); P.arc(2, -0.4, 0.3, 0, T); P.fill(); P.restore(); };
+    const school = (cx2, cy2, rx, ry, sp, c, n, s) => { for (let k = 0; k < n; k++){ const a = t * sp + k * 0.35, x = cx2 + Math.cos(a) * rx + (k % 3) * 3, y = cy2 + Math.sin(a) * ry + (k % 2) * 4; fish(x, y, -Math.sin(a) * Math.sign(sp) > 0 ? 1 : -1, c, s); } };
+    school(130, 70, 70, 18, 0.25, "#e8c43a", 6, 2.2); school(450, 110, 60, 14, -0.22, "#3a6fe0", 5, 2.2); school(300, 40, 140, 10, 0.18, "#d7dde6", 10, 1.4);
+    // manta ray soaring slowly across the top
+    { const mx = ((t * 14) % (Wd + 160)) - 80, my = 60 + Math.sin(t * 0.3) * 10, fl = Math.sin(t * 1.4) * 0.35;
+      P.save(); P.translate(mx, my); P.fillStyle = lg(0, -14, 0, 10, [[0, "#3c4a6c"], [1, "#1e2740"]]);
+      P.beginPath(); P.moveTo(16, 0); P.quadraticCurveTo(4, -4 - fl * 10, -8, -26 - fl * 14); P.quadraticCurveTo(-6, -6, -14, 0); P.quadraticCurveTo(-6, 6, -8, 26 + fl * 14); P.quadraticCurveTo(4, 4 + fl * 10, 16, 0); P.closePath(); P.save(); P.scale(1, 0.35); P.fill(); P.restore();
+      P.strokeStyle = "#1e2740"; P.lineWidth = 1.2; P.beginPath(); P.moveTo(-14, 0); P.lineTo(-34, 1); P.stroke(); P.restore(); }
+    // glowing jellyfish drifting up and down
+    [[200, 150, 0, "255,150,230"], [400, 200, 2, "150,220,255"]].forEach(([jx, jy, ph, c]) => { const y = jy + Math.sin(t * 0.5 + ph) * 18, pl = 1 + Math.sin(t * 2.4 + ph) * 0.12;
+      P.save(); P.globalCompositeOperation = "lighter"; const g = P.createRadialGradient(jx, y, 0, jx, y, 22); g.addColorStop(0, `rgba(${c},0.35)`); g.addColorStop(1, `rgba(${c},0)`); P.fillStyle = g; P.beginPath(); P.arc(jx, y, 22, 0, T); P.fill(); P.restore();
+      P.fillStyle = `rgba(${c},0.55)`; P.beginPath(); P.ellipse(jx, y, 9 * pl, 7 / pl, 0, Math.PI, 0); P.fill();
+      P.strokeStyle = `rgba(${c},0.5)`; P.lineWidth = 0.9; for (let k = -3; k <= 3; k++){ P.beginPath(); P.moveTo(jx + k * 2.4, y); for (let j = 1; j <= 7; j++) P.lineTo(jx + k * 2.4 + Math.sin(t * 2 + j * 0.8 + k) * 1.6, y + j * 3.4); P.stroke(); } });
+    // bioluminescent specks and rising bubbles everywhere
+    P.save(); P.globalCompositeOperation = "lighter"; sd = 5;
+    for (let k = 0; k < 40; k++){ const x = rnd() * Wd + Math.sin(t * 0.3 + k) * 8, y = rnd() * (FLOOR - 20) + Math.cos(t * 0.25 + k) * 6, a = 0.25 + 0.3 * Math.sin(t * 2 + k * 1.3);
+      const g = P.createRadialGradient(x, y, 0, x, y, 3); g.addColorStop(0, `rgba(${k % 3 ? "120,255,230" : "170,200,255"},${Math.max(0, a).toFixed(2)})`); g.addColorStop(1, "rgba(120,255,230,0)"); P.fillStyle = g; P.beginPath(); P.arc(x, y, 3, 0, T); P.fill(); }
+    P.restore();
+    for (let k = 0; k < 18; k++){ const ph = (t * 0.12 + k * 0.137) % 1, x = (k * 61) % Wd + Math.sin(t * 2 + k) * 3, y = Hd - ph * Hd, r = 1 + (k % 3) * 0.8;
+      P.strokeStyle = `rgba(210,235,255,${(0.5 * (1 - ph)).toFixed(2)})`; P.lineWidth = 0.7; P.beginPath(); P.arc(x, y, r, 0, T); P.stroke(); }
+    // the board's squares, faint, so every move is still one square
+    P.strokeStyle = "rgba(160,200,255,0.07)"; P.lineWidth = 1; P.beginPath(); for (let k = 0; k <= GRID_W; k++){ P.moveTo(k * TILE, 0); P.lineTo(k * TILE, Hd); } for (let k = 0; k <= GRID_H; k++){ P.moveTo(0, k * TILE); P.lineTo(Wd, k * TILE); } P.stroke();
+    // the way back: a portal on the plaza
+    if (o.exit) drawAtlantisPortal(P, o.exit[0], o.exit[1], t, ATL_PORTAL_R, ATL_PORTAL_O);
+    P.restore();
+  }
+
+  const _atlBase = { key: "", sd: 0 };
+  // v5.58: the full-screen city: everything that never moves (water, skyline, sand, plaza, medallion, columns, arch,
+  // the city) is painted once into one picture; each frame draws that picture and then only the moving parts on top
+  function drawAtlantisWorld(P, t, o){
+    const m = P.getTransform(), k = Math.max(0.5, Math.hypot(m.a, m.b)), Wd = GRID_W * TILE, Hd = GRID_H * TILE, key = k.toFixed(3);
+    if (_atlBase.key !== key){ _atlBase.key = key; _atlBase.cv = _atlBase.cv || document.createElement("canvas");
+      _atlBase.cv.width = Math.ceil(Wd * k); _atlBase.cv.height = Math.ceil(Hd * k);
+      const c = _atlBase.cv.getContext("2d"); c.setTransform(k, 0, 0, k, 0, 0); c.clearRect(0, 0, Wd, Hd);
+      _atlWorldPass(c, 0, o, "base"); }
+    P.drawImage(_atlBase.cv, 0, 0, Wd, Hd);
+    _atlWorldPass(P, t, o, "live");
+  }
+  // v5.58 ATLANTIS (Sea Stick), FULL SCREEN: a portal on your starting island beams you down to the city, which fills
+  // the whole board. It's safe: the sea (its sharks, sticks and hole) waits while you're away. Walk the sea floor
+  // (rows 14 and down), take the golden Atlantis Stick (x75) from the pedestal, and the portal by the ruins beams you
+  // back to your island. A guard greets you on your first visit (and bows to Fish Stick, his king).
+  const ATL_W = 9, ATL_H = 6, ATL_VALUE = 75;
+  const ATL_PORTAL_R = 24, ATL_PORTAL_O = { glow: 1.3, beam: 2.8 };   // v5.60: one portal size, on the island and in Atlantis
+  const ATL_FLOOR = 13, ATL_PED = [12, 14], ATL_EXIT = [3, 20], ATL_EXIT2 = [4, 20], ATL_ARRIVE = [5, 20], ATL_BEAM_MS = 2300, ATL_SWAP = 0.5;
+  const ATL_BLOCK = ["1,14", "1,15", "1,16", "4,14", "4,15", "19,14", "21,14", "21,22"];   // the columns, the arch legs, the clam
+  // v5.67: row 13 is walkable sand, except where something stands: the two columns, the towers, the braziers, the temple steps, the arch legs
+  [1, 4, 14, 19, 21].forEach(x => ATL_BLOCK.push(x + ",13"));   // v5.69: only the columns, the guard and the arch legs (the towers, braziers and steps sit above this row)
+  for (let y = 16; y <= 23; y++) for (let x = 9; x <= 16; x++){ const dx = x + 0.5 - 12.5, dy = y + 0.5 - 19.5; if (dx * dx + dy * dy <= 2.6 * 2.6) ATL_BLOCK.push(x + "," + y); }   // v5.60: the trident medallion
   let atl = { on: false };
   function atlOn(){ return !!(atl.on && currentLevelTheme().name === "Sea Stick"); }
-  function atlIn(x, y){ return atlOn() && x >= atl.tx && x < atl.tx + ATL_W && y >= atl.ty && y < atl.ty + ATL_H; }
+  function atlInside(){ return atlOn() && !!atl.inside; }
+  function atlIn(){ return false; }   // (the old corner dome is gone; nothing on the sea board belongs to Atlantis now)
   function atlCarrying(){ return !!(game.carry && game.carry.some(c => c && c.atlantis)); }
-  function atlDive(px, py){   // 1 = open sea, 0 = under the city (sharks and the diver pass beneath it)
-    if (!atlOn()) return 1;
-    const x0 = atl.tx * TILE, y0 = atl.ty * TILE, x1 = x0 + ATL_W * TILE, y1 = y0 + ATL_H * TILE;
-    const dx = Math.max(x0 - px, 0, px - x1), dy = Math.max(y0 - py, 0, py - y1);
-    return Math.max(0, Math.min(1, (Math.hypot(dx, dy) - TILE * 0.2) / (TILE * 0.7)));
-  }
-  function atlSetup(){   // right after the start island is placed
+  function atlDive(){ return 1; }
+  function atlSetup(){   // right after the start island is placed: the portal goes on it, where everyone can see it
     atl = { on: false };
     if (currentLevelTheme().name !== "Sea Stick") return;
-    const corners = [[0, 0], [GRID_W - ATL_W, 0], [0, GRID_H - ATL_H], [GRID_W - ATL_W, GRID_H - ATL_H]].sort(() => Math.random() - 0.5);
-    const st = islands[0];
-    for (const [tx, ty] of corners){
-      const near = (x, y, m) => x >= tx - m && x < tx + ATL_W + m && y >= ty - m && y < ty + ATL_H + m;
-      if (near(game.holeX, game.holeY, 2) || near(game.playerX, game.playerY, 3)) continue;
-      if (st && st.tiles.some(q => near(q[0], q[1], 1))) continue;
-      atl = { on: true, tx, ty, ped: [tx + 4, ty + 4], exit: [tx + 2, ty + 4], portal: null, taken: false, visited: false, flash: 0 };
-      break;
-    }
-    if (!atl.on) return;
-    for (const s of game.sticks){ if (atlIn(s.x, s.y)){ const q = randomEmptyTile(); s.x = q.x; s.y = q.y; } }
-    if (!game.lifeTileUsed && atlIn(game.lifeTileX, game.lifeTileY)){ const q = randomEmptyTile(); game.lifeTileX = q.x; game.lifeTileY = q.y; }
-  }
-  function atlPlacePortal(){   // after the other islands are placed: the portal goes on one of them
-    if (!atl.on) return;
-    const extras = islands.slice(1).filter(t => t.tiles.length), pool = extras.length ? extras : islands.slice(0, 1);
-    const isl = pool[randInt(0, pool.length - 1)];
-    const tiles = isl ? isl.tiles.filter(q => !(q[0] === game.playerX && q[1] === game.playerY) && !(q[0] === game.holeX && q[1] === game.holeY) && !atlIn(q[0], q[1])) : [];
-    if (!tiles.length){ atl.on = false; return; }
-    const q = tiles[randInt(0, tiles.length - 1)];
-    atl.portal = [q[0], q[1]];
-    for (const s of game.sticks){ if (s.x === q[0] && s.y === q[1]){ const r = randomEmptyTile(); s.x = r.x; s.y = r.y; } }
-  }
-  function atlAfterMove(){
-    if (!atlOn()) return;
+    const st = islands[0]; if (!st) return;
+    // v5.59: the portal goes on a middle-edge square of the 3x3 island (left first), never a corner, so its glow stays on the sand
+    // v5.59b: the portal is big (about 2.5 squares across) and covers the two squares on one side of you (left first)
+    const ok = (q) => st.tiles.some(r => r[0] === q[0] && r[1] === q[1]) && !(q[0] === game.holeX && q[1] === game.holeY);
     const px = game.playerX, py = game.playerY;
-    if (atl.portal && px === atl.portal[0] && py === atl.portal[1]){ atlWarp(atl.exit, true); return; }
-    if (px === atl.exit[0] && py === atl.exit[1]){ atlWarp(atl.portal, false); return; }
-    if (!atl.taken && px === atl.ped[0] && py === atl.ped[1]) atlGrab();
+    const side = [-1, 1].find(d => ok([px + d, py]) && ok([px + 2 * d, py]));
+    if (!side) return;
+    const q = [px + side, py], q2 = [px + 2 * side, py];
+    atl = { on: true, portal: q, portal2: q2, taken: false, visited: false, inside: false, beam: null, greet: null, flash: 0 };
+    for (const s of game.sticks){ let n = 0; while (atlNearPortal(s.x, s.y) && n++ < 50){ const r = randomEmptyTile(); s.x = r.x; s.y = r.y; } }
   }
-  function atlWarp(to, inbound){
-    game.playerX = to[0]; game.playerY = to[1];
-    atl.flash = performance.now();
-    try { (inbound ? [784, 988, 1319, 1568, 2093] : [1568, 1319, 988, 784]).forEach((f, k) => setTimeout(() => beep(f, 0.12, "sine", 0.045), k * 65)); } catch(_){}
-    try { spawnSparks(game.playerX, game.playerY, 16); } catch(_){}
-    try { fx.vx = game.playerX; fx.vy = game.playerY; } catch(_){}   // v5.56: a portal is instant, no sliding across the board
-    if (inbound){
-      const fishy = (game.playerSkin || "classic") === "fish";
-      setHud(fishy ? "\u{1F531} THE KING RETURNS!" : "\u{1F531} WELCOME TO ATLANTIS");
-      if (!atl.visited) setTimeout(atlArrivalCloseUp, 350);   // v5.56: first visit: a close-up of your stick in Atlantis
-      else try { fxPop(fishy ? "Back to the palace!" : "Atlantis!", "#ffd76a", 12); } catch(_){}
-      logEvent("bonus", atl.visited ? "\u{1F531} Back in Atlantis. The sharks can't reach you here."
-        : `\u{1F531} You stepped through the portal into ATLANTIS! It's peaceful here: sharks can't reach you.${atl.taken ? "" : ` Take the golden Atlantis Stick from the pedestal (x${ATL_VALUE}).`} Step on the portal again to leave.`);
-      atl.visited = true;
-    } else {
-      setHud("\u{1F30A} BACK TO THE SEA");
-      logEvent("info", "\u{1F300} The portal brought you back to the island.");
-    }
+  function atlPlacePortal(){}
+  function atlNearPortal(x, y){ if (!atl.portal) return false; const q2 = atl.portal2 || atl.portal; return y >= atl.portal[1] - 1 && y <= atl.portal[1] + 1 && x >= Math.min(atl.portal[0], q2[0]) - 1 && x <= Math.max(atl.portal[0], q2[0]) + 1 && !(x === game.playerX && y === game.playerY); }
+  function atlOnPortal(x, y){ return !!(atl.portal && ((x === atl.portal[0] && y === atl.portal[1]) || (atl.portal2 && x === atl.portal2[0] && y === atl.portal2[1]))); }
+  function atlAfterMove(){   // on the sea board
+    if (!atlOn() || atl.inside || atl.beam) return;
+    if (atlOnPortal(game.playerX, game.playerY)) atlBeam(true);
+  }
+  // moving around inside the city (called from move(); returns true when it handled the step)
+  function atlInsideMove(newX, newY){
+    if (!atlInside()) return false;
+    if (atl.beam) return true;
+    if (newX === game.playerX && newY === game.playerY) return true;
+    if (newY < ATL_FLOOR){ setHud("\u{1F3DB}️ Stay on the sea floor: the city is above you"); beep(170, 0.05, "sine", 0.06); return true; }
+    if (ATL_BLOCK.indexOf(newX + "," + newY) >= 0){ setHud(newX === ATL_PED[0] && newY === ATL_PED[1] ? "\u{1F531} The guard keeps the pedestal" : "\u{1F3DB}️ Something's in the way"); beep(170, 0.05, "sine", 0.06); return true; }
+    if (!spendAction()) return true;
+    game.playerX = newX; game.playerY = newY;
+    beep(260, 0.03, "triangle", 0.02);
+    // v5.59: walk up toward the stick and the guard by the steps greets you (once)
+    // v5.68: within 3 squares of the golden stick the guard greets you; or walk straight onto the pedestal and take it
+    if (!atl.greeted && Math.abs(newX - ATL_PED[0]) <= 3 && Math.abs(newY - ATL_PED[1]) <= 3){ atl.greeted = true; atlGreet(); }
+    if (!atl.taken && !atl.give && newX === ATL_PED[0] && (newY === ATL_PED[1] || newY === ATL_PED[1] - 1)) atlGrab();   // the pedestal, or right under the floating stick
+    if ((newX === ATL_EXIT[0] || newX === ATL_EXIT2[0]) && newY === ATL_EXIT[1]) atlBeam(false);
     updateUI();
+    return true;
   }
-  // v5.56: the first trip through the portal gets a close-up, with your stick standing in Atlantis
+  // the transporter: a shimmer column, the scene breaks into static, and the other place slowly resolves
+  function atlBeam(inbound){
+    if (atl.beam) return;
+    atl.beam = { t0: performance.now(), inbound, swapped: false };
+    setHud(inbound ? "✨ TRANSPORTING TO ATLANTIS..." : "✨ TRANSPORTING TO THE SEA...");
+    try { ensureAudio(); const ac = audioCtx, t0 = ac.currentTime;
+      const o = ac.createOscillator(), o2 = ac.createOscillator(), g = ac.createGain();
+      o.type = "sine"; o2.type = "triangle"; o.frequency.setValueAtTime(inbound ? 320 : 900, t0); o.frequency.exponentialRampToValueAtTime(inbound ? 900 : 320, t0 + 2);
+      o2.frequency.setValueAtTime(inbound ? 643 : 1803, t0); o2.frequency.exponentialRampToValueAtTime(inbound ? 1803 : 643, t0 + 2);
+      g.gain.setValueAtTime(0.0001, t0); g.gain.linearRampToValueAtTime(0.05, t0 + 0.3); g.gain.setValueAtTime(0.05, t0 + 1.7); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 2.2);
+      o.connect(g); o2.connect(g); g.connect(ac.destination); o.start(t0); o2.start(t0); o.stop(t0 + 2.3); o2.stop(t0 + 2.3);
+      for (let k = 0; k < 14; k++) setTimeout(() => beep(1800 + Math.random() * 1400, 0.03, "sine", 0.012), 120 + k * 120);
+    } catch(_){}
+  }
+  function atlBeamTick(){
+    const b = atl.beam; if (!b) return;
+    const k = (performance.now() - b.t0) / ATL_BEAM_MS;
+    if (k >= ATL_SWAP && !b.swapped){
+      b.swapped = true;
+      if (b.inbound){ atl.inside = true; game.playerX = ATL_ARRIVE[0]; game.playerY = ATL_ARRIVE[1]; }
+      else { atl.inside = false; game.playerX = atl.portal[0]; game.playerY = atl.portal[1]; }
+      try { fx.vx = game.playerX; fx.vy = game.playerY; } catch(_){}
+      updateUI();
+    }
+    if (k >= 1){
+      atl.beam = null;
+      if (b.inbound){
+        const fishy = (game.playerSkin || "classic") === "fish";
+        setHud(fishy ? "\u{1F531} THE KING RETURNS!" : "\u{1F531} WELCOME TO ATLANTIS");
+        if (!atl.visited) try { fxPop(fishy ? "Home!" : "Atlantis!", "#ffd76a", 12); } catch(_){}
+        logEvent("bonus", atl.visited ? "\u{1F531} Back in Atlantis. Nothing can hurt you here."
+          : `\u{1F531} You beamed down to ATLANTIS! It's peaceful here: nothing can hurt you, and the sea waits for you.${atl.taken ? "" : ` Go say hello to the guard by the temple steps.`} The portal by the ruins beams you back.`);
+        if (atl.visited) try { fxPop(fishy ? "Back to the palace!" : "Atlantis!", "#ffd76a", 12); } catch(_){}
+        atl.visited = true;
+      } else {
+        setHud("\u{1F30A} BACK TO THE SEA");
+        logEvent("info", "✨ You beamed back to your island.");
+      }
+    }
+  }
+  // the guard's welcome, then your stick's reply
   const ATL_ARRIVE_LINES = {
-    fish: ["The lost city... right where I left it.", "Atlantis! I'd know these waters anywhere.", "My kingdom! Did anyone water the coral?"],
-    sarge: ["Secret underwater base located. Outstanding.", "No sharks in here. I like this outpost."],
+    fish: ["At ease, soldier. Did anyone water the coral?", "The lost city... right where I left it.", "It's good to be home. Carry on."],
+    sarge: ["Secret underwater base located. Outstanding.", "Nice post, soldier. Keep it up."],
     mystic: ["I always knew it was real.", "The old magic still lives down here."],
     robot: ["LOCATION: ATLANTIS. STATUS: AMAZED."],
     rex: ["Woof?!|(translation: a whole city underwater?!)"],
     stinky: ["Finally, somewhere that smells better than me."],
     lip: ["Gorgeous. And look at that gold."],
-    classic: ["Whoa... Atlantis is real!", "So peaceful. No sharks allowed.", "Is that a golden stick up there?"]
+    classic: ["Whoa... Atlantis is real!", "Thanks! It's so peaceful down here.", "Is that a golden stick up there?"]
   };
-  function atlArrivalCloseUp(){
-    if (!atlIn(game.playerX, game.playerY) || talk.cut || levelIntro.active) return;
-    const set = ATL_ARRIVE_LINES[talkSkin()] || ATL_ARRIVE_LINES.classic, line = set[randInt(0, set.length - 1)];
-    talk.cut = { kind: "atlantis", text: line, label: "\u{1F531}  ATLANTIS", t0: performance.now(), skipAt: 0, then: null };
-    talk.bubble = null; try { talkSound(); } catch(_){}
+  const ATL_GUARD_LINES = ["Halt, surface dweller! ...Ah, you came by the portal. Welcome to Atlantis.",
+                           "Welcome, traveler. Few ever find the portal.",
+                           "Greetings, stick! Atlantis welcomes you."];
+  function atlGreet(){
+    const fishy = (game.playerSkin || "classic") === "fish";
+    let guard = fishy ? "Your Majesty! Welcome home, King of the Sea!" : ATL_GUARD_LINES[randInt(0, ATL_GUARD_LINES.length - 1)];
+    if (!atl.taken) guard += fishy ? " Please, take this stick. It's yours by right." : " Here, take this stick.";
+    const set = ATL_ARRIVE_LINES[talkSkin()] || ATL_ARRIVE_LINES.classic, reply = set[randInt(0, set.length - 1)];
+    const dur = Math.max(5200, Math.min(8500, 2600 + guard.length * 55));
+    atl.greet = { t0: performance.now(), guard, reply, fish: fishy, replied: false, dur };
+    talk.lastAt = performance.now(); talk.bubble = null;
+    try { talkSound(); } catch(_){}
+  }
+  function atlGreetTick(){
+    const g = atl.greet; if (!g) return;
+    const el = performance.now() - g.t0;
+    // v5.60: as the guard finishes, the golden stick lifts off the pedestal and floats over to you
+    if (el > g.dur - 1800 && !atl.taken && !atl.give) atl.give = { t0: performance.now() };
+    if (atl.give && performance.now() - atl.give.t0 > 1100){ atl.give = null; atlGrab(); }
+    if (el < g.dur + 300) talk.lastAt = performance.now();   // nothing else chatters over the guard
+    if (el > g.dur + 300 && !g.replied){ g.replied = true;
+      if (!talk.cut){ talk.bubble = { text: g.reply, t0: performance.now(), dur: 4200 }; talk.lastAt = performance.now(); try { talkSound(); } catch(_){} } }
+    if (el > g.dur + 4800) atl.greet = null;
   }
   function atlGrab(){
     atl.taken = true;
     game.carry.push({ color: "#ffd76a", value: ATL_VALUE, atlantis: true });
-    logEvent("bonus", `\u{1F531} You took the golden ATLANTIS STICK (x${ATL_VALUE})! Sharks can't touch you until you drop it in the hole.`);
+    logEvent("bonus", `\u{1F531} The guard gave you the golden ATLANTIS STICK (x${ATL_VALUE})! Back at sea, sharks can't touch you until you drop it in the hole.`);
     setHud(`\u{1F531} ATLANTIS STICK x${ATL_VALUE}!`);
     try { fxPop(`Atlantis Stick x${ATL_VALUE}!`, "#ffd76a", 13); } catch(_){}
     try { [659, 784, 988, 1175, 1568, 1976].forEach((f, k) => setTimeout(() => beep(f, 0.14, "sine", 0.05), k * 75)); } catch(_){}
     try { spawnSparks(game.playerX, game.playerY, 20); } catch(_){}
     updateUI();
   }
-  function drawAtlantisBoard(){
-    if (!atlOn()) return;
+  // a mer-stick: a pale teal stick figure with a fish tail; the guard wears a finned helmet and holds a trident
+  // v5.61: a mer-citizen swimming flat out (local space: head toward +x). Flowing hair with a pearl band, a pearl
+  // necklace and shell top, gold armbands, breaststroke arms, a tapered scaly tail with a fin stripe that ripples,
+  // a sheer tail fan with fine rays, and a trail of little bubbles.
+  function atlSwimmer(P, t, o){
+    const T = Math.PI * 2, ph = o.ph || 0, w = t * 3.2 + ph, col = o.col || "#d8fbf5", tl = o.tail || "#2fb39d", tl2 = o.tail2 || "#8ff0d8";
+    const wave = (u) => Math.sin(w - u * 2.6) * u * 2.2;   // the body ripples more toward the tail
+    // a soft glow so they read against the water
+    P.save(); P.globalCompositeOperation = "lighter"; const gl = P.createRadialGradient(0, 0, 0, 0, 0, 18); gl.addColorStop(0, "rgba(160,255,235,0.14)"); gl.addColorStop(1, "rgba(160,255,235,0)"); P.fillStyle = gl; P.beginPath(); P.arc(0, 0, 18, 0, T); P.fill(); P.restore();
+    // tail: tapered, from the hips (x=-3) back to the fan (x=-17)
+    const N = 10, top = [], bot = [];
+    for (let i = 0; i <= N; i++){ const u = i / N, x = -3 - u * 14, y = wave(u), hw = 2.3 * (1 - u * 0.7); top.push([x, y - hw]); bot.push([x, y + hw]); }
+    const tg = P.createLinearGradient(0, -3, 0, 3); tg.addColorStop(0, tl2); tg.addColorStop(0.5, tl); tg.addColorStop(1, tl);
+    P.fillStyle = tg; P.beginPath(); top.forEach((q, i) => i ? P.lineTo(q[0], q[1]) : P.moveTo(q[0], q[1])); for (let i = N; i >= 0; i--) P.lineTo(bot[i][0], bot[i][1]); P.closePath(); P.fill();
+    P.strokeStyle = "rgba(0,40,40,0.35)"; P.lineWidth = 0.35; P.stroke();
+    // scales: little arcs in staggered rows
+    P.strokeStyle = "rgba(255,255,255,0.4)"; P.lineWidth = 0.3;
+    for (let i = 1; i < N - 1; i++){ const u = i / N, x = -3 - u * 14, y = wave(u), hw = 2.3 * (1 - u * 0.7);
+      for (let r = -1; r <= 1; r += 2){ const yy = y + r * hw * 0.35 + (i % 2 ? 0.4 : -0.4); P.beginPath(); P.arc(x, yy, 0.8 * (1 - u * 0.5), -0.5 * Math.PI, 0.5 * Math.PI); P.stroke(); } }
+    // a sheer fin stripe along the top of the tail
+    P.fillStyle = tl2; P.globalAlpha = 0.55; P.beginPath(); P.moveTo(top[2][0], top[2][1]);
+    for (let i = 2; i <= 6; i++){ const q = top[i]; P.lineTo(q[0], q[1] - 1.6 * Math.sin((i - 2) / 4 * Math.PI) - 0.3 * Math.sin(w * 2 + i)); }
+    P.lineTo(top[6][0], top[6][1]); P.closePath(); P.fill(); P.globalAlpha = 1;
+    // the tail fan: two sheer lobes with fine rays
+    { const e = top[N], x = e[0], y = wave(1), fl = Math.sin(w - 2.6) * 0.35;
+      P.save(); P.translate(x + 0.4, y); P.rotate(fl);
+      [-1, 1].forEach(sg => { const fg = P.createLinearGradient(0, 0, -7, sg * 5); fg.addColorStop(0, tl); fg.addColorStop(1, "rgba(255,255,255,0.15)");
+        P.fillStyle = fg; P.beginPath(); P.moveTo(0, 0); P.quadraticCurveTo(-3, sg * 1.2, -7.5, sg * 5.4); P.quadraticCurveTo(-5.2, sg * 2.4, -5.8, sg * 0.4); P.quadraticCurveTo(-3, sg * 0.4, 0, 0); P.fill();
+        P.strokeStyle = "rgba(255,255,255,0.45)"; P.lineWidth = 0.25; for (let k = 1; k <= 4; k++){ P.beginPath(); P.moveTo(-0.4, sg * 0.2); P.lineTo(-2.2 - k * 1.2, sg * (0.6 + k * 1.1)); P.stroke(); } });
+      P.restore(); }
+    // hair streaming back from the crown, flowing above the shoulders in soft waves
+    P.strokeStyle = o.hair || "#f2c55a"; P.lineWidth = 0.9;
+    for (let k = 0; k < 4; k++){ const sy = -3.6 + k * 0.7, len = 10 + (k % 2) * 3;
+      P.beginPath(); P.moveTo(6.6, sy); P.bezierCurveTo(3, sy - 1.4 + Math.sin(w + k) * 0.8, 0, sy - 0.2 + Math.sin(w * 1.1 + k) * 1.2, 6.6 - len, sy - 0.6 + k * 0.35 + Math.sin(w * 1.2 + k * 0.7) * 1.6); P.stroke(); }
+    // the far arm first (behind the body and head, a touch dimmer)
+    const farArm = (off, near) => { const al = w * 0.55 + off, hx = 4 + Math.cos(al) * 9, hy = Math.sin(al) * 6.5, ex = 4 + Math.cos(al - 0.45) * 4.8, ey = Math.sin(al - 0.45) * 4.4;
+      P.globalAlpha = near ? 1 : 0.6; P.strokeStyle = col; P.lineWidth = 1.5; P.beginPath(); P.moveTo(4, 0); P.lineTo(ex, ey); P.lineTo(hx, hy); P.stroke();
+      P.fillStyle = "#e2b444"; P.beginPath(); P.arc((4 + ex) / 2, ey / 2, 0.7, 0, T); P.fill(); P.globalAlpha = 1; };
+    farArm(0, 0);
+    // torso and head (stick-figure white)
+    P.strokeStyle = col; P.lineWidth = 1.8; P.beginPath(); P.moveTo(-3.2, wave(0)); P.lineTo(4.6, 0); P.stroke();
+    P.beginPath(); P.arc(9, 0, 4.2, 0, T); P.stroke();
+    P.fillStyle = "#fff8ee"; for (let k = 0; k < 5; k++){ const a = -2.75 + k * 0.3; P.beginPath(); P.arc(9 + Math.cos(a) * 4.6, Math.sin(a) * 4.6, 0.55, 0, T); P.fill(); }   // pearl band
+    // shell top and a pearl necklace
+    P.fillStyle = o.top || "#ffd0e4"; [1.2, 3.0].forEach(x => { P.beginPath(); P.moveTo(x, 0.6); P.arc(x, 0.6, 1.3, 0, Math.PI); P.closePath(); P.fill(); });
+    P.fillStyle = "#ffffff"; for (let k = 0; k < 4; k++){ P.beginPath(); P.arc(4.2 - k * 0.5, -0.8 + k * 0.55, 0.4, 0, T); P.fill(); }
+    // near arm: a slow freestyle stroke, circling from over the head back along the body (the far arm is drawn behind)
+    farArm(Math.PI, 1);
+    // bubbles drifting up from them
+    for (let k = 0; k < 3; k++){ const q = (t * 0.6 + k / 3 + ph) % 1; P.strokeStyle = `rgba(230,255,255,${(0.6 * (1 - q)).toFixed(2)})`; P.lineWidth = 0.35;
+      P.beginPath(); P.arc(11 + q * 3, -5 - q * 14 + Math.sin(q * 9 + k) * 1.2, 0.6 + k * 0.25, 0, T); P.stroke(); }
+  }
+  function atlMerStick(P, x, y, dir, t, o){
+    o = o || {}; const T = Math.PI * 2, s = o.s || 1, col = o.col || "#bff3ec";
+    P.save(); P.translate(x, y); P.scale(dir * s, s); P.lineCap = "round"; P.lineJoin = "round";
+    if (o.bow) P.rotate(0.35 * o.bow);
+    if (o.swim){ atlSwimmer(P, t, o); P.restore(); return; }   // v5.61: the city's swimming citizens
+    const sw = Math.sin(t * (o.swim ? 4 : 2) + (o.ph || 0));
+    // tail
+    P.fillStyle = o.tail || "#3fb8a8"; P.beginPath(); P.moveTo(-2.4, 3); P.quadraticCurveTo(-2.6, 9, -0.6 + sw * 1.4, 13); P.lineTo(1, 13); P.quadraticCurveTo(2, 8, 2.4, 3); P.closePath(); P.fill();
+    P.save(); P.translate(0.2 + sw * 1.4, 13); P.rotate(sw * 0.3); P.beginPath(); P.moveTo(0, 0); P.quadraticCurveTo(-3, 1.6, -4.2, 4); P.quadraticCurveTo(-1, 2.6, 0, 1.6); P.quadraticCurveTo(1, 2.6, 4.2, 4); P.quadraticCurveTo(3, 1.6, 0, 0); P.fill(); P.restore();
+    P.strokeStyle = "rgba(255,255,255,0.35)"; P.lineWidth = 0.4; for (let k = 0; k < 3; k++){ P.beginPath(); P.arc(0, 5 + k * 2.4, 1.4, 0.2 * Math.PI, 0.8 * Math.PI); P.stroke(); }
+    // body, arms, head
+    P.strokeStyle = col; P.lineWidth = 1.8;
+    P.beginPath(); P.moveTo(0, -4); P.lineTo(0, 3.5); P.stroke();
+    const armR = o.salute ? -7 : (o.swim ? -1 + sw : 0.5), armL = o.swim ? -1 - sw : 1.2;
+    P.beginPath(); P.moveTo(0, -1.4); P.lineTo(5.4, armR); P.moveTo(0, -1.4); P.lineTo(-5.4, armL); P.stroke();
+    P.beginPath(); P.arc(0, -8.8, 4.6, 0, T); P.stroke();
+    if (o.guard){   // a gold helmet with a fin crest, a shell pauldron, and a trident
+      P.fillStyle = "#e2b444"; P.beginPath(); P.arc(0, -9.6, 4.9, Math.PI, 0); P.closePath(); P.fill();
+      P.fillStyle = "#3fb8a8"; P.beginPath(); P.moveTo(-3.4, -13.4); P.quadraticCurveTo(0, -19, 4.6, -14.2); P.quadraticCurveTo(0.6, -15, -3.4, -13.4); P.fill();
+      P.strokeStyle = "rgba(120,80,10,0.7)"; P.lineWidth = 0.4; for (let k = 0; k < 4; k++){ P.beginPath(); P.moveTo(-2 + k * 1.6, -13.6); P.lineTo(-1.4 + k * 1.8, -16.4); P.stroke(); }
+      P.fillStyle = "#e2b444"; P.beginPath(); P.ellipse(2.2, -2.2, 2.2, 1.3, -0.4, 0, T); P.fill();
+      const tx = 5.4, ty = armR;
+      P.strokeStyle = "#f0c75a"; P.lineWidth = 0.9; P.beginPath(); P.moveTo(tx, ty + 9); P.lineTo(tx, ty - 11); P.stroke();
+      P.lineWidth = 0.7; P.beginPath(); P.moveTo(tx - 2.2, ty - 13); P.quadraticCurveTo(tx - 2.2, ty - 10.2, tx, ty - 10); P.quadraticCurveTo(tx + 2.2, ty - 10.2, tx + 2.2, ty - 13); P.moveTo(tx, ty - 10); P.lineTo(tx, ty - 14.4); P.stroke();
+    }
+    P.restore();
+  }
+  // everything drawn while you're in the city
+  function drawAtlantisInside(){
     const t = Date.now() * 0.001;
-    drawAtlantis(ctx, atl.tx, atl.ty, ATL_W, ATL_H, t, { night: true, noStick: atl.taken, exit: [atl.exit[0] * TILE + TILE / 2, atl.exit[1] * TILE + TILE * 0.9] });
-    if (atl.portal) drawAtlantisPortal(ctx, atl.portal[0] * TILE + TILE / 2, atl.portal[1] * TILE + TILE / 2 + 1, t, 11);
+    const citizens = () => {
+    // v5.61: they swim all the way across and off the edge, then come back in from the other side
+    [[0.035, 74, 0.1], [0.028, 128, 0.55]].forEach(([sp, y, ph], k) => { const Wd = GRID_W * TILE, u = ((t * sp + ph) % 1), x = -60 + u * (Wd + 120);
+      const dir = k ? -1 : 1, cx = k ? Wd - x : x, cy = y + Math.sin(t * 0.8 + ph * 7) * 8;
+      ctx.save(); ctx.translate(cx, cy); ctx.rotate(dir * 0.22 + Math.sin(t * 1.6 + ph * 7) * 0.05); ctx.scale(0.9, 0.9);
+      if (dir > 0) ctx.scale(-1, 1);   // the tail trails behind (it curls to the right by default)
+      try { drawFishStick(ctx, t + ph * 7, { style: k ? "coral" : "atlantis", swim: true, citizen: { hairPal: k ? ["#a83a78", "#ff7fbf", "#ffd8ee"] : ["#a8741f", "#f2c55a", "#fff3c0"], gem: k ? ["#e8ffff", "#3fd6ee", "#0f6f86"] : ["#ffe0ea", "#ff7aa0", "#a8254f"], top: k ? "#fff2c4" : "#ffd0e4", ph: ph * 7 } }); } catch(e){ console.warn(e); }
+      ctx.restore(); });
+    };
+    drawAtlantisWorld(ctx, t, { under: citizens, noStick: atl.taken || !!atl.give, exit: [ATL_EXIT2[0] * TILE, ATL_EXIT[1] * TILE + TILE / 2 + 2] });
+    // two citizens swimming slow loops above the city
+    // the guard by the temple steps: a salute for travelers, a deep bow for the king
+    const g = atl.greet, gx = 12.5 * TILE + 58, gy = 13.2 * TILE;
+    const gel = g ? performance.now() - g.t0 : 1e9;
+    const gd = g ? g.dur : 4000, bow = g && g.fish ? Math.max(0, Math.min(1, gel / 500)) * Math.max(0, Math.min(1, (gd - gel) / 500)) : 0;
+    const salute = g && !g.fish && gel < gd - 600;
+    ctx.save(); ctx.fillStyle = "rgba(6,10,26,0.35)"; ctx.beginPath(); ctx.ellipse(gx, gy + 14, 7, 1.6, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+    atlMerStick(ctx, gx, gy - 4, -1, t, { guard: true, bow, salute, s: 1.35 });
+    // the golden stick on its way from the pedestal to you
+    if (atl.give){ const pr = _atlLayers.world && _atlLayers.world.prize, sc = 11 * ATL_T / 120;
+      const ax = pr ? 4.5 * ATL_T + pr[0] * sc : 12.5 * TILE, ay = pr ? 4 * ATL_T + (pr[1] - 26) * sc : 13 * TILE, pp = fxPlayerPx();
+      const u = Math.min(1, (performance.now() - atl.give.t0) / 1100), e = u * u * (3 - 2 * u);
+      const x = ax + (pp.x - ax) * e, y = ay + (pp.y - 30 - ay) * e - Math.sin(u * Math.PI) * 40;
+      try { drawAtlantisStick(ctx, x, y, t, 2.1 - 0.9 * e); } catch(_){} }
+    // your stick, with the golden stick floating over you if you've taken it
+    try { drawAtlantisCarry(); } catch(_){}
+    drawPlayer();
+    // the guard's speech bubble
+    if (g && gel < gd){ const a = gel < 200 ? gel / 200 : gel > gd - 300 ? (gd - gel) / 300 : 1;
+      try { talkBubble(gx, gy - 34, g.guard, 11, a, 210, false); } catch(e){ console.warn(e); } }
+  }
+  // the shimmer column over your stick (world space) and the static over the whole screen (screen space)
+  function atlDrawBeamWorld(){
+    const b = atl.beam; if (!b) return;
+    const k = (performance.now() - b.t0) / ATL_BEAM_MS, p = fxPlayerPx();
+    const a = k < ATL_SWAP ? Math.min(1, k / 0.25) : Math.max(0, 1 - (k - ATL_SWAP) / (1 - ATL_SWAP));
+    let sd = Math.floor(performance.now() / 60); const r = () => { sd = (sd * 9301 + 49297) % 233280; return sd / 233280; };
+    ctx.save(); ctx.globalCompositeOperation = "lighter";
+    const g = ctx.createLinearGradient(p.x - 16, 0, p.x + 16, 0); g.addColorStop(0, "rgba(160,230,255,0)"); g.addColorStop(0.5, `rgba(190,245,255,${(0.5 * a).toFixed(2)})`); g.addColorStop(1, "rgba(160,230,255,0)");
+    ctx.fillStyle = g; ctx.fillRect(p.x - 16, p.y - 40, 32, 62);
+    for (let i = 0; i < 60; i++){ const sx = p.x + (r() - 0.5) * 24, sy = p.y - 38 + r() * 58, aa = r() * a, z = 0.5 + r() * 1.2;
+      ctx.fillStyle = `rgba(235,250,255,${aa.toFixed(2)})`; ctx.fillRect(sx - z / 2, sy - z * 1.6, z, z * 3.2); ctx.fillRect(sx - z * 1.6, sy - z / 2, z * 3.2, z); }
+    ctx.restore();
+  }
+  function atlDrawStatic(){
+    const b = atl.beam; if (!b) return;
+    const k = (performance.now() - b.t0) / ATL_BEAM_MS;
+    const amt = k < ATL_SWAP ? Math.max(0, (k - 0.2) / (ATL_SWAP - 0.2)) : Math.max(0, 1 - (k - ATL_SWAP) / (1 - ATL_SWAP) * 1.1);
+    if (amt <= 0) return;
+    let sd = Math.floor(performance.now() / 45) * 7 + 3; const r = () => { sd = (sd * 9301 + 49297) % 233280; return sd / 233280; };
+    ctx.save(); ctx.setTransform(renderScale, 0, 0, renderScale, 0, 0);
+    ctx.fillStyle = `rgba(8,16,34,${(0.55 * amt).toFixed(2)})`; ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+    const cell = 4;
+    for (let y = 0; y < CANVAS_H; y += cell) for (let x = 0; x < CANVAS_W; x += cell){ if (r() > amt * 0.7) continue; const v = r();
+      ctx.fillStyle = `rgba(${120 + v * 135 | 0},${150 + v * 105 | 0},${190 + v * 65 | 0},${(0.25 + v * 0.55).toFixed(2)})`; ctx.fillRect(x, y, cell, cell); }
+    ctx.fillStyle = `rgba(0,0,0,${(0.18 * amt).toFixed(2)})`; for (let y = 0; y < CANVAS_H; y += 4) ctx.fillRect(0, y, CANVAS_W, 1.5);
+    ctx.textAlign = "center"; ctx.font = "900 20px ui-monospace, Menlo, Consolas, monospace"; ctx.fillStyle = `rgba(200,240,255,${Math.min(1, amt * 1.5).toFixed(2)})`; ctx.shadowColor = "#5fd0ff"; ctx.shadowBlur = 14;
+    ctx.fillText(b.inbound ? "TRANSPORTING TO ATLANTIS" : "TRANSPORTING TO THE SEA", CANVAS_W / 2, CANVAS_H * 0.24);
+    ctx.restore();
+  }
+  function drawAtlantisBoard(){   // on the sea board: just the portal on your island
+    if (!atlOn() || !atl.portal) return;
+    const q2 = atl.portal2 || atl.portal, cx = (atl.portal[0] + q2[0] + 1) * TILE / 2, cy = atl.portal[1] * TILE + TILE / 2 + 2;
+    drawAtlantisPortal(ctx, cx, cy, Date.now() * 0.001, ATL_PORTAL_R, ATL_PORTAL_O);   // v5.60: about 2 squares across
   }
   // while you carry it: a soft golden bubble around you, and the Atlantis Stick floating overhead with its x75
   function drawAtlantisCarry(){
@@ -13873,8 +14506,9 @@ function updateSpiderWebs(){
       ctx.save();
       // v2.91: palms and rocks sit near the shore (off the middle), so your stick stands clear of them
       if (t.kind === "start"){
-        drawPalm(t.cx + t.rx * 0.62, t.cy - 2, 19, sway);
-        ctx.fillStyle = "#8a8f99"; ctx.beginPath(); ctx.ellipse(t.cx - t.rx * 0.6, t.cy + 6, 2.4, 1.5, 0.2, 0, Math.PI * 2); ctx.fill();
+        const ps = (atl && atl.on && atl.portal && atl.portal[0] < game.playerX) ? 1 : (atl && atl.on && atl.portal) ? -1 : 1;   // palms on the side away from the portal
+        drawPalm(t.cx + ps * t.rx * 0.62, t.cy - t.ry * 0.34, 21, sway); drawPalm(t.cx + ps * t.rx * 0.4, t.cy + t.ry * 0.5, 16, -sway * 0.8);
+        ctx.fillStyle = "#8a8f99"; ctx.beginPath(); ctx.ellipse(t.cx + ps * t.rx * 0.7, t.cy + t.ry * 0.15, 2.4, 1.5, 0.2, 0, Math.PI * 2); ctx.fill();
       } else if (t.kind === "round"){
         drawPalm(t.cx - t.rx * 0.5, t.cy - 2, 18, sway);                     // a palm off to one side, a rock by the shore
         ctx.fillStyle = "#8a8f99"; ctx.beginPath(); ctx.ellipse(t.cx + t.rx * 0.55, t.cy + 8, 2.6, 1.6, 0.2, 0, Math.PI * 2); ctx.fill();
@@ -13977,7 +14611,7 @@ function updateSpiderWebs(){
       if (dx < 0.8 && dy < 0.8 &&
           !(game.playerX === game.holeX && game.playerY === game.holeY) &&
           !onIsland(game.playerX, game.playerY) &&   // v2.82: islands are safe too
-          !atlIn(game.playerX, game.playerY) &&      // v5.55: so is Atlantis
+          !atl.inside && !atl.beam &&                // v5.58: so is Atlantis (and the beam)
           sharkSurface(s) > 0.5){                    // v2.95: a shark diving under an island can't bite
         if (activeShield > 0 || atlCarrying()){
           const _atlB = activeShield <= 0;   // v5.55: the Atlantis Stick keeps sharks off you
@@ -15550,7 +16184,7 @@ function updateSpiderWebs(){
   };
   function powerSay(type){
     try { const set = POWER_LINES[type] || {}, line = set[talkSkin()] || set.classic; if (!line || talk.cut) return;
-      talk.bubble = { text: line, t0: performance.now(), dur: line.indexOf("||") >= 0 ? 4200 : 2400 }; talk.lastAt = performance.now(); talkSound(); } catch(_){}
+      talk.bubble = { text: line, t0: performance.now(), dur: line.indexOf("||") >= 0 ? 5600 : 2400 }; talk.lastAt = performance.now(); talkSound(); } catch(_){}
   }
   function powerFlash(type){ powerFlashState = { type, t0: performance.now() }; }
   let powerFlashState = null;
@@ -17380,6 +18014,25 @@ function updateSpiderWebs(){
       }
     }
     nsDrawSaucer(gx, sy, 0.92, t, ufo.mode === "charge" ? "charge" : ufo.mode === "beam" ? "beam" : "cruise", ufo.tilt);
+    // v5.62: once a night, the UFO blinks out an SOS in Morse and calls for Atlantis (a nod to the song). Your stick answers.
+    { const now = performance.now();
+      if (!ns.sosAt && !levelIntro.active) ns.sosAt = now + 14000 + Math.random() * 12000;
+      if (ns.sosAt && !ns.sos && !ns.sosDone && now > ns.sosAt && ufo.mode === "cruise" && !talk.cut && !levelIntro.active){
+        ns.sos = { t0: now }; ns.sosDone = true;
+        try { const M = [1,1,1,0,3,3,3,0,1,1,1]; let at = 0; M.forEach(d => { if (d) setTimeout(() => beep(880, d === 1 ? 0.07 : 0.2, "square", 0.025), at); at += d ? (d === 1 ? 110 : 260) : 180; }); } catch(_){}
+        try { logEvent("info", "\u{1F4E1} The UFO is blinking ... --- ... Someone's sending an SOS tonight!"); } catch(_){}
+      }
+      if (ns.sos){ const el = now - ns.sos.t0;
+        if (el < 2200){ const on = [0,1,0,1,0,1,0,0,1,1,0,1,1,0,1,1,0,0,1,0,1,0,1][Math.floor(el / 95) % 23];
+          if (on){ ctx.save(); ctx.globalCompositeOperation = "lighter"; const g = ctx.createRadialGradient(gx, sy - 2, 0, gx, sy - 2, 26); g.addColorStop(0, "rgba(255,90,90,0.75)"); g.addColorStop(1, "rgba(255,90,90,0)"); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(gx, sy - 2, 26, 0, Math.PI * 2); ctx.fill(); ctx.restore(); } }
+        if (el > 600 && el < 6000){ const a = Math.min(1, (el - 600) / 250, (6000 - el) / 300);
+          try { talkBubble(gx, sy - 18, "...---... Atlantis calling... SOS tonight!", 11, a, 200, false); } catch(_){} }
+        if (el > 6300 && !ns.sos.replied){ ns.sos.replied = true;
+          const R = { twin: "They're calling for us! || They're lost. Atlantis is in Sea Stick.", fish: "Atlantis? Buddy, I've got the keys. Sea Stick, take a left.",
+            robot: "SOS RECEIVED. FORWARDING TO ATLANTIS.", sarge: "Copy that, saucer. Atlantis is in Sea Stick. Over.", classic: "Wrong planet, pal. Atlantis is down in Sea Stick." };
+          const txt = R[talkSkin()] || R.classic;
+          if (!talk.cut){ talk.bubble = { text: txt, t0: now, dur: txt.indexOf("||") >= 0 ? 6000 : 3600 }; talk.lastAt = now; try { talkSound(); } catch(_){} } }
+        if (el > 13000) ns.sos = null; } }
     if (ns.shoot && ns.shoot.t < 45){
       const k = ns.shoot.t / 45, S = ns.shoot, x = S.x0 + (S.x1 - S.x0) * k, y = S.y0 + (S.y1 - S.y0) * k;
       const tx = x - (S.x1 - S.x0) * 0.25, ty = y - (S.y1 - S.y0) * 0.25;
@@ -19478,7 +20131,7 @@ function sfxMonsterVictoryStreak(){
     "Ice Stick":     "Ice freezes you, wind pushes you, and a snowman gives chase. Lead him into a reindeer!",
     "Glow Stick":    "80s blacklight party! Your beam reveals hidden sticks, the boombox beat flashes the board, and shadow monsters lurk. Find the golden cassette for a Throwback Stick!",
     "Spell Stick":   "Matching portals link up — and the hole won't sit still.",
-    "Sea Stick":     "Sharks are circling — don't get caught out. Find the island portal to ATLANTIS: it's safe from sharks, and its golden x75 stick keeps them off you until you bank it!",
+    "Sea Stick":     "Sharks are circling — don't get caught out. Step on the glowing portal on your island to beam down to ATLANTIS: it's safe, and its golden x75 stick keeps sharks off you until you bank it!",
     "Snake Stick":   "Rattlers bite and scatter your sticks. Use the glowing edge tunnels to escape!",
     "Spider Stick":  "Webs trap you and the momma spider raids your sticks.",
     "Victory Stick": "The final field! Drones crackle before they fire and the tank's cannon hits hard, but the hole is always safe. Find the Champion's Stick: bank it for x100 or smash a drone or the tank with it!"
@@ -20030,7 +20683,7 @@ function sfxMonsterVictoryStreak(){
       if (mtnSolid(x, y)) continue;   // v2.96: never inside a mountain
       if (mtnSky(x, y)) continue;     // v3.27: or up in the sunset sky
       if (creekAt(x, y)) continue;    // v3.07: or in the creek
-      try { if (atlIn(x, y) || (atlOn() && atl.portal && x === atl.portal[0] && y === atl.portal[1])) continue; } catch(_){}   // v5.55: not in Atlantis or on its portal
+      try { if (atlIn(x, y) || (atlOn() && atlNearPortal(x, y))) continue; } catch(_){}   // v5.55: not in Atlantis or on its portal
       if (forest && forestTreeAt(x, y)) continue;   // v3.20: or under a forest tree
       if (mountains.length && mountains.some(m => x >= m.x0 && x < m.x0 + m.w && y >= m.top && y <= m.base && !mtnAt(x, y))) continue;   // v3.07: keep the mountain's sides clear (trail stones are fine)
       if (mountains.length && mountains.some(m => m.summit.x === x && m.summit.y === y)) continue;   // v3.02: summits are for peak sticks
@@ -21395,16 +22048,16 @@ function sfxMonsterVictoryStreak(){
           X.strokeStyle = 'rgba(200,230,255,0.35)'; X.lineWidth = 1.5; X.beginPath(); X.arc(bx + wave(t, 2, 4, i), by, r, 0, TAU); X.stroke(); }
         const p = t % SLIDE, run = Math.min(1, p / 4.2), px = 100 + run * 350, py = 300 - Math.sin(run * Math.PI) * 30;
         // v5.55: Atlantis shimmers in the top-left corner
-        try { X.save(); X.translate(14, 22); X.scale(0.85, 0.85); drawAtlantis(X, 0, 0, ATL_W, ATL_H, t, { night: true, slot: "preview" }); X.restore(); } catch(_){ X.restore(); }
         // v4.17: a real island, drawn with the game's own coastline art (rocky coves, a turquoise shelf, broken surf)
         { const mc = ctx; ctx = X;
           try { if (!seaPreviewIsland){ seaPreviewIsland = makeIsland(0, 0, "round"); }
             const I = seaPreviewIsland, S = 3.1; I.cx = 0; I.cy = 0;
             X.save(); X.translate(150, 470); X.scale(S, S); drawOneIsland(I, t, false); X.restore(); } catch(_){} finally { ctx = mc; } }
+        try { drawAtlantisPortal(X, 120, 478, t, 22); } catch(_){}   // v5.58: the portal to Atlantis on the island
         hole(470, 400, 60, '#00bfff', p > 4.2 ? Math.max(0, 1 - (p - 4.2) * 2) : 0.2);
         // v4.32: the new scuba diver glides across the top, right to left, bubbles rising from the regulator
         { const mc = ctx; ctx = X; const DSc = 2.6, dvx = 700 - (p / SLIDE) * 820, dvy = 105 + Math.sin(t * 1.1) * 4;
-          try { X.save(); X.globalAlpha = Math.max(0, Math.min(1, (dvx - 250) / 50)); X.translate(dvx, dvy); X.scale(-DSc, DSc); const rg = drawScubaDiverArt(t * 1.4); X.restore();   // v5.55: ducks under Atlantis
+          try { X.save(); X.translate(dvx, dvy); X.scale(-DSc, DSc); const rg = drawScubaDiverArt(t * 1.4); X.restore();   // v5.55: ducks under Atlantis
             for (let k = 0; k < 5; k++){ const bt = (t * 0.9 + k * 0.37) % 1.6, bx = dvx - rg.x * DSc + Math.sin(bt * 6 + k) * 3, by = dvy + rg.y * DSc - bt * 60;
               X.strokeStyle = 'rgba(200,230,255,' + (0.6 * (1 - bt / 1.6)) + ')'; X.lineWidth = 1.2; X.beginPath(); X.arc(bx, by, 2 + k % 3, 0, TAU); X.stroke(); }
           } catch(_){ X.restore(); } finally { ctx = mc; } }
@@ -21425,7 +22078,7 @@ function sfxMonsterVictoryStreak(){
           const hd = handAt(px, py - 130, 24, pose, 'r'); stick(hd.x + 5, hd.y - 5, 30, -0.9, '#7cff6b', 3); }   // v3.32: in the hand
         if (p >= 4.3 && p < 6) text('SAFE! + POINTS', 470, 300 - (p - 4.3) * 15, 32, '#00e5ff', { spacing:2, alpha:Math.min(1, (6 - p) * 2) });
         text('SEA STICK', 320, 560, 40, '#00bfff', { spacing:4 });
-        text('dodge the sharks \u00B7 find Atlantis', 320, 602, 20, '#cdd9e5', { weight:700, alpha:0.85 });
+        text('dodge the sharks \u00B7 beam down to Atlantis', 320, 602, 20, '#cdd9e5', { weight:700, alpha:0.85 });
         frame('#00bfff');
       },
       // Snake Stick: saddle up! The cowboy rides the wild horse in, it stomps the rattler (SNAKE PANCAKES!),
@@ -23105,6 +23758,8 @@ Clear all sticks to advance — watch out for obstacles.`;
   }
 
   function handleZeroPenalty(){
+    // v5.70: Atlantis is safe: a zero there costs you nothing (it used to drop your sticks onto the sea board, out of sight)
+    try { if (atlInside()){ logEvent("info", "\u{1F531} Rolled 0... but Atlantis keeps you safe. Nothing lost."); setHud("\u{1F531} ZERO, BUT YOU'RE SAFE IN ATLANTIS"); return; } } catch(_){}
     // HOLE IS SACRED - bonus points if in hole!
     if (game.playerX === game.holeX && game.playerY === game.holeY){
       const bonus = 5;
@@ -23361,17 +24016,9 @@ Clear all sticks to advance — watch out for obstacles.`;
       }
     }
 
-    // v5.55 Atlantis is shielded: the portals are the only way in or out
-    if ((newX !== game.playerX || newY !== game.playerY) && atlIn(game.playerX, game.playerY) !== atlIn(newX, newY)){
-      const _inA = atlIn(game.playerX, game.playerY);
-      setHud(_inA ? "\u{1FAE7} Take the portal to leave Atlantis" : "\u{1FAE7} Atlantis is shielded. Find the island portal!");
-      const _hk = _inA ? "hintOut" : "hintIn"; if (!(atl[_hk] > performance.now() - 4000)){ atl[_hk] = performance.now();
-        logEvent("info", _inA ? "\u{1F531} Atlantis is shielded. Step on the glowing portal to go back out to sea."
-                              : "\u{1F531} You can't swim into Atlantis. It's shielded! Find the glowing teal portal on one of the islands to get inside."); }
-      try { fxPop(_inA ? "Use the portal" : "Shielded", "#bff6ff", 11); } catch(_){}
-      beep(170, 0.07, "sine", 0.07);
-      return;
-    }
+    // v5.58: in Atlantis, or mid-beam, the city's own rules
+    if (atl.beam && atlOn()) return;
+    if (atlInsideMove(newX, newY)) return;
 
     // Normal movement
     // Snake Stick pond tiles are "heavy" water: 2 actions to step through.
@@ -23544,6 +24191,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
   }
 
   function pickOrDrop(){
+    if (typeof atl !== "undefined" && atlOn() && (atl.inside || atl.beam)){ setHud(atl.beam ? "✨ Transporting..." : "🔱 Walk to the pedestal to take the golden stick"); return; }   // v5.58
     markLearnActivity();
     if (introFreezesGame()){ dismissLevelIntro(); return; }
     talkNoteInput();
@@ -25618,7 +26266,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       robbed: ["BARK!|(translation: drop it! DROP IT!)", "Grr!|(translation: that's MY fetch stick!)"],   // v4.62: a monkey ran off with your sticks (quick bubble)
       taunt:  ["Bad dog. No stick for you.", "Fetch THIS. Oh wait, you can't."],   // v4.20: the Stick Monster gloating after it beats you
       life:   ["Woof!|(translation: best treat EVER.)", "*happy tail wag*|(translation: I get to keep playing!)"],   // v4.29: picking up an extra life (the tree or the secret tile)
-      start:  ["WOOF! WOOF WOOF!|(translation: a WHOLE field of sticks?!)", "Arf!|(translation: I was born for this.)", "*sniff sniff* WOOF!|(translation: sticks. I smell sticks.)", "Woof woof!|(translation: is it fetch time? it's fetch time.)"],
+      start:  ["Sticks! Sticks! STICKS!|(translation: I like sticks!)", "Woof! Woof!|(translation: sticks! I love sticks!)", "*happy tail wag*|(translation: this is better than a trip to the vet!)", "Arf!|(translation: I was born for this.)", "*sniff sniff* WOOF!|(translation: sticks. I smell sticks.)", "Woof woof!|(translation: is it fetch time? it's fetch time.)"],
       win:    ["AROOOOO!|(translation: best. level. ever.)", "Woof!|(translation: who's a good boy? me. I am.)", "*happy tail wag*|(translation: treat now, please.)", "ARF ARF!|(translation: again! again!)"],
       hurt:   ["Yelp!|(translation: that was rude.)", "*whimper*|(translation: I need a belly rub.)", "Grrr...|(translation: I'm telling.)"],
       feed:   ["Arf.|(translation: I will be burying these.)", "Woof!|(translation: good hole. great hole.)", "*drops stick*|(translation: fetch complete.)"],
@@ -25813,7 +26461,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     "angel": "Such a lovely night sky.",
     "alien": "Hey, that's my cousin's ride!",
     "robot": "UFO DETECTED. REQUESTING LIFT.",
-    "rex": "Woof! Woof!|(translation: the moon has a ride. I want a ride.)",
+    "rex": "WOOF! WOOF!|(translation: a flying frisbee! throw it! THROW IT!)",
     "rick": "UFOs don't scare me. I'm the scary one.",
     "sally": "Let's not get abducted, okay?",
     "sick": "Is that a UFO or a fever dream?",
@@ -25825,7 +26473,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     "rock": "Midnight show. My favorite kind.",
     "brick": "Dark out. Good. Nobody sees me sweat.",
     "lip": "A UFO? Is my lighting okay for this?",
-    "twin": "Ooh, a UFO! || Ugh, a UFO.",
+    "twin": "A UFO! || Nah. Weather balloon. Or a drone.",
     "stinky": "A UFO? Probably here for the leftovers.",
     "sarge": "Night ops. Headlights on.",
     "fish": "Night swim? Wait... where's the water?"
@@ -26067,7 +26715,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     "rock": "Gonna need a bigger amp.",
     "brick": "Bricks sink. I don't.",
     "lip": "Waterproof gloss. Let's swim.",
-    "twin": "Splash! || Sharks.",
+    "twin": "Sharks! || Relax. Those are dolphins. Probably.",
     "stinky": "Finally, a bath.",
     "sarge": "Hope this tank is waterproof.",
     "fish": "Home sweet home! I was made for this level!"
@@ -26178,7 +26826,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
   function talkSay(kind, opts){
     const text = talkPick(kind);
     let dur = (opts && opts.dur) || 2600;
-    if (String(text).indexOf("||") >= 0){ const pr = String(text).split("||"); dur = Math.max(dur, Math.min(2800, 1500 + pr[0].trim().length * 55) + 1800 + pr[1].trim().length * 35); }   // v4.94: room for both heads
+    if (String(text).indexOf("||") >= 0){ const pr = String(text).split("||"); dur = Math.max(dur, Math.min(3200, 1900 + pr[0].trim().length * 60) + 2600 + pr[1].trim().length * 45); }   // v4.94: room for both heads
     talk.bubble = { text, t0: performance.now(), dur };
     talkSound();
     return text;
@@ -26297,16 +26945,16 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     if (String(text).indexOf("||") >= 0){
       const pr = String(text).split("||").map(q => q.trim()), now = performance.now();
       const rec = twinTalk[text] && now - twinTalk[text].seen < 400 ? twinTalk[text] : (twinTalk[text] = { t0: now });
-      rec.seen = now;
-      const el = now - rec.t0, A = Math.min(2800, 1500 + pr[0].length * 55), FADE = 250;
+      rec.seen = now; if (!rec.live){ if (alpha >= 0.6) rec.live = true; rec.t0 = now; }
+      const el = now - rec.t0, A = Math.min(3200, 1900 + pr[0].length * 60), FADE = 250;
       // v4.95: x is the middle of the twins; Sunny's bubble opens out to the LEFT over his head, Grumps' to the RIGHT over his
       const sp = twinSpread || size * 0.6, lx = x - sp, rx = x + sp;
       ctx.save(); ctx.font = "900 " + size + "px ui-monospace, Menlo, Consolas, monospace";
       const wOf = (str) => Math.min(maxW, ctx.measureText(str).width) + size * 1.6; ctx.restore();
-      if (el < A){ const a1 = el < FADE ? el / FADE : el > A - FADE ? (A - el) / FADE : 1, w = wOf(pr[0]);
-        talkBubbleOne(lx - w / 2 + size * 1.3, tipY, pr[0], size, alpha * a1, maxW, flipY, lx); }
-      else { const e2 = el - A, a2 = e2 < FADE ? e2 / FADE : 1, w = wOf(pr[1]);
-        talkBubbleOne(rx + w / 2 - size * 1.3, tipY, pr[1], size, alpha * a2, maxW, flipY, rx); }
+      { const a1 = el < FADE ? el / FADE : 1, w = wOf(pr[0]);   // v5.62: the first twin's bubble stays up
+        talkBubbleOne(lx - w / 2 + size * 1.3, tipY, pr[0], size, alpha * a1 * (el > A ? 0.85 : 1), maxW, flipY, lx); }
+      if (el >= A){ const e2 = el - A, a2 = e2 < FADE ? e2 / FADE : 1, w = wOf(pr[1]);
+        talkBubbleOne(rx + w / 2 - size * 1.3, tipY - (size + 10), pr[1], size, alpha * a2, maxW, flipY, rx); }
       twinSpread = 0;
       return;
     }
@@ -26385,10 +27033,6 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     const sg = ctx.createRadialGradient(cx, cy, 4, cx, cy, 150 * ease + 1);
     sg.addColorStop(0, "rgba(255,255,255," + (0.16 * ease) + ")"); sg.addColorStop(1, "rgba(255,255,255,0)");
     ctx.fillStyle = sg; ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
-    // v5.56: arriving in Atlantis, the city rises up behind your stick
-    if (c.kind === "atlantis"){ try { const sc = CANVAS_W * 0.96 / (ATL_W * TILE); ctx.save(); ctx.globalAlpha = ease;
-      ctx.fillStyle = "rgb(3,10,26)"; ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);   // the sea at night, covering the board
-      ctx.translate(CANVAS_W * 0.02, CANVAS_H * 0.2); ctx.scale(sc, sc); drawAtlantis(ctx, 0, 0, ATL_W, ATL_H, now / 1000, { night: true, noStick: atl.taken, slot: "closeup", exit: [-999, -999] }); ctx.restore(); } catch(e){ console.warn(e); } }
     // the stick, big (v4.20: or the Stick Monster, gloating)
     if (c.battle){   // v4.59: you vs the monkey, a die tumbling between you
       const sb = s * 0.82, gap = 86 * ease;
@@ -27406,8 +28050,10 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     const PAL = {
       atlantis: { a: "#1fb5a8", b: "#0f6f86", c: "#0a3f5c", fin: ["#58e0d0", "#1a7fa0"], shine: "rgba(190,255,245,0.55)" },
       gold:     { a: "#ffb347", b: "#f07a1a", c: "#b84a0c", fin: ["#ffd98a", "#f0801f"], shine: "rgba(255,245,210,0.6)" },
-      silver:   { a: "#c8d6e2", b: "#7f98b0", c: "#3e5670", fin: ["#e6f0f8", "#6f8aa6"], shine: "rgba(255,255,255,0.7)" }
+      silver:   { a: "#c8d6e2", b: "#7f98b0", c: "#3e5670", fin: ["#e6f0f8", "#6f8aa6"], shine: "rgba(255,255,255,0.7)" },
+      coral:    { a: "#e86aa8", b: "#a8387a", c: "#5c1a48", fin: ["#ffb3dc", "#b84a8a"], shine: "rgba(255,225,245,0.6)" }   // v5.63: an Atlantis citizen
     }[st];
+    const cit = o.citizen, rich = st === "atlantis" || st === "coral";   // v5.63: citizens: no crown or trident; hair, pearls and a shell top instead
     const hop = o.hop || 0, lift = Math.sin(hop * Math.PI) * 4.5;
     const swish = Math.sin(t * 3.2) * (o.swim ? 1 : 0.55);
     P.save();
@@ -27435,7 +28081,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       P.quadraticCurveTo(5.3, -4.6, 5.7, -4.1); P.quadraticCurveTo(5.0, -3.2, 5.2, -2.5); P.quadraticCurveTo(4.3, -1.5, 4.2, 0);
       P.quadraticCurveTo(4.3, 1.5, 5.2, 2.5); P.quadraticCurveTo(5.0, 3.2, 5.7, 4.1); P.quadraticCurveTo(5.3, 4.6, 5.6, 5.6);
       P.bezierCurveTo(3.2, 3.8, 1.2, 1.4, -0.8, 0); P.closePath(); };
-    if (st === "atlantis"){ P.save(); P.shadowColor = "rgba(90,240,225,0.7)"; P.shadowBlur = 4; fin(); P.fillStyle = "rgba(60,200,200,0.35)"; P.fill(); P.restore(); }
+    if (rich){ P.save(); P.shadowColor = st === "coral" ? "rgba(255,150,210,0.7)" : "rgba(90,240,225,0.7)"; P.shadowBlur = 4; fin(); P.fillStyle = "rgba(60,200,200,0.35)"; P.fill(); P.restore(); }
     const fg = P.createRadialGradient(0, 0, 0.5, 0, 0, 6.5); fg.addColorStop(0, PAL.b); fg.addColorStop(0.5, PAL.a); fg.addColorStop(0.85, PAL.fin[0]); fg.addColorStop(1, "rgba(200,255,248,0.9)");
     fin(); P.fillStyle = fg; P.fill();
     P.save(); fin(); P.clip();
@@ -27449,7 +28095,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     tailPath(); const tg = P.createLinearGradient(-3.5, 0, 6, 0); tg.addColorStop(0, PAL.c); tg.addColorStop(0.35, PAL.a); tg.addColorStop(0.7, PAL.b); tg.addColorStop(1, PAL.c);
     P.fillStyle = tg; P.fill();
     P.save(); tailPath(); P.clip();
-    const IRI = st === "atlantis" ? ["#2fc4b6", "#27b0b8", "#2299b8", "#2486c0", "#2299b8", "#27b0b8"] : st === "gold" ? ["#ffd27a", "#ffb347", "#ff9a3a", "#f07a1a", "#ffb347", "#ffd27a"] : ["#eef4fa", "#c8d6e2", "#a9bccd", "#c8d6e2", "#eef4fa", "#a9bccd"];
+    const IRI = st === "atlantis" ? ["#2fc4b6", "#27b0b8", "#2299b8", "#2486c0", "#2299b8", "#27b0b8"] : st === "gold" ? ["#ffd27a", "#ffb347", "#ff9a3a", "#f07a1a", "#ffb347", "#ffd27a"] : st === "coral" ? ["#ff9fcf", "#f07ab8", "#d8589e", "#b8448a", "#d8589e", "#f07ab8"] : ["#eef4fa", "#c8d6e2", "#a9bccd", "#c8d6e2", "#eef4fa", "#a9bccd"];
     // v5.55: the scales are drawn once per color phase into a small picture and reused (165 shaded scales per frame was slow)
     const ph = Math.floor(t * 0.7) % IRI.length, ck = st + "|" + ph;
     if (!drawFishStick._c) drawFishStick._c = {};
@@ -27489,7 +28135,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       P.strokeStyle = "rgba(255,255,255,0.5)"; P.lineWidth = 0.1; for (let k = 0; k < 5; k++){ P.beginPath(); P.moveTo(0.1, 0.5); P.lineTo(3.2, 0.1 + k * 0.45); P.stroke(); }
       pf(); P.strokeStyle = W; P.lineWidth = 0.3; P.stroke(); P.restore(); });
     // hip band where stick meets fish
-    if (st === "atlantis"){
+    if (rich){
       const bg = P.createLinearGradient(0, 2.6, 0, 4.4); bg.addColorStop(0, "#fff1b0"); bg.addColorStop(0.45, "#e2b444"); bg.addColorStop(1, "#8a6418");
       P.fillStyle = bg; P.beginPath(); P.roundRect(-3.5, 2.7, 7, 1.6, 0.6); P.fill(); P.strokeStyle = "#6e4e10"; P.lineWidth = 0.12; P.stroke();
       P.strokeStyle = "rgba(110,78,16,0.55)"; P.lineWidth = 0.08; for (let k = -3; k <= 3; k++){ if (!k) continue; P.beginPath(); P.arc(k * 0.95, 3.0, 0.45, 0.1 * Math.PI, 0.9 * Math.PI); P.stroke(); }
@@ -27510,7 +28156,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     const fl = o.swim ? Math.sin(t * 3.2) * 0.6 : -0.5 - hop * 1.2 + Math.sin(t * 2) * 0.15;
     P.beginPath(); P.moveTo(0, -1);
     P.lineTo(-6.5, -1 + fl * 3); P.moveTo(0, -1); P.lineTo(6.5, -1 + (o.swim ? -fl : fl) * 3); P.stroke();
-    if (st === "atlantis"){ [[-1, fl], [1, o.swim ? -fl : fl]].forEach(([sd, f]) => { const x = sd * 4.6, y = -1 + f * 3 * (4.6 / 6.5); const ang2 = Math.atan2(f * 3, sd * 6.5);
+    if (rich){ [[-1, fl], [1, o.swim ? -fl : fl]].forEach(([sd, f]) => { const x = sd * 4.6, y = -1 + f * 3 * (4.6 / 6.5); const ang2 = Math.atan2(f * 3, sd * 6.5);
       P.save(); P.translate(x, y); P.rotate(ang2); const cg2 = P.createLinearGradient(0, -1.4, 0, 1.4); cg2.addColorStop(0, "#fff1b0"); cg2.addColorStop(0.5, "#e2b444"); cg2.addColorStop(1, "#8a6418");
       P.fillStyle = cg2; P.beginPath(); P.roundRect(-0.75, -1.35, 1.5, 2.7, 0.4); P.fill(); P.strokeStyle = "#6e4e10"; P.lineWidth = 0.1; P.stroke();
       P.fillStyle = "#6fe8ff"; P.beginPath(); P.arc(0, 0, 0.32, 0, T); P.fill(); P.restore(); }); }
@@ -27520,8 +28166,83 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     if (!meas) [0, 0.33, 0.66].forEach((ph, k) => { const bt = (t * 0.45 + ph) % 1, bx = 4 + k * 0.8 + Math.sin(bt * 6 + k) * 0.6, by = -8 - bt * 11, br = 0.45 + k * 0.18 + bt * 0.35, ba = (1 - bt) * 0.9;
       const bg2 = P.createRadialGradient(bx - br * 0.3, by - br * 0.3, 0, bx, by, br); bg2.addColorStop(0, "rgba(255,255,255," + (ba * 0.5).toFixed(2) + ")"); bg2.addColorStop(0.7, "rgba(150,230,255," + (ba * 0.12).toFixed(2) + ")"); bg2.addColorStop(1, "rgba(180,240,255," + (ba * 0.6).toFixed(2) + ")");
       P.fillStyle = bg2; P.beginPath(); P.arc(bx, by, br, 0, T); P.fill(); P.fillStyle = "rgba(255,255,255," + ba.toFixed(2) + ")"; P.beginPath(); P.arc(bx - br * 0.35, by - br * 0.35, br * 0.22, 0, T); P.fill(); });
+    // v5.63: a citizen's hair (streaming back, behind where they swim from), a pearl band, a shell top and a necklace
+    if (cit && !meas){
+      // v5.64 glam hair: a full crown of hair hugging the head, then long wavy tresses streaming back, each a shaded
+      // ribbon with a shine, curling at the tips; pearls woven in, a gold starfish clip, and glints that sparkle
+      const H = cit.hairPal || ["#b8862a", "#f2c55a", "#fff0b0"], hp = cit.ph || 0;
+      const lock = (a, len, dx, dy, wd, ph, back) => {
+        const sx = Math.cos(a) * 5.9, sy = -10 + Math.sin(a) * 5.9, N = 14, Lp = [], Rp = [], C = [];
+        for (let i = 0; i <= N; i++){ const u = i / N, wv = Math.sin(t * 2.4 + hp + ph + u * 4.2) * u * 1.9 + Math.sin(u * Math.PI * 1.6 + ph) * 1.3 * u;
+          const cx = sx + dx * u + wv * 0.4 + (u > 0.75 ? Math.sin((u - 0.75) * 10) * 1.8 : 0), cy = sy + dy * u + u * u * len * 0.25 + wv;
+          C.push([cx, cy]); }
+        for (let i = 0; i <= N; i++){ const u = i / N, q1 = C[Math.max(0, i - 1)], q2 = C[Math.min(N, i + 1)];
+          let nx = -(q2[1] - q1[1]), ny = q2[0] - q1[0]; const nl = Math.hypot(nx, ny) || 1; nx /= nl; ny /= nl;
+          const w = wd * Math.pow(1 - u, 0.7) * (0.75 + 0.35 * Math.sin(u * Math.PI)) + 0.08;
+          Lp.push([C[i][0] + nx * w, C[i][1] + ny * w]); Rp.push([C[i][0] - nx * w, C[i][1] - ny * w]); }
+        const g = P.createLinearGradient(sx, sy, C[N][0], C[N][1]); g.addColorStop(0, H[0]); g.addColorStop(0.35, H[1]); g.addColorStop(1, H[2]);
+        P.globalAlpha = back ? 0.75 : 1; P.fillStyle = g; P.beginPath(); P.moveTo(Lp[0][0], Lp[0][1]); Lp.forEach(q => P.lineTo(q[0], q[1])); for (let i = N; i >= 0; i--) P.lineTo(Rp[i][0], Rp[i][1]); P.closePath(); P.fill();
+        P.strokeStyle = "rgba(0,0,0,0.18)"; P.lineWidth = 0.12; P.stroke();
+        // the shine down the lock, and a darker strand line
+        P.strokeStyle = "rgba(255,255,255,0.55)"; P.lineWidth = 0.3; P.beginPath(); for (let i = 1; i <= N - 3; i++){ const q = C[i], r = Lp[i]; const x = q[0] * 0.55 + r[0] * 0.45, y = q[1] * 0.55 + r[1] * 0.45; i > 1 ? P.lineTo(x, y) : P.moveTo(x, y); } P.stroke();
+        P.strokeStyle = H[0]; P.globalAlpha *= 0.5; P.lineWidth = 0.16; P.beginPath(); for (let i = 2; i <= N - 1; i++){ const q = C[i], r = Rp[i]; const x = q[0] * 0.6 + r[0] * 0.4, y = q[1] * 0.6 + r[1] * 0.4; i > 2 ? P.lineTo(x, y) : P.moveTo(x, y); } P.stroke();
+        P.globalAlpha = 1;
+        return C; };
+      // v5.66: the hair is one flowing mass (it reads as long hair even small): it covers the back of the head and streams
+      // back into three soft, fat tips that sway; one shine along the top; fine extras only when drawn large
+      const big = Math.abs(P.getTransform().a) > 5, w1 = Math.sin(t * 2.4 + hp) * 1.3, w2 = Math.sin(t * 2.4 + hp + 0.9) * 1.6, w3 = Math.sin(t * 2.4 + hp + 1.8) * 1.8;
+      const hm = () => { const a0 = -1.75, a1 = 0.35, R0 = 7.3, sx = Math.cos(a0) * R0, sy = -10 + Math.sin(a0) * R0;
+        P.beginPath(); P.moveTo(sx, sy);
+        P.bezierCurveTo(3, -19.2, 9, -16 + w1 * 0.3, 14.5, -9.5 + w1);              // over the top and back to the first tip
+        P.quadraticCurveTo(12, -8.2 + w1 * 0.5, 11.2, -6.6 + (w1 + w2) * 0.4);      // notch
+        P.quadraticCurveTo(14, -4.6 + w2 * 0.6, 15.2, -2.6 + w2);                   // second tip
+        P.quadraticCurveTo(12.2, -2.6 + w2 * 0.5, 10.6, -1.6 + (w2 + w3) * 0.4);   // notch
+        P.quadraticCurveTo(12, 0.6 + w3 * 0.6, 11.4, 3.2 + w3);                     // third tip
+        P.bezierCurveTo(8.4, 1.6 + w3 * 0.5, 7.6, -4.2, Math.cos(a1) * 5.9, -10 + Math.sin(a1) * 5.9);   // back up the underside to the head
+        P.arc(0, -10, 5.9, a1, a0, true); P.closePath(); };
+      { const g = P.createLinearGradient(-1, -18, 10, 3); g.addColorStop(0, H[2]); g.addColorStop(0.35, H[1]); g.addColorStop(1, H[0]);
+        hm(); P.fillStyle = g; P.fill(); P.strokeStyle = "rgba(0,0,0,0.22)"; P.lineWidth = big ? 0.12 : 0.25; P.stroke();
+        P.save(); hm(); P.clip();
+        P.strokeStyle = "rgba(0,0,0,0.2)"; P.lineWidth = big ? 0.3 : 0.5;   // two soft partings between the tips
+        P.beginPath(); P.moveTo(4, -15.5); P.quadraticCurveTo(8.5, -11, 11.2, -6.6 + (w1 + w2) * 0.4); P.stroke();
+        P.beginPath(); P.moveTo(5.5, -11.5); P.quadraticCurveTo(8.5, -6, 10.6, -1.6 + (w2 + w3) * 0.4); P.stroke();
+        P.strokeStyle = "rgba(255,255,255,0.6)"; P.lineWidth = big ? 0.45 : 0.7;   // the shine
+        P.beginPath(); P.moveTo(-0.2, -16.4); P.bezierCurveTo(3, -17.6, 7, -15.2, 11.5, -10.2 + w1 * 0.8); P.stroke();
+        P.restore(); }
+      const front = [];
+      if (big){   // close up: strand lines, woven pearls and a starfish clip
+        P.save(); hm(); P.clip(); P.strokeStyle = H[0]; P.globalAlpha = 0.35; P.lineWidth = 0.15;
+        for (let k = 0; k < 5; k++){ P.beginPath(); P.moveTo(1 + k * 1.3, -16.5 + k * 0.9); P.quadraticCurveTo(7 + k, -11 + k * 1.6, 12 + k * 0.3, -7 + k * 2.2 + w2 * 0.5); P.stroke(); }
+        P.restore();
+        [[7.2, -12.6], [9.6, -9.4], [11.8, -6.2], [8.2, -6.4], [10, -2.6]].forEach(([x, y]) => { const pg = P.createRadialGradient(x - 0.12, y - 0.12, 0, x, y, 0.45); pg.addColorStop(0, "#ffffff"); pg.addColorStop(1, "#d6cfe6"); P.fillStyle = pg; P.beginPath(); P.arc(x, y + w2 * 0.3, 0.4, 0, T); P.fill(); });
+        const sx = Math.cos(-0.55) * 6.8, sy = -10 + Math.sin(-0.55) * 6.8; P.save(); P.translate(sx, sy); P.rotate(0.3 + Math.sin(t + hp) * 0.05);
+        P.beginPath(); for (let k = 0; k < 10; k++){ const a = k / 10 * T - Math.PI / 2, r = k % 2 ? 0.75 : 1.8; P.lineTo(Math.cos(a) * r, Math.sin(a) * r); } P.closePath();
+        const sg4 = P.createRadialGradient(-0.3, -0.4, 0, 0, 0, 1.9); sg4.addColorStop(0, "#fff6c8"); sg4.addColorStop(0.5, "#f0b840"); sg4.addColorStop(1, "#a86a14"); P.fillStyle = sg4; P.fill();
+        P.strokeStyle = "#7a4e0c"; P.lineWidth = 0.1; P.stroke(); P.restore();
+      }
+      // v5.65: a little tiara across the front of the head: a curved gold band, three pearl-tipped spires, a center gem
+      { const ta = -1.95, tx = Math.cos(ta) * 6.3, ty = -10 + Math.sin(ta) * 6.3;
+        P.save(); P.translate(tx, ty); P.rotate(ta + Math.PI / 2); P.scale(big ? 1.2 : 1.45, big ? 1.2 : 1.45);
+        const gv = (y0, y1) => { const g = P.createLinearGradient(0, y0, 0, y1); g.addColorStop(0, "#fff8d6"); g.addColorStop(0.4, "#f4cf62"); g.addColorStop(1, "#8a6418"); return g; };
+        [[-2.1, -1.5, 0.55], [0, -2.6, 0.7], [2.1, -1.5, 0.55]].forEach(([x, y, w]) => {
+          P.beginPath(); P.moveTo(x - w, 0.1); P.quadraticCurveTo(x - w * 0.5, y * 0.5, x, y); P.quadraticCurveTo(x + w * 0.5, y * 0.5, x + w, 0.1); P.closePath();
+          P.fillStyle = gv(y, 0.2); P.fill(); P.strokeStyle = "#6e4e10"; P.lineWidth = 0.08; P.stroke();
+          const pg = P.createRadialGradient(x - 0.08, y - 0.38, 0, x, y - 0.3, 0.36); pg.addColorStop(0, "#ffffff"); pg.addColorStop(1, "#d6cfe6");
+          P.fillStyle = pg; P.beginPath(); P.arc(x, y - 0.3, 0.32, 0, T); P.fill(); });
+        P.beginPath(); P.moveTo(-3, 0); P.quadraticCurveTo(0, 0.55, 3, 0); P.lineTo(2.9, 0.75); P.quadraticCurveTo(0, 1.3, -2.9, 0.75); P.closePath();
+        P.fillStyle = gv(0, 1.2); P.fill(); P.strokeStyle = "#6e4e10"; P.lineWidth = 0.08; P.stroke();
+        for (let k = 0; k < 7; k++){ const x = -2.6 + k * 0.87; P.fillStyle = "#fffaf0"; P.beginPath(); P.arc(x, 0.65 + 0.03 * x * x, 0.13, 0, T); P.fill(); }
+        const gc = cit.gem || ["#e8ffff", "#3fd6ee", "#0f6f86"], gg2 = P.createRadialGradient(-0.12, -0.75, 0, 0, -0.6, 0.6); gg2.addColorStop(0, gc[0]); gg2.addColorStop(0.5, gc[1]); gg2.addColorStop(1, gc[2]);
+        P.save(); P.shadowColor = gc[1]; P.shadowBlur = 2.5 * (0.7 + 0.3 * Math.sin(t * 2.2 + hp)); P.fillStyle = gg2; P.beginPath(); P.ellipse(0, -0.55, 0.5, 0.6, 0, 0, T); P.fill(); P.restore();
+        P.fillStyle = "rgba(255,255,255,0.9)"; P.beginPath(); P.arc(-0.14, -0.75, 0.1, 0, T); P.fill();
+        P.restore(); }
+      [[-1.5, -2.6], [1.5, -2.6]].forEach(([x, y]) => { const g3 = P.createLinearGradient(0, y - 1.4, 0, y + 0.4); g3.addColorStop(0, "#fff8f0"); g3.addColorStop(1, cit.top || "#ffd0e4");
+        P.fillStyle = g3; P.beginPath(); P.moveTo(x, y + 0.5); for (let k = 0; k <= 6; k++){ const a = Math.PI + k / 6 * Math.PI; P.lineTo(x + Math.cos(a) * 1.4, y + Math.sin(a) * 1.4); } P.closePath(); P.fill();
+        P.strokeStyle = "rgba(150,90,100,0.6)"; P.lineWidth = 0.08; for (let k = 1; k < 6; k++){ const a = Math.PI + k / 6 * Math.PI; P.beginPath(); P.moveTo(x, y + 0.4); P.lineTo(x + Math.cos(a) * 1.3, y + Math.sin(a) * 1.3); P.stroke(); } });
+      for (let k = 0; k < 7; k++){ const x = -1.8 + k * 0.6, y = -4.4 + Math.sin(k / 6 * Math.PI) * 0.8; P.fillStyle = "#ffffff"; P.beginPath(); P.arc(x, y, 0.3, 0, T); P.fill(); }   // necklace
+    }
     // ---- Atlantis extras: shell crown and a little trident
-    if (st === "atlantis"){
+    if (st === "atlantis" && !cit){
       // v5.57 crown glow-up: a curved gold crown with conch-shell spires, filigree, a gem-set band and a glowing pearl-shell center
       P.save(); P.translate(0, -15.2);
       const goldV = (y0, y1) => { const g = P.createLinearGradient(0, y0, 0, y1); g.addColorStop(0, "#fff8d6"); g.addColorStop(0.35, "#f4cf62"); g.addColorStop(0.7, "#c8952a"); g.addColorStop(1, "#7a560f"); return g; };
@@ -27647,7 +28368,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     }
     // v2.82 WADING: on Sea Stick, out in the water (not on an island or the hole) your stick is shown
     // waist-deep: everything below the waterline is hidden, with a ripple ring and a gentle bob.
-    const wading = !fxNoSmooth && !talkZooming && ((currentLevelTheme().name === "Sea Stick" &&
+    const wading = !fxNoSmooth && !talkZooming && ((currentLevelTheme().name === "Sea Stick" && !(typeof atl !== "undefined" && atl.inside) &&
                    !(game.playerX === game.holeX && game.playerY === game.holeY) && !(typeof onIsland === "function" && onIsland(game.playerX, game.playerY))) ||
                    (currentLevelTheme().name === "Mountain Stick" && creekAt(game.playerX, game.playerY) && !creekBridge(game.playerX, game.playerY) && !mtnSlide));
     const WL = 6.5;   // waterline, just below the waist
@@ -30226,6 +30947,14 @@ ctx.restore();
     camUpdate(); camApply();                                                 // v2.76: phone camera (zoom + follow)
 
     const theme = currentLevelTheme();
+    if (theme.name === "Sea Stick" && atlOn()){ try { atlBeamTick(); atlGreetTick(); } catch(e){ console.warn(e); } }
+    if (theme.name === "Sea Stick" && atlInside()){   // v5.58: full-screen Atlantis
+      try { drawAtlantisInside(); } catch(e){ console.warn(e); }
+      try { atlDrawBeamWorld(); } catch(_){}
+      drawSparks(); fxDrawOverlay(); talkDraw();
+      camScreen(); try { atlDrawStatic(); } catch(_){} drawHudText();
+      return;
+    }
     drawGrid(theme);
     if (theme.name === "Sea Stick"){ try { drawIslands(); } catch(e) {} try { drawAtlantisBoard(); } catch(e){ console.warn(e); } }   // v5.55: Atlantis   // v2.82: islands sit under sticks and your stick
     // (v4.86: the secret life tile glow is drawn after the ground layers, below)
@@ -30421,9 +31150,11 @@ ctx.restore();
     nsDrawSky();       // v3.61: the saucer, its beam and shooting stars fly over everything
     drawEntrance();    // v2.81: parachute / boat entrance
     fxDrawOverlay();   // floating points and the hit flash
+    try { if (atlOn()) atlDrawBeamWorld(); } catch(_){}   // v5.58: the transporter shimmer
     talkDraw();        // v2.65: speech bubbles and the zoom-in moments
 
     camScreen(); camDrawOverlay();   // v2.76: back to screen space: hole arrow and tap hint (phones)
+    try { if (atlOn()) atlDrawStatic(); } catch(_){}   // v5.58
     drawHudText();
     
     // Draw level intro logo (on top of everything)
