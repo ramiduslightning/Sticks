@@ -1004,7 +1004,7 @@
 
       <div class="headerBlock">
         <div class="title">
-          <div>STICKS <span class="badge">v5.72</span></div>
+          <div>STICKS <span class="badge">v5.74</span></div>
           <div class="titleBtns">
             <button id="btnSkipLevel" class="btn-mini" aria-label="Skip to Level" title="Skip to Level" style="background:linear-gradient(180deg,#3aa7ff,#2d8ccc); color:#fff;">Level</button>
             <button class="btn-info btn-mini" id="btnInfo" title="How to Play">Info</button>
@@ -4927,6 +4927,7 @@
   }
   
   function drawToxicGas(){
+    return;   // v5.74: the drifting desert haze read as dirty smudges; removed
     const theme = currentLevelTheme().name;
     if(theme !== "Snake Stick") return;
     if(toxicGasClouds.length === 0) return;
@@ -5460,6 +5461,7 @@
         }
 
         if (onPlayer && !playerOnHole && s.hitCooldown <= 0 && snakePlayerIFrames <= 0){
+          s.strikeAt = performance.now() / 1000; s.rx = prevX; s.ry = prevY;   // v5.73: the lunge, from the square it struck from
           if (activeShield > 0){
             logEvent("info", "Shield blocked snake!");
             setHud("SHIELD!");
@@ -6267,15 +6269,60 @@ function snHorse(x,y,s,t,o){
    X.save();X.translate(-1,-63.4);snDrawHat();X.restore();X.restore();}}
  X.restore();
  X.restore();}
-function snSnakePts(t,pose,len){
+function snSnakePts(t,pose,len,ext){
  const pts=[];const N=46;
- if(pose==='coil'){for(let i=0;i<N;i++){const u=i/(N-1);const a=u*SN_TAU*1.7+0.9, r=2+u*10.5;pts.push([Math.cos(a)*r,Math.sin(a)*r*0.86]);}return pts;}
+ if(pose==='coil'){   // v5.73: strike posture: body coiled flat behind, neck raised in an S, head drawn back and aimed (local -y); ext > 1 lunges
+   const NK=0.4, e=ext||1, L=18*e, sw=Math.sin(t*2.2)*0.5, amp=4.2*(e>1.05?Math.max(0.2,1-(e-1)*0.7):1);
+   for(let i=0;i<N;i++){const u=i/(N-1);
+     if(u<=NK){const k=u/NK, h=1-k; pts.push([amp*Math.sin(h*SN_TAU)*Math.min(1,k*1.4)+sw*h, 4.6-h*L]);}   // the raised S-neck (head at the top)
+     else {const v=(u-NK)/(1-NK), a=-Math.PI/2+v*SN_TAU*1.06, r=6+v*4.4; pts.push([Math.cos(a)*r, Math.sin(a)*r*0.8+9.4]);}}   // one loose coil behind it
+   return pts;}
  for(let i=0;i<N;i++){const u=i/(N-1);pts.push([Math.sin(u*SN_TAU*1.25-t*4)*6*(0.4+0.6*u),-len/2+u*len]);}return pts;
 }
-function snRattler(x,y,s,t,pose,ang){
+// v5.74: a rattler coiled to strike, seen from above: a round "cinnamon roll" coil drawn from the outer ring inward
+// (each inner ring lies on top of the one outside it), diamonds along the back, the rattle buzzing at the tail,
+// and the head resting on top of the coil, aimed at you (local -y). ext > 1 shoots the head out in a strike.
+function snCoilTop(X,t,ext){
+ const N=60, turns=1.75, pts=[];
+ for(let i=0;i<=N;i++){const v=i/N, a=Math.PI/2+v*SN_TAU*turns, r=10.5-v*6.8; pts.push([Math.cos(a)*r, Math.sin(a)*r*0.9+2]);}   // tail (outer) -> center
+ const W=i=>{const v=i/N; return v<0.12?1.4+v*20:3.9-v*0.5;};
+ // shadow
+ X.fillStyle='rgba(0,0,0,0.28)';X.beginPath();X.ellipse(1.6,4,12,10.5,0,0,SN_TAU);X.fill();
+ // the rings, outer to inner, in short pieces so each inner ring sits on top
+ const CH=5;
+ for(let c=0;c<N;c+=CH){const e=Math.min(N,c+CH+1);
+   X.beginPath();X.moveTo(pts[c][0],pts[c][1]);for(let i=c+1;i<=e&&i<=N;i++)X.lineTo(pts[i][0],pts[i][1]);
+   const w=W(c+CH/2);X.strokeStyle='#2a1a0c';X.lineWidth=w*2+1.1;X.stroke();X.strokeStyle='#b99566';X.lineWidth=w*2;X.stroke();
+   X.strokeStyle='rgba(255,240,210,0.22)';X.lineWidth=w*0.6;X.stroke();
+   for(let i=c+1;i<e&&i<N;i+=2){ if(i<9) continue; const a=pts[i-1],b=pts[i+1],an=Math.atan2(b[1]-a[1],b[0]-a[0]),ww=W(i);   // diamonds
+     X.save();X.translate(pts[i][0],pts[i][1]);X.rotate(an);X.fillStyle='#f0dfb2';X.beginPath();X.moveTo(-2.3,0);X.lineTo(0,-ww*0.8);X.lineTo(2.3,0);X.lineTo(0,ww*0.8);X.closePath();X.fill();
+     X.fillStyle='#5b3a1e';X.beginPath();X.moveTo(-1.7,0);X.lineTo(0,-ww*0.6);X.lineTo(1.7,0);X.lineTo(0,ww*0.6);X.closePath();X.fill();X.restore(); }
+   if(c<10){ for(let i=c;i<e&&i<10;i+=2){X.save();X.translate(pts[i][0],pts[i][1]);const a=pts[i+1]||pts[i],an=Math.atan2(a[1]-pts[i][1],a[0]-pts[i][0]);X.rotate(an);X.fillStyle=(i/2)%2?'#efe8da':'#1f1a16';X.fillRect(-0.7,-W(i),1.4,W(i)*2);X.restore();} }   // coon-tail bands
+ }
+ // the rattle at the outer tail, raised and buzzing
+ { const tp=pts[0],pr=pts[2],ta=Math.atan2(tp[1]-pr[1],tp[0]-pr[0])+Math.PI*0.15,sh=Math.sin(t*60)*1.3;
+   X.save();X.translate(tp[0],tp[1]);X.rotate(ta);X.translate(0,sh);
+   X.fillStyle='rgba(230,210,160,0.3)';X.beginPath();X.ellipse(4,0,5.5,3.6,0,0,SN_TAU);X.fill();
+   for(let k=0;k<5;k++){X.fillStyle=k%2?'#d9c79a':'#c4ad7a';X.strokeStyle='#6b5530';X.lineWidth=0.4;X.beginPath();X.ellipse(1+k*1.6,0,1.1,1.9-k*0.18,0,0,SN_TAU);X.fill();X.stroke();}
+   X.restore(); }
+ // the neck rises from the center of the coil and the head rests on top, aimed; in a strike it shoots straight out
+ const c0=pts[N], L=6+(ext-1)*15, sway=ext>1.05?0:Math.sin(t*2.6)*0.8, hx=sway, hy=c0[1]-L;
+ X.strokeStyle='#2a1a0c';X.lineWidth=7.6;X.beginPath();X.moveTo(c0[0],c0[1]);X.quadraticCurveTo(c0[0]+2.4*(ext>1.05?0.2:1),(c0[1]+hy)/2,hx,hy+2);X.stroke();
+ X.strokeStyle='#b99566';X.lineWidth=6.5;X.stroke();
+ X.save();X.translate(hx,hy);X.scale(1.15,1.15);
+ if((t*1.6)%1<0.5||ext>1.05){const fl=Math.sin(t*40)*0.6;X.strokeStyle='#d0303a';X.lineWidth=0.6;X.beginPath();X.moveTo(0,-5.8);X.lineTo(fl,-9);X.moveTo(fl,-9);X.lineTo(fl-1.1,-10.6);X.moveTo(fl,-9);X.lineTo(fl+1.1,-10.6);X.stroke();}
+ X.fillStyle='rgba(0,0,0,0.25)';X.beginPath();X.ellipse(1.4,1.8,4.6,5,0,0,SN_TAU);X.fill();   // the head is up off the coil
+ X.fillStyle='#a88555';X.strokeStyle='#2a1a0c';X.lineWidth=0.7;X.beginPath();X.moveTo(0,-6.2);X.quadraticCurveTo(3.6,-5.4,4.4,-0.6);X.quadraticCurveTo(4.6,2.6,2,3.4);X.lineTo(-2,3.4);X.quadraticCurveTo(-4.6,2.6,-4.4,-0.6);X.quadraticCurveTo(-3.6,-5.4,0,-6.2);X.closePath();X.fill();X.stroke();
+ X.fillStyle='#5b3a1e';X.beginPath();X.moveTo(-1.4,-1);X.lineTo(0,-3.4);X.lineTo(1.4,-1);X.lineTo(0,1.6);X.closePath();X.fill();
+ X.strokeStyle='rgba(40,25,10,0.7)';X.lineWidth=0.8;X.beginPath();X.moveTo(-3.8,-1.8);X.lineTo(-2.4,1.6);X.moveTo(3.8,-1.8);X.lineTo(2.4,1.6);X.stroke();
+ [[-2.9,-2.4],[2.9,-2.4]].forEach(([ex,ey])=>{X.fillStyle='#e8c35a';X.beginPath();X.ellipse(ex,ey,1.1,0.95,0,0,SN_TAU);X.fill();X.fillStyle='#120a04';X.beginPath();X.ellipse(ex,ey,0.25,0.8,0,0,SN_TAU);X.fill();});
+ X.restore();
+}
+function snRattler(x,y,s,t,pose,ang,ext){
  const X = ctx;
  X.save();X.translate(x,y);X.rotate(ang||0);X.scale(s,s);X.lineCap='round';X.lineJoin='round';
- const P=snSnakePts(t,pose,46); // P[0]=head end (top), last = tail
+ if(pose==='coil'){ snCoilTop(X,t,ext||1); X.restore(); return; }   // v5.74
+ const P=snSnakePts(t,pose,46,ext); // P[0]=head end (top), last = tail
  const W=u=>u<0.06?2.2+u*30:u<0.35?4+u*2:4.7*(1-(u-0.35)/0.65)+0.9;
  const L=[],R=[];
  for(let i=0;i<P.length;i++){const a=P[Math.max(0,i-1)],b=P[Math.min(P.length-1,i+1)];let dx=b[0]-a[0],dy=b[1]-a[1];const d=Math.hypot(dx,dy)||1;const nx=-dy/d,ny=dx/d,w=W(i/(P.length-1));L.push([P[i][0]+nx*w,P[i][1]+ny*w]);R.push([P[i][0]-nx*w,P[i][1]-ny*w]);}
@@ -6309,7 +6356,7 @@ function snRattler(x,y,s,t,pose,ang){
  // head
  const h=P[0],n=P[3];const ha=Math.atan2(h[1]-n[1],h[0]-n[0]);
  X.save();X.translate(h[0],h[1]);X.rotate(ha+Math.PI/2);
- if(pose==='coil')X.scale(1.25,1.25);
+ if(pose==='coil')X.scale(1.12,1.12);
  // tongue
  if((t*1.6)%1<0.45){const fl=Math.sin(t*40)*0.6;X.strokeStyle='#d0303a';X.lineWidth=0.6;X.beginPath();X.moveTo(0,-5.8);X.lineTo(fl,-9);X.moveTo(fl,-9);X.lineTo(fl-1.1,-10.6);X.moveTo(fl,-9);X.lineTo(fl+1.1,-10.6);X.stroke();}
  X.fillStyle='#a88555';X.strokeStyle='#2a1a0c';X.lineWidth=0.7;X.beginPath();X.moveTo(0,-6.2);X.quadraticCurveTo(3.6,-5.4,4.4,-0.6);X.quadraticCurveTo(4.6,2.6,2,3.4);X.lineTo(-2,3.4);X.quadraticCurveTo(-4.6,2.6,-4.4,-0.6);X.quadraticCurveTo(-3.6,-5.4,0,-6.2);X.closePath();X.fill();X.stroke();
@@ -6427,8 +6474,29 @@ function snRattler(x,y,s,t,pose,ang){
   }
   // ===================== END SNAKE STICK ART =====================
 
+  const snHorseDust = { p: [], last: 0, k: 0 };
+  // v5.74: snakes leave a faint wavy track in the dirt behind them as they slither; it fades after a few seconds
+  function drawSnakeTracks(now){
+    for (const sn of snakes){
+      const T = sn.track || (sn.track = []), px = sn.rx * TILE + TILE / 2, py = sn.ry * TILE + TILE / 2, last = T[T.length - 1];
+      if (last && Math.hypot(px - last.x, py - last.y) > TILE * 1.5) T.length = 0;   // it was moved (pushed back after a bite): start a new track
+      const l2 = T[T.length - 1];
+      if (!l2 || Math.hypot(px - l2.x, py - l2.y) > 1.5){ T.push({ x: px, y: py, t: now, d: (l2 ? l2.d + Math.hypot(px - l2.x, py - l2.y) : 0) }); }
+      while (T.length && now - T[0].t > 4) T.shift();
+      if (T.length < 3) continue;
+      ctx.save(); ctx.lineCap = "round"; ctx.lineJoin = "round";
+      for (let pass = 0; pass < 2; pass++){
+        for (let i = 1; i < T.length; i++){ const a = T[i - 1], b = T[i], ang = Math.atan2(b.y - a.y, b.x - a.x), nx = -Math.sin(ang), ny = Math.cos(ang);
+          const oa = Math.sin(a.d * 0.32) * 2.6, ob = Math.sin(b.d * 0.32) * 2.6, al = Math.max(0, 1 - (now - b.t) / 4) * 0.5;
+          ctx.strokeStyle = pass ? `rgba(225,205,160,${(al * 0.45).toFixed(3)})` : `rgba(45,30,15,${al.toFixed(3)})`; ctx.lineWidth = pass ? 0.8 : 1.6;
+          const sh = pass ? -0.9 : 0;
+          ctx.beginPath(); ctx.moveTo(a.x + nx * (oa + sh), a.y + ny * (oa + sh)); ctx.lineTo(b.x + nx * (ob + sh), b.y + ny * (ob + sh)); ctx.stroke(); } }
+      ctx.restore();
+    }
+  }
   function drawSnakes(){   // v3.65: western diamondbacks; coiled and rattling when you're close
     const now = performance.now() / 1000;
+    try { drawSnakeTracks(now); } catch(_){}
     ctx.save();
     for (let sn of snakes){
       const px = (sn.rx == null ? sn.x : sn.rx) * TILE + TILE / 2;
@@ -6438,7 +6506,17 @@ function snRattler(x,y,s,t,pose,ang){
       const tt = (sn.slither || 0) * 0.25 + now * (moving ? 1 : 0.25);
       if (sn.size == null) sn.size = 0.8 + Math.random() * 0.4;   // v3.66: a mix of smaller and bigger rattlers (looks only)
       ctx.save(); ctx.translate(px, py);
-      if (near || sn.rattle > 0){ if (sn.rattle > 0) ctx.translate(Math.sin(now * 70) * 0.8, 0); snRattler(0, 0, 0.74 * sn.size, now + (sn.slither || 0), 'coil', 0); }
+      // v5.73: it only coils when it's holding still (resting near you, or rattling its warning): coiled, neck up,
+      // head aimed at you; when it bites it lunges. While it's moving it slithers, even close to you.
+      const settled = Math.abs(sn.rx - sn.x) + Math.abs(sn.ry - sn.y) < 0.12;
+      const striking = sn.strikeAt && now - sn.strikeAt < 0.45;
+      if (striking || sn.rattle > 0 || (near && settled && sn.mode === 'rest')){
+        const ppx = (typeof fx !== "undefined" && fx.vx != null ? fx.vx : game.playerX) * TILE + TILE / 2, ppy = (typeof fx !== "undefined" && fx.vy != null ? fx.vy : game.playerY) * TILE + TILE / 2;
+        const aim = Math.atan2(ppy - py, ppx - px) + Math.PI / 2;
+        let ext = 1; if (striking){ const q = (now - sn.strikeAt) / 0.45; ext = 1 + Math.sin(Math.min(1, q * 1.6) * Math.PI) * 1.25; }
+        else ext = 1 + Math.sin(now * 2.6 + sn.size * 9) * 0.04;   // a slight sway, ready to go
+        if (sn.rattle > 0) ctx.translate(Math.sin(now * 70) * 0.5, 0);
+        snRattler(0, 0, 0.7 * sn.size, now + (sn.slither || 0), 'coil', aim, ext); }
       else { ctx.rotate((sn.face == null ? 0 : sn.face) + Math.PI / 2); snRattler(0, 0, 0.6 * sn.size, tt, 'slither', 0); }
       ctx.restore();
     }
@@ -6774,17 +6852,18 @@ function initWildHorse(){
     if (wildHorse.rearT > 0){ wildHorse.rearT--; rearK = Math.sin(Math.PI * (1 - wildHorse.rearT / 42)); }
     const sc = SN_HORSE_SCALE();
     ctx.save();
-    // dust kicked up when running
-    if (isRunning){
-      ctx.globalAlpha = 0.3; ctx.fillStyle = "#c9b896";
-      const v0 = snHorseView();
-      for (let i = 0; i < 4; i++){ const r = 3 + ((i * 7 + Math.floor(t * 20)) % 4), w = Math.sin(t * 9 + i * 2) * 4;
-        let dx, dy;
-        if (v0 === "side"){ dx = (-22 - i * 7 + w) * facing; dy = 13 - i * 0.5; }
-        else { dx = (i % 2 ? 8 : -8) + w * 0.5; dy = v0 === "down" ? -2 - i * 5 : 16 + i * 4; }   // behind the horse
-        ctx.beginPath(); ctx.arc(px + dx, py + dy, r, 0, Math.PI * 2); ctx.fill(); }
-      ctx.globalAlpha = 1;
-    }
+    // v5.74: dust kicked up from the hooves: small puffs that burst, grow, drift back and fade in about half a second
+    { const nowS = performance.now() / 1000, v0 = snHorseView(), D = snHorseDust;
+      if (isRunning && nowS - (D.last || 0) > (gait === "gallop" ? 0.05 : 0.12)){ D.last = nowS;
+        const k = (D.k = (D.k || 0) + 1);
+        let hx, hy;
+        if (v0 === "side"){ hx = px + (k % 2 ? -14 : 10) * facing * sc; hy = py + 14; }
+        else { hx = px + (k % 2 ? 7 : -7) * sc; hy = py + 14; }
+        D.p.push({ x: hx, y: hy, t0: nowS, vx: (v0 === "side" ? -facing * (8 + Math.random() * 10) : (Math.random() - 0.5) * 8), vy: (v0 === "down" ? -10 : v0 === "up" ? 10 : 0) - 4 - Math.random() * 5, r: (gait === "gallop" ? 3.2 : 2.4) + Math.random() * 1.6 }); }
+      D.p = D.p.filter(q => nowS - q.t0 < 0.6);
+      for (const q of D.p){ const u = (nowS - q.t0) / 0.6, x = q.x + q.vx * u * 0.6, y = q.y + q.vy * u * 0.6, r = q.r * (1 + u * 1.6), a = 0.42 * (1 - u) * (u < 0.15 ? u / 0.15 : 1);
+        const g = ctx.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, `rgba(222,205,165,${a.toFixed(3)})`); g.addColorStop(1, "rgba(222,205,165,0)");
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); } }
     ctx.fillStyle = "rgba(0,0,0,0.25)"; ctx.beginPath(); ctx.ellipse(px, py + 14, 24 * sc, 5, 0, 0, Math.PI * 2); ctx.fill();
     const view = rearK > 0.02 ? "side" : snHorseView();
     ctx.translate(px, py + 14);
