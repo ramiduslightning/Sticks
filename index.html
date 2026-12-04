@@ -1004,7 +1004,7 @@
 
       <div class="headerBlock">
         <div class="title">
-          <div>STICKS <span class="badge">v5.76</span></div>
+          <div>STICKS <span class="badge">v5.77</span></div>
           <div class="titleBtns">
             <button id="btnSkipLevel" class="btn-mini" aria-label="Skip to Level" title="Skip to Level" style="background:linear-gradient(180deg,#3aa7ff,#2d8ccc); color:#fff;">Level</button>
             <button class="btn-info btn-mini" id="btnInfo" title="How to Play">Info</button>
@@ -17578,6 +17578,7 @@ function updateSpiderWebs(){
   }
   function drawMoon(){
     if(currentLevelTheme().name !== "Night Stick") return;
+    for (const st of game.sticks){ if (Math.abs(st.x - moon.x) <= 1 && Math.abs(st.y - moon.y) <= 1){ const r = randomEmptyTile(); st.x = r.x; st.y = r.y; } }   // v5.77: no stick hides in the moon
     const cx = moon.x * TILE + TILE / 2, cy = moon.y * TILE + TILE / 2;
     drawGoldMoon(ctx, cx, cy, TILE * 0.85, moon.isFull, Date.now() * 0.001);   // v4.70: full (blessing) or crescent (tribute), both gold
   }
@@ -20762,6 +20763,7 @@ function sfxMonsterVictoryStreak(){
       if (!game.lifeTileUsed && x===game.lifeTileX && y===game.lifeTileY) continue;
       if (game.treeActive && x===game.treeX && y===game.treeY) continue;
       if (mtnSolid(x, y)) continue;   // v2.96: never inside a mountain
+      try { if (currentLevelTheme().name === "Night Stick" && Math.abs(x - moon.x) <= 1 && Math.abs(y - moon.y) <= 1) continue; } catch(_){}   // v5.77: not under or touching the moon
       if (mtnSky(x, y)) continue;     // v3.27: or up in the sunset sky
       if (creekAt(x, y)) continue;    // v3.07: or in the creek
       try { if (atlIn(x, y) || (atlOn() && atlNearPortal(x, y))) continue; } catch(_){}   // v5.55: not in Atlantis or on its portal
