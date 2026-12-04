@@ -1004,7 +1004,7 @@
 
       <div class="headerBlock">
         <div class="title">
-          <div>STICKS <span class="badge">v5.77</span></div>
+          <div>STICKS <span class="badge">v5.86</span></div>
           <div class="titleBtns">
             <button id="btnSkipLevel" class="btn-mini" aria-label="Skip to Level" title="Skip to Level" style="background:linear-gradient(180deg,#3aa7ff,#2d8ccc); color:#fff;">Level</button>
             <button class="btn-info btn-mini" id="btnInfo" title="How to Play">Info</button>
@@ -5291,7 +5291,23 @@
       src.connect(f); f.connect(g); g.connect(A.destination); src.start();
     } catch(_){}
   }
+  // v5.85: rattlers never go into the saloon: any move that would put one behind the doors is undone,
+  // and one that somehow starts in there is nudged back out onto the board through the doors.
   function updateSnakes(){
+    const pre = new Map(); for (const s of snakes) pre.set(s, [s.x, s.y]);
+    updateSnakesCore();
+    let snakeLvl = false; try { snakeLvl = currentLevelTheme().name === "Snake Stick"; } catch(_){}
+    if (!snakeLvl) return;
+    const tr = TUNNEL_ROW(), tc = TUNNEL_COL();
+    for (const s of snakes){
+      if (!saloonTile(s.x, s.y)) continue;
+      const p0 = pre.get(s);
+      if (p0 && !saloonTile(p0[0], p0[1])){ s.x = p0[0]; s.y = p0[1]; continue; }
+      if (s.y === tr && s.x === 0) s.x = 1; else if (s.y === tr) s.x = GRID_W - 2;
+      else if (s.y === 0) s.y = 1; else s.y = GRID_H - 2;
+    }
+  }
+  function updateSnakesCore(){
     function repelSnakesFromPlayer(){
       // Push nearby snakes away so the player gets relief after a hit
       for (let s of snakes){
@@ -5377,15 +5393,20 @@
         const prevY = s.y;
 
         // v3.71: while you're safe in the hole, snakes lose interest and slither off instead of camping around it
-        if (game.playerX === game.holeX && game.playerY === game.holeY){
+        const inSaloon = saloonSafe();
+        if (!inSaloon) s.doorRattled = false;
+        if ((game.playerX === game.holeX && game.playerY === game.holeY) || inSaloon){
           s.armed = false;
           const dist = Math.abs(s.x - game.playerX) + Math.abs(s.y - game.playerY);
+          // v5.84: a rattler that chased you to the saloon doors stops at them, coils and rattles, then gives up
+          if (inSaloon && dist <= 2 && !s.doorRattled){ s.doorRattled = true; s.rattle = 48; s.face = Math.atan2(game.playerY - s.y, game.playerX - s.x);
+            snRattleSfx(); if (!saloonTold){ saloonTold = true; logEvent("info", "🚪 Safe behind the saloon doors! Rattlers can't get you in there."); } setHud("🚪 SAFE IN THE SALOON!"); continue; }
           let mx = 0, my = 0;
           if (dist < 8){ const ax = Math.sign(s.x - game.playerX) || (Math.random() < 0.5 ? 1 : -1), ay = Math.sign(s.y - game.playerY) || (Math.random() < 0.5 ? 1 : -1);
             if (Math.random() < 0.5) mx = ax; else my = ay; }
           else if (Math.random() < 0.5){ const d = [[1,0],[-1,0],[0,1],[0,-1]][randInt(0, 3)]; mx = d[0]; my = d[1]; }
           const nx = clamp(s.x + mx, 0, GRID_W - 1), ny = clamp(s.y + my, 0, GRID_H - 1);
-          if (!(nx === game.holeX && ny === game.holeY)){ s.x = nx; s.y = ny; }
+          if (!(nx === game.holeX && ny === game.holeY) && !(nx === game.playerX && ny === game.playerY)){ s.x = nx; s.y = ny; }
           if (s.x !== prevX || s.y !== prevY) s.face = Math.atan2(s.y - prevY, s.x - prevX);
           continue;
         }
@@ -5451,7 +5472,7 @@
 
         // Contact check
         const onPlayer = (s.x === game.playerX && s.y === game.playerY);
-        const playerOnHole = (game.playerX === game.holeX && game.playerY === game.holeY);
+        const playerOnHole = (game.playerX === game.holeX && game.playerY === game.holeY) || saloonSafe();   // v5.84: the saloon counts as sanctuary
         // v3.70: the first time it reaches you, it stops short, coils and rattles a warning (~0.6 s). Step away!
         if (onPlayer && !playerOnHole && !s.armed && s.hitCooldown <= 0 && snakePlayerIFrames <= 0){
           s.x = prevX; s.y = prevY; s.armed = true; s.rattle = 36;
@@ -6175,14 +6196,27 @@ function snHorse(x,y,s,t,o){
  const ik=(rx,ry,tx,ty,a,b,bendFwd)=>{let dx=tx-rx,dy=ty-ry,d=Math.hypot(dx,dy);const m=a+b-0.05;if(d>m){dx*=m/d;dy*=m/d;d=m;}
    const base=Math.atan2(dy,dx),cA=Math.acos(Math.max(-1,Math.min(1,(a*a+d*d-b*b)/(2*a*d))));
    const ang=base+(bendFwd?-cA:cA);return [rx+Math.cos(ang)*a,ry+Math.sin(ang)*a,rx+dx,ry+dy];};
- const hoofDraw=(hx,hy,tilt)=>{X.save();X.translate(hx,hy);X.rotate(tilt);X.fillStyle='#231812';X.beginPath();X.moveTo(-1.7,-0.6);X.lineTo(1.7,-0.6);X.lineTo(2.5,1.9);X.lineTo(-2.1,1.9);X.closePath();X.fill();X.restore();};
+ // v5.78: an organic white sock: hugs the leg (same taper), a soft wavy top edge, a little shading so it reads as round
+ const sock_=(x1,y1,x2,y2,w1,w2,sd)=>{const dx=x2-x1,dy=y2-y1,d=Math.hypot(dx,dy)||1,nx=-dy/d,ny=dx/d,ux=dx/d,uy=dy/d;
+   const W1=w1*0.97,W2=w2*1.06;X.beginPath();
+   for(let i=0;i<=12;i++){const k=i/12,sx=-1+2*k,wv=(Math.sin(sx*2.6+sd)*0.5+Math.sin(sx*5.3+sd*1.9)*0.28)*Math.min(2.6,d*0.2)-(sx*0.5+0.5)*Math.min(4.5,d*0.34)*(Math.sin(sd*3.1)>0?1:-1)*0.9;
+     const px=x1+nx*W1*sx+ux*wv,py=y1+ny*W1*sx+uy*wv; i?X.lineTo(px,py):X.moveTo(px,py);}
+   X.lineTo(x2+nx*W2,y2+ny*W2);X.arc(x2,y2,W2,Math.atan2(ny,nx),Math.atan2(ny,nx)+Math.PI);X.closePath();
+   // v5.79: the white grows in from the coat (no hard edge), a bit off-white and dusty, softer still on a dark coat
+   const sw=black?[226,220,210]:[240,234,222],fade=black?0.3:0.3;
+   const ga=X.createLinearGradient(x1-ux*1.2,y1-uy*1.2,x2,y2);ga.addColorStop(0,`rgba(${sw},0)`);ga.addColorStop(fade,`rgba(${sw},${black?0.9:0.95})`);ga.addColorStop(0.9,`rgba(${sw.map(c=>c-28)},${black?0.85:1})`);ga.addColorStop(1,`rgba(${sw.map(c=>c-60)},0.9)`);
+   X.fillStyle=ga;X.fill();
+   const gs=X.createLinearGradient(x1+nx*W1,y1+ny*W1,x1-nx*W1,y1-ny*W1);gs.addColorStop(0,'rgba(40,28,18,0.22)');gs.addColorStop(0.45,'rgba(40,28,18,0)');gs.addColorStop(1,'rgba(40,28,18,0.28)');
+   X.fillStyle=gs;X.fill();};
+ const hoofDraw=(hx,hy,tilt)=>{X.save();X.translate(hx,hy);X.rotate(tilt);X.fillStyle='#231812';X.beginPath();X.moveTo(-1.6,-0.7);X.quadraticCurveTo(0,-1.1,1.6,-0.7);X.quadraticCurveTo(2.3,0.5,2.5,1.7);X.quadraticCurveTo(0.2,2.25,-2.1,1.8);X.quadraticCurveTo(-2.0,0.4,-1.6,-0.7);X.closePath();X.fill();
+   X.fillStyle='rgba(255,235,210,0.12)';X.beginPath();X.ellipse(-0.5,0.2,0.6,1,0.2,0,SN_TAU);X.fill();X.restore();};
  const gaitPath=(u,duty,S,H)=>{if(u<duty){const k=u/duty;return [S/2-k*S,0,0];}const k=(u-duty)/(1-duty);return [-S/2+(k*k*(3-2*k))*S,Math.sin(k*Math.PI)*H,k];};
  function frontLeg(rx,ry,hx,hy,lift,col,sock){
    const [kx,ky,fx,fy]=ik(rx,ry,hx,hy,14.5,13.6,true);
    seg(rx,ry,kx,ky,2.9,1.9,col);
    seg(kx,ky,fx,fy,1.7,1.3,bay?'#17110e':col);
-   if(sock==='full'||sock==='knee'){seg(kx+(fx-kx)*(sock==='full'?0:0.15),ky+(fy-ky)*(sock==='full'?0:0.15),fx,fy,1.7,1.3,PW);}
-   else if(sock==='pastern'){seg(kx+(fx-kx)*0.72,ky+(fy-ky)*0.72,fx,fy,1.45,1.3,PW);}
+   if(sock==='full'||sock==='knee'){const q=sock==='full'?0.04:0.18;sock_(kx+(fx-kx)*q,ky+(fy-ky)*q,fx,fy,1.7-0.4*q,1.3,1.3);}
+   else if(sock==='pastern'){sock_(kx+(fx-kx)*0.52,ky+(fy-ky)*0.52,fx,fy,1.55,1.3,2.1);}
    hoofDraw(fx,fy,Math.atan2(fy-ky,fx-kx)-Math.PI/2);}
  function hindLeg(rx,ry,hx,hy,swingK,col,sock){
    const tilt=-0.15-Math.sin(swingK*Math.PI)*0.9;
@@ -6191,10 +6225,10 @@ function snHorse(x,y,s,t,o){
    seg(rx,ry,sx,sy,4.2,2.9,col);
    seg(sx,sy,ckx,cky,2.9,1.6,col);
    seg(ckx,cky,hx,hy,1.6,1.3,bay?'#17110e':col);
-   if(sock==='full'){seg(sx+(ckx-sx)*0.25,sy+(cky-sy)*0.25,ckx,cky,2.6,1.6,PW);seg(ckx,cky,hx,hy,1.6,1.3,PW);}
-   else if(sock==='hock'){seg(ckx,cky,hx,hy,1.6,1.3,PW);}
-   else if(sock==='pastern'){seg(ckx+(hx-ckx)*0.7,cky+(hy-cky)*0.7,hx,hy,1.45,1.3,PW);}
-   hoofDraw(hx,hy,tilt*-0.2);}
+   if(sock==='full'){sock_(sx+(ckx-sx)*0.3,sy+(cky-sy)*0.3,ckx,cky,2.5,1.6,0.7);seg(ckx,cky,hx,hy,1.55,1.26,PW);}
+   else if(sock==='hock'){sock_(ckx+(hx-ckx)*0.12,cky+(hy-cky)*0.12,hx,hy,1.62,1.3,3.4);}
+   else if(sock==='pastern'){sock_(ckx+(hx-ckx)*0.66,cky+(hy-cky)*0.66,hx,hy,1.44,1.3,4.6);}
+   hoofDraw(hx,hy,Math.atan2(hy-cky,hx-ckx)-Math.PI/2);}
  const SH=[10,-22],HP=[-13,-27];
  const PW2=paint?PW:black?'#e9e6df':'#f1ebdf';
  const G={walk:{duty:0.62,S:11,Hf:4,Hh:3.5,off:[0.75,0.25,0.5,0]}, trot:{duty:0.5,S:15,Hf:6,Hh:5,off:[0.5,0,0,0.5]},
@@ -6227,8 +6261,8 @@ function snHorse(x,y,s,t,o){
  X.strokeStyle='rgba(0,0,0,0.18)';X.lineWidth=0.8;X.beginPath();X.moveTo(-14,-32);X.quadraticCurveTo(-8,-26,-12,-19);X.moveTo(12,-33);X.quadraticCurveTo(8,-26,11,-19);X.stroke();
  // saddle + blanket
  // v3.68: no saddle; you ride bareback (the bridle and reins stay)
- if(g==='rear'){ hindLeg(HP[0],HP[1],HP[0]-2,GY,0,COAT,paint?'full':black?'pastern':''); frontLeg(SH[0],SH[1],SH[0]+9,SH[1]+6,1,COAT,paint?'knee':''); }
- else { const f=LP[1],h=LP[3]; hindLeg(HP[0],HP[1],HP[0]+(still?1:h[0]),GY-(still?0:h[1]),still?0:h[2],COAT,paint?'hock':black?'pastern':''); frontLeg(SH[0],SH[1],SH[0]+(still?-1:f[0]),GY-(still?0:f[1]),0,COAT,paint?'pastern':''); }
+ if(g==='rear'){ hindLeg(HP[0],HP[1],HP[0]-2,GY,0,COAT,paint?'full':''); frontLeg(SH[0],SH[1],SH[0]+9,SH[1]+6,1,COAT,paint?'knee':''); }
+ else { const f=LP[1],h=LP[3]; hindLeg(HP[0],HP[1],HP[0]+(still?1:h[0]),GY-(still?0:h[1]),still?0:h[2],COAT,paint?'hock':''); frontLeg(SH[0],SH[1],SH[0]+(still?-1:f[0]),GY-(still?0:f[1]),0,COAT,paint?'pastern':''); }
  // neck + head
  const nod=g==='gallop'?Math.sin(ph*2)*0.06:g==='trot'?Math.sin(ph*2)*0.04:g==='rear'?-0.25:Math.sin(t*1.2)*0.03;
  X.save();X.translate(12,-31);X.rotate(nod);
@@ -6245,6 +6279,12 @@ function snHorse(x,y,s,t,o){
  if(black||bay){X.fillStyle='#ecebe6';X.beginPath();X.moveTo(1.6,-4);X.lineTo(3,-3);X.lineTo(1.8,-2.4);X.closePath();X.fill();}
  if(paint){X.fillStyle='#f4efe4';X.beginPath();X.moveTo(1,-4.4);X.quadraticCurveTo(8,-4.6,15.6,-2.2);X.quadraticCurveTo(16.4,-1,15.2,-0.4);X.quadraticCurveTo(8,-2.6,1.4,-2.6);X.closePath();X.fill();}   // blaze
  X.fillStyle=black?'#3b3c44':paint?'#cfc2b4':'#2a1a12';X.beginPath();X.ellipse(15.2,1.4,2.6,2.2,0,0,SN_TAU);X.fill();   // muzzle shade
+ if(black){   // v5.82: an uneven splash of white on the snout, soft at the edges, kept inside the head
+   X.save();X.beginPath();X.moveTo(-3,-3.5);X.bezierCurveTo(2,-5.2,9,-4.4,15,-2.6);X.quadraticCurveTo(18.2,-1.4,17.6,1.6);X.quadraticCurveTo(16.6,4,13.2,3.6);X.bezierCurveTo(9,3.4,5,4.6,1.6,6.2);X.quadraticCurveTo(-3.6,6.4,-4.2,2);X.closePath();X.clip();
+   X.fillStyle='rgba(236,233,226,0.45)';blob(14.6,-0.6,3.9,2.6,0.35,1.7,0.32);X.fill();
+   X.fillStyle='#ebe8e1';blob(14.9,-0.9,3.1,1.9,0.4,4.2,0.34);X.fill();
+   X.fillStyle='#ebe8e1';blob(12.2,-2.2,1.3,0.8,0.1,2.6,0.4);X.fill();   // a stray fleck that broke off up the nose
+   X.restore();}
  X.fillStyle='#1c0e08';X.beginPath();X.ellipse(16.2,0.2,0.9,0.6,0.4,0,SN_TAU);X.fill();   // nostril
  X.strokeStyle='#1c0e08';X.lineWidth=0.6;X.beginPath();X.moveTo(13.4,3.4);X.quadraticCurveTo(15,3.9,16.4,3);X.stroke();   // mouth
  X.strokeStyle='rgba(0,0,0,0.25)';X.lineWidth=0.7;X.beginPath();X.moveTo(1,4.4);X.quadraticCurveTo(4,1,8,3.6);X.stroke();   // cheek/jaw
@@ -6381,7 +6421,10 @@ function snRattler(x,y,s,t,pose,ang,ext){
  const leg=(lx,topY,len,w,k,col,white,far)=>{const l=lift(k), fy=-l*0.9, bend=l*0.6;
    const g2=X.createLinearGradient(lx-w,0,lx+w,0);g2.addColorStop(0,far?COAT_D:COAT);g2.addColorStop(0.5,far?COAT:COAT_L);g2.addColorStop(1,COAT_D);
    X.fillStyle=g2;X.beginPath();X.moveTo(lx-w,topY);X.lineTo(lx+w,topY);X.lineTo(lx+w*0.55,fy-2-bend);X.lineTo(lx-w*0.55,fy-2-bend);X.closePath();X.fill();
-   const lowc=white?PW:LOW;if(lowc){X.fillStyle=lowc;X.beginPath();X.moveTo(lx-w*0.62,topY+(fy-topY)*0.55);X.lineTo(lx+w*0.62,topY+(fy-topY)*0.55);X.lineTo(lx+w*0.55,fy-2-bend);X.lineTo(lx-w*0.55,fy-2-bend);X.closePath();X.fill();}
+   const lowc=white?PW:LOW;if(lowc){const sy0=topY+(fy-topY)*0.5,sd=lx*0.9+k;X.beginPath();X.moveTo(lx-w*0.62,sy0);
+     for(let i=1;i<=6;i++){const u=i/6;X.lineTo(lx-w*0.62+u*w*1.24,sy0+Math.sin(u*5.5+sd)*1.1+Math.sin(u*11+sd*2)*0.5-(lx>0?u:1-u)*2.4);}
+     X.lineTo(lx+w*0.56,fy-1.6-bend);X.quadraticCurveTo(lx,fy-0.6-bend,lx-w*0.56,fy-1.6-bend);X.closePath();
+     if(white){const gw=X.createLinearGradient(lx-w,0,lx+w,0);gw.addColorStop(0,'#cfc6b6');gw.addColorStop(0.45,PW);gw.addColorStop(1,'#bdb3a2');X.fillStyle=gw;}else X.fillStyle=lowc;X.fill();}
    X.fillStyle='#231812';X.beginPath();X.ellipse(lx,fy-1-bend,w*0.7,1.6,0,0,SN_TAU);X.fill();};
  X.translate(0,bob);
  X.fillStyle='rgba(0,0,0,0.25)';X.beginPath();X.ellipse(0,0-bob,15,3.5,0,0,SN_TAU);X.fill();
@@ -6409,6 +6452,8 @@ function snRattler(x,y,s,t,pose,ang,ext){
    if(paint||!black&&!bay){X.fillStyle=PW;X.beginPath();X.moveTo(-1.3,-53.6);X.quadraticCurveTo(0,-54.2,1.3,-53.6);X.quadraticCurveTo(0.9,-47,1.1,-43);X.quadraticCurveTo(2.2,-40.5,1.6,-39);X.lineTo(-1.6,-39);X.quadraticCurveTo(-2.2,-40.5,-1.1,-43);X.quadraticCurveTo(-0.9,-47,-1.3,-53.6);X.closePath();X.fill();}
    else {X.fillStyle='#ecebe6';X.beginPath();X.moveTo(0,-51.5);X.lineTo(1,-50);X.lineTo(0,-49);X.lineTo(-1,-50);X.closePath();X.fill();}
    X.fillStyle=black?'#3b3c44':paint?'#d8ccbd':'#2a1a12';X.beginPath();X.ellipse(0,-39.2,3.1,2,0,0,SN_TAU);X.fill();
+   if(black){const sp=(cx,cy,rx,ry,sd,a)=>{X.fillStyle=`rgba(236,233,226,${a})`;X.beginPath();for(let i=0;i<=28;i++){const q=i/28*SN_TAU,k=1+0.3*Math.sin(q*3+sd)+0.16*Math.sin(q*5+sd*1.7);X.lineTo(cx+Math.cos(q)*rx*k,cy+Math.sin(q)*ry*k);}X.closePath();X.fill();};
+     sp(0.5,-40.6,2.7,2.1,1.3,0.45);sp(0.6,-40.8,2.1,1.6,3.9,1);sp(-0.6,-43.4,0.7,0.9,2.2,1);}
    X.fillStyle='#1c0e08';X.beginPath();X.ellipse(-1.4,-39.6,0.6,0.9,0.3,0,SN_TAU);X.ellipse(1.4,-39.6,0.6,0.9,-0.3,0,SN_TAU);X.fill();
    [[-4.2,-48.6],[4.2,-48.6]].forEach(([ex,ey])=>{X.fillStyle='#1a0f0a';X.beginPath();X.ellipse(ex,ey,0.9,1.1,0,0,SN_TAU);X.fill();X.fillStyle='#fff';X.beginPath();X.arc(ex+0.2,ey-0.4,0.25,0,SN_TAU);X.fill();});
    const ef=Math.sin(t*1.7)*0.1;[-1,1].forEach(sd=>{X.save();X.translate(sd*3.2,-53);X.rotate(sd*(0.35+ef));X.fillStyle=COAT;X.beginPath();X.moveTo(-1.4,0);X.quadraticCurveTo(0,-5.5,1.4,0);X.closePath();X.fill();X.fillStyle='rgba(0,0,0,0.3)';X.beginPath();X.moveTo(-0.6,-0.3);X.quadraticCurveTo(0,-3.6,0.6,-0.3);X.fill();X.restore();});
@@ -24058,6 +24103,17 @@ Clear all sticks to advance — watch out for obstacles.`;
       }
     }
     
+    // v5.85: the saloon has fence rails on both sides: you can only get in or out through the doors
+    if (!tunnelWarp && currentLevelTheme().name === "Snake Stick"){
+      const tr = TUNNEL_ROW(), tc = TUNNEL_COL();
+      const sideways = (x, y) => (y === tr && (x === 0 || x === GRID_W - 1) && dy !== 0) || (x === tc && (y === 0 || y === GRID_H - 1) && dx !== 0);
+      if ((newX !== game.playerX || newY !== game.playerY) && (sideways(newX, newY) || sideways(game.playerX, game.playerY))){
+        setHud("🚪 That's the fence! Go through the saloon doors.");
+        try { fxPop("Fence!", "#e2c27a", 11); } catch(_){}
+        beep(140, 0.06, "square", 0.06);
+        return;
+      }
+    }
     // v3.27: Mountain Stick's sky strip
     if (mtnSky(newX, newY)){ setHud("☁️ That's the sky up there!"); return; }
     // v4.27: you can't walk through a reindeer
@@ -24120,6 +24176,15 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       if (!spendAction()) return;
     }
     
+    // v5.83: walking through the saloon doors (between the edge tile and the next one in) swings them
+    if (!tunnelWarp && currentLevelTheme().name === "Snake Stick"){
+      try {
+        const tr = TUNNEL_ROW(), tc = TUNNEL_COL(), tN = performance.now(), ox = game.playerX, oy = game.playerY;
+        const hit = (i, out) => { tunnelSwing[i] = tN; tunnelSwingDir[i] = out ? -1 : 1; [200, 160].forEach((f, k) => setTimeout(() => beep(f, 0.05, "sawtooth", 0.022), 60 + k * 60)); };
+        if (dx && oy === tr){ if (Math.min(ox, newX) === 0) hit(0, newX === 0); else if (Math.max(ox, newX) === GRID_W - 1) hit(1, newX === GRID_W - 1); }
+        if (dy && ox === tc){ if (Math.min(oy, newY) === 0) hit(2, newY === 0); else if (Math.max(oy, newY) === GRID_H - 1) hit(3, newY === GRID_H - 1); }
+      } catch(_){}
+    }
     game.playerX = newX;
     game.playerY = newY;
     try { atlAfterMove(); } catch(e){ console.warn(e); }   // v5.55: portals and the pedestal
@@ -24133,8 +24198,11 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       try {
         const tNow = (performance.now ? performance.now() : Date.now());
         // swing the doors at both ends of the tunnel used
-        if (dx !== 0){ tunnelSwing[0] = tNow; tunnelSwing[1] = tNow; }
-        if (dy !== 0){ tunnelSwing[2] = tNow; tunnelSwing[3] = tNow; }
+        // v5.83: the doors you leave through swing out first; the far pair is shoved in as you arrive
+        const dep = dx > 0 ? 1 : dx < 0 ? 0 : dy > 0 ? 3 : 2, arr = dep ^ 1;
+        tunnelSwing[dep] = tNow; tunnelSwingDir[dep] = -1;
+        tunnelSwing[arr] = tNow + 90; tunnelSwingDir[arr] = 1;
+        [190, 150, 120].forEach((f, k) => setTimeout(() => beep(f, 0.05, "sawtooth", 0.025), 140 + k * 55));   // creak
       } catch(e) {}
       // whoosh
       beep(300, 0.06, "sine", 0.10);
@@ -25462,10 +25530,17 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
   // ---- SNAKE STICK TUNNELS ----
   function TUNNEL_ROW(){ return Math.floor(GRID_H / 2); }
   function TUNNEL_COL(){ return Math.floor(GRID_W / 2); }
+  // v5.84: tucked in behind the saloon doors (the edge tile of a tunnel) you're safe from rattlers.
+  // Only you: a stick dropped there is fair game like anywhere else.
+  function saloonTile(x, y){ const tr = TUNNEL_ROW(), tc = TUNNEL_COL();
+    return (y === tr && (x === 0 || x === GRID_W - 1)) || (x === tc && (y === 0 || y === GRID_H - 1)); }
+  function saloonSafe(){ try { return currentLevelTheme().name === "Snake Stick" && saloonTile(game.playerX, game.playerY); } catch(_){ return false; } }
+  let saloonTold = false;
   let tunnelTipShown = false;
 
   // Saloon doors swing when you pass through. Index: 0 left, 1 right, 2 top, 3 bottom.
   let tunnelSwing = [0, 0, 0, 0];   // timestamp (ms) each mouth was last used
+  let tunnelSwingDir = [1, 1, 1, 1]; // v5.83: +1 = the first swing goes into the corridor (you arrive), -1 = out toward the edge (you leave)
 
   function drawTunnels(theme){
     // Snake Stick tunnels: a wooden-fenced corridor in the wall with swinging saloon doors.
@@ -25514,6 +25589,13 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       fade.addColorStop(1, "rgba(0,0,0,0)");
       ctx.fillStyle = fade;
       ctx.fillRect(...rect(0, depth, -half, half));
+      // v5.84: a warm glow on the floor behind the doors: the safe spot (brighter while you're tucked in there)
+      { const inHere = (idx === 0 && game.playerX === 0 && game.playerY === tr) || (idx === 1 && game.playerX === GRID_W - 1 && game.playerY === tr) ||
+                       (idx === 2 && game.playerY === 0 && game.playerX === tc) || (idx === 3 && game.playerY === GRID_H - 1 && game.playerX === tc);
+        const [wx, wy] = P(TILE * 0.5, 0), wr = TILE * 0.75;
+        const wg = ctx.createRadialGradient(wx, wy, 0, wx, wy, wr);
+        wg.addColorStop(0, `rgba(255,196,110,${inHere ? 0.30 : 0.13})`); wg.addColorStop(1, "rgba(255,170,80,0)");
+        ctx.fillStyle = wg; ctx.fillRect(...rect(0, TILE, -half, half)); }
 
       // wooden fence rails on both sides of the corridor
       for (const side of [-1, 1]){
@@ -25538,32 +25620,53 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
         ctx.fillStyle = "#c9c2b0"; ctx.beginPath(); ctx.arc(nx, ny, 1, 0, Math.PI * 2); ctx.fill();
       }
 
-      // saloon doors: two slatted half-doors hinged on the fence, meeting in the middle.
-      // They swing open (foreshorten) for ~0.9s after someone passes through, then settle.
+      // v5.83: glam batwing saloon doors. Each half is a red-lacquered plank with gold trim, a brass hinge
+      // on the fence and a gold star; they really swing on their hinges, back and forth past closed, then settle.
+      // A brass lantern on each post flickers warm light over the doorway.
       const since = (now - (tunnelSwing[idx] || 0)) / 1000;
-      const swing = since < 0.9 ? Math.abs(Math.sin(since * Math.PI * 3)) * (1 - since / 0.9) : 0;
-      const idle = Math.sin(t * 1.3 + idx) * 0.04;            // tiny breeze sway
-      const open = Math.min(0.92, swing + Math.abs(idle));
-      const doorAlong = TILE * 0.55, doorThick = 4;
+      const dirS = tunnelSwingDir[idx] || 1;
+      const ang = (since >= 0 && since < 2.6) ? dirS * 1.25 * Math.exp(-since * 1.9) * Math.cos(since * 7.2) : 0;
+      const breeze = Math.sin(t * 1.3 + idx * 1.7) * 0.045 + Math.sin(t * 2.9 + idx) * 0.02;
+      const doorAlong = TILE * 1.0, len = half - 0.6;   // at the inner end of the edge tile: you walk through them
       for (const side of [-1, 1]){
-        const len = half * (1 - open);                        // visible length after swing
-        const hinge = side * half, tip = side * (half - len);
-        const r = rect(doorAlong - doorThick / 2, doorAlong + doorThick / 2, Math.min(hinge, tip), Math.max(hinge, tip));
-        ctx.fillStyle = WOOD_LIGHT; ctx.fillRect(...r);
-        ctx.strokeStyle = WOOD_DARK; ctx.lineWidth = 1; ctx.strokeRect(...r);
-        // vertical slats
-        ctx.strokeStyle = "rgba(78,48,21,0.8)"; ctx.lineWidth = 0.8;
-        const slats = 3;
-        for (let k = 1; k < slats; k++){
-          const cc = hinge + (tip - hinge) * (k / slats);
-          const [sx0, sy0] = P(doorAlong - doorThick / 2, cc), [sx1, sy1] = P(doorAlong + doorThick / 2, cc);
-          ctx.beginPath(); ctx.moveTo(sx0, sy0); ctx.lineTo(sx1, sy1); ctx.stroke();
-        }
-        // scalloped top edge hint: small gold trim dot at the door tip
-        const [dx, dy] = P(doorAlong, tip);
-        ctx.fillStyle = accent; ctx.globalAlpha = 0.9 * glow;
-        ctx.beginPath(); ctx.arc(dx, dy, 1.4, 0, Math.PI * 2); ctx.fill();
-        ctx.globalAlpha = 1;
+        const th = ang + breeze * side;                  // + = tip swings into the corridor
+        const hc = side * half;                          // hinge (across)
+        const tipA = doorAlong + Math.sin(th) * len, tipC = hc - side * Math.cos(th) * len;
+        const ux = (tipA - doorAlong) / len, uc = (tipC - hc) / len;      // unit along the door (corridor coords)
+        const na = -uc, nc = ux, w = 2.1;                                   // thickness direction
+        const Q = (a, c) => P(a, c);
+        const poly = (pts) => { ctx.beginPath(); pts.forEach((q, i) => { const [x, y] = Q(q[0], q[1]); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }); ctx.closePath(); };
+        // soft shadow on the floor, offset a touch
+        ctx.fillStyle = "rgba(0,0,0,0.35)";
+        poly([[doorAlong + na * w + 1.2, hc + nc * w + 1.2], [tipA + na * w + 1.2, tipC + nc * w + 1.2], [tipA - na * w + 1.2, tipC - nc * w + 1.2], [doorAlong - na * w + 1.2, hc - nc * w + 1.2]]); ctx.fill();
+        // the plank: deep red lacquer, lit along one edge
+        const [gx0, gy0] = Q(doorAlong + na * w, hc + nc * w), [gx1, gy1] = Q(doorAlong - na * w, hc - nc * w);
+        const pg = ctx.createLinearGradient(gx0, gy0, gx1, gy1); pg.addColorStop(0, "#d0473a"); pg.addColorStop(0.5, "#9c2a22"); pg.addColorStop(1, "#5e140f");
+        ctx.fillStyle = pg;
+        poly([[doorAlong + na * w, hc + nc * w], [tipA + na * w * 0.85, tipC + nc * w * 0.85], [tipA - na * w * 0.85, tipC - nc * w * 0.85], [doorAlong - na * w, hc - nc * w]]); ctx.fill();
+        // gold trim down the middle, a scalloped gold cap at the tip, and a little star
+        ctx.strokeStyle = "rgba(255,214,120,0.95)"; ctx.lineWidth = 0.9;
+        { const [x0, y0] = Q(doorAlong + ux * 1.5, hc + uc * 1.5), [x1, y1] = Q(tipA - ux * 1.6, tipC - uc * 1.6); ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke(); }
+        { const [x, y] = Q(tipA, tipC); const cg = ctx.createRadialGradient(x - 0.5, y - 0.5, 0, x, y, 2.6); cg.addColorStop(0, "#fff3c4"); cg.addColorStop(0.5, "#e2b24f"); cg.addColorStop(1, "#8a6020");
+          ctx.fillStyle = cg; ctx.beginPath(); ctx.arc(x, y, 2.3, 0, Math.PI * 2); ctx.fill(); }
+        { const [x, y] = Q(doorAlong + ux * len * 0.55, hc + uc * len * 0.55), r = 2.1, rot = t * 0.0 + side;
+          ctx.fillStyle = "#ffd77a"; ctx.beginPath();
+          for (let k = 0; k < 10; k++){ const rr = k % 2 ? r * 0.45 : r, a = rot + k * Math.PI / 5; k ? ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr) : ctx.moveTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); }
+          ctx.closePath(); ctx.fill(); }
+        // brass hinge on the fence
+        { const [x, y] = Q(doorAlong, hc); ctx.fillStyle = "#6b4a1c"; ctx.beginPath(); ctx.arc(x, y, 2.6, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = "#e8c25e"; ctx.beginPath(); ctx.arc(x, y, 1.7, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = "#fff4c8"; ctx.beginPath(); ctx.arc(x - 0.5, y - 0.5, 0.6, 0, Math.PI * 2); ctx.fill(); }
+      }
+      // brass lanterns on the outer posts, flickering
+      for (const side of [-1, 1]){
+        const [lx, ly] = P(TILE * 0.06 + 3, side * (half + 3.5));
+        const fl = 0.75 + 0.25 * Math.sin(t * 11 + idx * 3 + side) * Math.sin(t * 6.3 + side * 2) + 0.1 * Math.sin(t * 23 + idx);
+        const lg = ctx.createRadialGradient(lx, ly, 0, lx, ly, TILE * 0.9);
+        lg.addColorStop(0, `rgba(255,190,90,${(0.42 * fl).toFixed(3)})`); lg.addColorStop(1, "rgba(255,160,60,0)");
+        ctx.fillStyle = lg; ctx.beginPath(); ctx.arc(lx, ly, TILE * 0.9, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "#3a2410"; ctx.fillRect(lx - 2.6, ly - 2.6, 5.2, 5.2);
+        ctx.fillStyle = `rgba(255,${200 + Math.round(40 * fl)},120,${(0.85 + 0.15 * fl).toFixed(3)})`; ctx.beginPath(); ctx.arc(lx, ly, 1.7 + 0.3 * fl, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = "#d9a948"; ctx.lineWidth = 0.7; ctx.strokeRect(lx - 2.6, ly - 2.6, 5.2, 5.2);
       }
     });
     ctx.restore();
