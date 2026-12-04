@@ -1004,7 +1004,7 @@
 
       <div class="headerBlock">
         <div class="title">
-          <div>STICKS <span class="badge">v5.87</span></div>
+          <div>STICKS <span class="badge">v5.88</span></div>
           <div class="titleBtns">
             <button id="btnSkipLevel" class="btn-mini" aria-label="Skip to Level" title="Skip to Level" style="background:linear-gradient(180deg,#3aa7ff,#2d8ccc); color:#fff;">Level</button>
             <button class="btn-info btn-mini" id="btnInfo" title="How to Play">Info</button>
@@ -17984,7 +17984,8 @@ function updateSpiderWebs(){
     for (const c of ns.cows){
       c.t += 1 / 60;
       if (c.held) continue;
-      if (c.mode === "walk"){ c.walkT++; const k = Math.min(1, c.walkT / 45); c.fx = c.ox + (c.x - c.ox) * k; c.fy = c.oy + (c.y - c.oy) * k; if (k >= 1){ c.mode = "graze"; c.next = randInt(240, 600); } }
+      if (c.mode === "walk"){ c.walkT++; const k = Math.min(1, c.walkT / 45); c.fx = c.ox + (c.x - c.ox) * k; c.fy = c.oy + (c.y - c.oy) * k; if (k >= 1){ c.mode = "graze"; c.next = randInt(240, 600); c.holdV = c.view !== "side" ? randInt(60, 150) : 0; } }
+      else if (c.holdV > 0) c.holdV--;
       else {
         const stuck = nsNearHole(c.x, c.y);   // v4.69: if the hole ends up beside a cow, it ambles away soon
         if (stuck && c.next > 30) c.next = 30;
@@ -17994,7 +17995,7 @@ function updateSpiderWebs(){
         if (stuck){ const far = dirs.filter(o => Math.abs(c.x + o.dx - game.holeX) + Math.abs(c.y + o.dy - game.holeY) > Math.abs(c.x - game.holeX) + Math.abs(c.y - game.holeY)); if (far.length) d = far[randInt(0, far.length - 1)]; }
         const nx = c.x + d.dx, ny = c.y + d.dy;
         if (nx >= 1 && ny >= 2 && nx <= GRID_W - 2 && ny <= GRID_H - 2 && !isHole(nx, ny) && !(nx === game.playerX && ny === game.playerY) && (stuck || !nsNearHole(nx, ny)) && !ns.cows.some(o => o !== c && o.x === nx && o.y === ny)){
-          c.ox = c.x; c.oy = c.y; c.x = nx; c.y = ny; c.walkT = 0; c.mode = "walk"; if (d.dx) c.flip = d.dx < 0;
+          c.ox = c.x; c.oy = c.y; c.x = nx; c.y = ny; c.walkT = 0; c.mode = "walk"; if (d.dx) c.flip = d.dx < 0; c.view = d.dy > 0 ? "front" : d.dy < 0 ? "back" : "side";
         } else c.next = 60;
       }
     }
@@ -18092,10 +18093,14 @@ function updateSpiderWebs(){
     const legSw = i => ab ? Math.sin(t * 18 + i * 1.7) * 0.5 : walk ? Math.sin(step + (i % 2 ? Math.PI : 0)) * 0.28 : 0;
     const OUT = "#1d1d1f", WHITE = "#f7f4ec", SH = "#d9d3c4";
     const legs = [[-11, 0.55], [7, 0.55], [-7.5, 1], [10.5, 1]];
+    // v5.88: soft legs: no outline, shaded round, the top melts into the belly and the lower leg darkens into the hoof
     const drawLeg = (lx, shade, i) => { const a = legSw(i); X.save(); X.translate(lx, 4.5); X.rotate(a);
-      X.fillStyle = shade < 1 ? "#d8d1c2" : WHITE; X.strokeStyle = OUT; X.lineWidth = 0.8;
-      X.beginPath(); X.moveTo(-2.6, 0); X.lineTo(2.6, 0); X.quadraticCurveTo(2.4, 5, 1.9, 6.4); X.quadraticCurveTo(2.2, 7.4, 1.6, 11); X.lineTo(-1.6, 11); X.quadraticCurveTo(-2.1, 7.4, -1.7, 6.4); X.quadraticCurveTo(-2.6, 4, -2.6, 0); X.closePath(); X.fill(); X.stroke();
-      X.fillStyle = "#3a3230"; X.beginPath(); X.moveTo(-1.8, 10.6); X.lineTo(1.8, 10.6); X.lineTo(2.2, 13); X.lineTo(-2.2, 13); X.closePath(); X.fill(); X.restore(); };
+      const far = shade < 1, hi = far ? "#e3ddd0" : "#ffffff", mid = far ? "#d2cbbd" : WHITE, lo = far ? "#aea798" : "#cbc3b2";
+      const gx = X.createLinearGradient(-2.7, 0, 2.7, 0); gx.addColorStop(0, lo); gx.addColorStop(0.38, hi); gx.addColorStop(0.7, mid); gx.addColorStop(1, lo);
+      X.fillStyle = gx; X.beginPath(); X.moveTo(-2.8, -3); X.lineTo(2.8, -3); X.bezierCurveTo(2.9, 3, 1.9, 6, 1.9, 7); X.quadraticCurveTo(2, 9, 1.6, 12.4); X.lineTo(-1.6, 12.4); X.quadraticCurveTo(-2, 9, -1.8, 7); X.bezierCurveTo(-2, 5.5, -2.9, 3, -2.8, -3); X.closePath(); X.fill();
+      const gy = X.createLinearGradient(0, 8.4, 0, 13); gy.addColorStop(0, "rgba(58,50,48,0)"); gy.addColorStop(0.55, "rgba(58,50,48,0.6)"); gy.addColorStop(1, "rgba(46,38,36,1)");
+      X.fillStyle = gy; X.beginPath(); X.moveTo(-1.85, 8.4); X.lineTo(1.85, 8.4); X.quadraticCurveTo(2.4, 12, 2.2, 13); X.quadraticCurveTo(0, 13.5, -2.2, 13); X.quadraticCurveTo(-2.4, 12, -1.85, 8.4); X.closePath(); X.fill();
+      X.restore(); };
     legs.forEach((l, i) => { if (l[1] < 1) drawLeg(l[0], l[1], i); });
     const tw = ab ? Math.sin(t * 14) * 0.7 : Math.sin(t * 2.2) * 0.22;
     X.save(); X.translate(-15.2, -6.5); X.rotate(tw); X.strokeStyle = OUT; X.lineWidth = 1.2; X.beginPath(); X.moveTo(0, 0); X.quadraticCurveTo(-2.6, 3, -2.2, 11); X.stroke();
@@ -18131,6 +18136,95 @@ function updateSpiderWebs(){
     if (graze){ X.strokeStyle = "#4f8a3a"; X.lineWidth = 1; X.beginPath(); [[23, 12], [25, 11], [27, 12.5]].forEach(([gx, gy]) => { X.moveTo(gx, 13); X.lineTo(gx + Math.sin(t * 2 + gx) * 0.6, gy - 2); }); X.stroke(); }
     X.restore();
   }
+  // v5.88: a cow seen from the front (walking toward you) or from behind (walking away)
+  function nsDrawCowFB(x, y, s, t, front, walk){
+  const X = ctx;
+  X.save(); X.translate(x, y); X.scale(s, s); X.lineCap = "round"; X.lineJoin = "round";
+  const OUT = "rgba(29,29,31,0.5)", WHITE = "#f7f4ec", SH = "#d9d3c4", BLK = "#1f1c1b", PINK = "#f4a9b8", PINKD = "#c97888";
+  const ph = walk ? t * 6 : 0;
+  const lift = (k) => walk ? Math.max(0, Math.sin(ph + k)) * 2.6 : 0;
+  const bob = walk ? -Math.abs(Math.sin(ph)) * 0.8 : 0;
+  const blob = (cx, cy, r, sd, sx) => { X.beginPath(); for (let i = 0; i <= 12; i++){ const a = i / 12 * Math.PI * 2, rr = r * (0.75 + 0.25 * Math.sin(a * 3 + sd) + 0.12 * Math.cos(a * 5 + sd * 2)); X.lineTo(cx + Math.cos(a) * rr * (sx || 1.15), cy + Math.sin(a) * rr); } X.closePath(); X.fill(); };
+  // a leg seen head-on: a tapered column with a dark hoof; when it lifts it gets shorter and rises
+  const leg = (lx, top, len, w, k, far) => { const l = lift(k), bot = top + len - l, t0 = top - 6;
+    const hi = far ? "#e2dccf" : "#ffffff", mid = far ? "#cfc8b9" : WHITE, lo = far ? "#a9a293" : "#c9c1b0";
+    const gx = X.createLinearGradient(lx - w, 0, lx + w, 0); gx.addColorStop(0, lo); gx.addColorStop(0.4, hi); gx.addColorStop(0.7, mid); gx.addColorStop(1, lo);
+    X.fillStyle = gx; X.beginPath(); X.moveTo(lx - w * 1.05, t0);
+    X.bezierCurveTo(lx - w * 1.1, top + len * 0.3, lx - w * 0.6, bot - 4, lx - w * 0.62, bot - 1.6);
+    X.lineTo(lx + w * 0.62, bot - 1.6); X.bezierCurveTo(lx + w * 0.6, bot - 4, lx + w * 1.1, top + len * 0.3, lx + w * 1.05, t0); X.closePath(); X.fill();
+    // the lower leg darkens a little into the hoof instead of a hard band
+    const gy = X.createLinearGradient(0, bot - 4.5, 0, bot); gy.addColorStop(0, "rgba(58,50,48,0)"); gy.addColorStop(0.55, "rgba(58,50,48,0.55)"); gy.addColorStop(1, "rgba(48,40,38,1)");
+    X.fillStyle = gy; X.beginPath(); X.moveTo(lx - w * 0.66, bot - 4.5); X.lineTo(lx + w * 0.66, bot - 4.5); X.quadraticCurveTo(lx + w * 0.9, bot - 0.6, lx + w * 0.7, bot); X.quadraticCurveTo(lx, bot + 0.5, lx - w * 0.7, bot); X.quadraticCurveTo(lx - w * 0.9, bot - 0.6, lx - w * 0.66, bot - 4.5); X.closePath(); X.fill(); };
+  const bodyG = () => { const g = X.createLinearGradient(-12, -14, 12, 8); g.addColorStop(0, "#ffffff"); g.addColorStop(0.6, WHITE); g.addColorStop(1, SH); return g; };
+  if (front){
+    // far (hind) legs peek out between the front legs
+    leg(-7.2, 2, 10.5, 1.9, Math.PI, true); leg(7.2, 2, 10.5, 1.9, 0, true);
+    leg(-4.6, 2.5, 10.5, 2.4, 0, false); leg(4.6, 2.5, 10.5, 2.4, Math.PI, false);
+    X.translate(0, bob);
+    // barrel, seen end-on
+    X.fillStyle = bodyG(); X.strokeStyle = OUT; X.lineWidth = 0.7;
+    X.beginPath(); X.ellipse(0, -5, 11.5, 10.5, 0, 0, Math.PI * 2); X.fill();
+    X.save(); X.clip(); X.fillStyle = BLK; blob(-7, -10, 4.2, 1.2); blob(8, -3, 3.6, 3.1); blob(-9, 2, 2.6, 5); X.restore();
+    X.beginPath(); X.ellipse(0, -5, 11.5, 10.5, 0, 0, Math.PI * 2); X.stroke();
+    X.fillStyle = 'rgba(0,0,0,0.10)'; X.beginPath(); X.ellipse(0, 1, 7, 3, 0, 0, 7); X.fill();   // chest shadow under the head
+    { const bl = X.createLinearGradient(0, -2, 0, 5.5); bl.addColorStop(0, "rgba(120,110,95,0)"); bl.addColorStop(1, "rgba(120,110,95,0.28)");   // belly shading blends into the legs
+      X.save(); X.beginPath(); X.ellipse(0, -5, 11.5, 10.5, 0, 0, Math.PI * 2); X.clip(); X.fillStyle = bl; X.fillRect(-12, -2, 24, 8); X.restore(); }
+    // head, coming toward you, nodding with the step
+    const nod = walk ? Math.sin(ph * 2) * 0.6 : 0;
+    X.save(); X.translate(0, -4.2 + nod);
+    const ef = Math.sin(t * 1.3) * 0.15;
+    for (const sd of [-1, 1]){   // ears out to the sides, black with pink insides; a yellow tag in one
+      X.save(); X.translate(sd * 5.6, -4.8); X.rotate(sd * (0.25 + ef));
+      X.fillStyle = BLK; X.beginPath(); X.ellipse(sd * 3, 0, 3.5, 1.7, 0, 0, 7); X.fill();
+      X.fillStyle = PINK; X.beginPath(); X.ellipse(sd * 3, 0, 2.2, 0.8, 0, 0, 7); X.fill();
+      if (sd > 0){ X.fillStyle = "#ffcf3a"; X.fillRect(sd * 3.4 - 0.9, 0.5, 1.8, 1.8); }
+      X.restore();
+      X.fillStyle = "#e9dcb8"; X.strokeStyle = "#8a7a5a"; X.lineWidth = 0.5;   // little horns
+      X.beginPath(); X.moveTo(sd * 2.6, -6.4); X.quadraticCurveTo(sd * 3.6, -9.6, sd * 5.2, -9.8); X.quadraticCurveTo(sd * 3.8, -8, sd * 4, -6.2); X.closePath(); X.fill(); X.stroke();
+    }
+    // face: long, a little wider at the brow, narrowing to the muzzle
+    X.fillStyle = WHITE; X.strokeStyle = OUT; X.lineWidth = 0.7;
+    X.beginPath(); X.moveTo(-5.2, -6.2); X.quadraticCurveTo(0, -8.6, 5.2, -6.2); X.quadraticCurveTo(5.6, -1, 4.2, 3.4); X.lineTo(-4.2, 3.4); X.quadraticCurveTo(-5.6, -1, -5.2, -6.2); X.closePath(); X.fill(); X.stroke();
+    X.save(); X.clip(); X.fillStyle = BLK; blob(-3.8, -4.2, 3.2, 2.2, 1); X.restore();   // patch over one eye
+    // eyes on the sides of the face
+    for (const sd of [-1, 1]){ X.fillStyle = "#fff"; X.beginPath(); X.ellipse(sd * 3.3, -2.8, 1.25, 1.1, 0, 0, 7); X.fill();
+      X.fillStyle = "#2a1f1a"; X.beginPath(); X.arc(sd * 3.4, -2.6, 0.75, 0, 7); X.fill(); }
+    if ((t % 4) < 0.12){ X.strokeStyle = OUT; X.lineWidth = 0.7; for (const sd of [-1, 1]){ X.fillStyle = sd < 0 ? BLK : WHITE; X.beginPath(); X.ellipse(sd * 3.3, -2.8, 1.35, 1.2, 0, 0, 7); X.fill(); X.beginPath(); X.moveTo(sd * 3.3 - 1.2, -2.8); X.quadraticCurveTo(sd * 3.3, -2.2, sd * 3.3 + 1.2, -2.8); X.stroke(); } }
+    // big pink muzzle with two nostrils and a little chew
+    { const mg = X.createRadialGradient(-1, 2.6, 0.5, 0, 3.6, 5.6); mg.addColorStop(0, '#f9c0cb'); mg.addColorStop(1, '#e4909f'); X.fillStyle = mg; X.beginPath(); X.ellipse(0, 3.6, 5.2, 3.3, 0, 0, 7); X.fill(); }
+    X.fillStyle = "#8f4a58"; X.beginPath(); X.ellipse(-2, 3, 0.95, 0.7, 0.4, 0, 7); X.ellipse(2, 3, 0.95, 0.7, -0.4, 0, 7); X.fill();
+    X.strokeStyle = "#8f4a58"; X.lineWidth = 0.6; X.beginPath(); X.moveTo(-1.8, 5.4); X.quadraticCurveTo(0, 6.1, 1.8, 5.4); X.stroke();
+    X.restore();
+  } else {
+    // going away: front legs behind, then the barrel and rump, the udder, the hind legs and the tail toward you
+    leg(-5, 2, 10.5, 1.9, Math.PI, true); leg(5, 2, 10.5, 1.9, 0, true);
+    X.translate(0, bob);
+    // head beyond the body: just ears and the top of the poll
+    const ef = Math.sin(t * 1.3) * 0.15;
+    const hb = walk ? Math.sin(ph * 2) * 0.5 : 0;
+    for (const sd of [-1, 1]){ X.save(); X.translate(sd * 9.6, -9.6 + hb); X.rotate(sd * (-0.25 + ef)); X.fillStyle = BLK; X.beginPath(); X.ellipse(sd * 2.6, 0, 3.2, 1.5, 0, 0, 7); X.fill();
+      X.fillStyle = "#3a2f2e"; X.beginPath(); X.ellipse(sd * 2.4, 0.3, 1.8, 0.6, 0, 0, 7); X.fill(); X.restore(); }
+    X.translate(0, -bob); leg(-6.2, 2.5, 10.5, 2.5, 0, false); leg(6.2, 2.5, 10.5, 2.5, Math.PI, false); X.translate(0, bob);
+    // barrel + rump: two hip points
+    X.fillStyle = bodyG(); X.strokeStyle = OUT; X.lineWidth = 0.7;
+    const rump = () => { X.beginPath(); X.moveTo(-11, 2); X.bezierCurveTo(-12.6, -6, -11, -12, -6.5, -12.2); X.quadraticCurveTo(-3.5, -12.6, 0, -12.8); X.quadraticCurveTo(3.5, -12.6, 6.5, -12.2); X.bezierCurveTo(11, -12, 12.6, -6, 11, 2); X.quadraticCurveTo(0, 6.4, -11, 2); X.closePath(); };
+    rump(); X.fill(); X.save(); X.clip(); X.fillStyle = BLK; blob(6, -7, 4.4, 2.6); blob(-8, -1, 3.2, 4.4); blob(-4, -10, 2.4, 1.1);
+    { const bl = X.createLinearGradient(0, -3, 0, 5); bl.addColorStop(0, "rgba(120,110,95,0)"); bl.addColorStop(1, "rgba(120,110,95,0.3)"); X.fillStyle = bl; X.fillRect(-13, -3, 26, 9); }
+    X.restore(); rump(); X.stroke();
+    // udder between the hind legs
+    { const ug = X.createRadialGradient(-0.8, 3.4, 0.5, 0, 4.2, 3.8); ug.addColorStop(0, '#f9c3cd'); ug.addColorStop(1, '#e58fa1'); X.fillStyle = ug; X.beginPath(); X.ellipse(0, 4.2, 3.6, 2.6, 0, 0, Math.PI * 2); X.fill(); }
+    X.fillStyle = "#e48ea0"; X.fillRect(-1.9, 6, 1, 1.6); X.fillRect(0.9, 6, 1, 1.6);
+    // tail, hanging down the middle, swishing, with a black tuft
+    const sw = 2.2 + Math.sin(t * (walk ? 3.6 : 2.2)) * 3.2;   // hangs a little to one side and swings
+    X.fillStyle = "#fbf8f1"; X.beginPath(); X.ellipse(0, -12.4, 2.6, 1.6, 0, 0, 7); X.fill();   // tailhead bump on the topline
+    const tp = (k) => [sw * k * k, -12 + k * 15];
+    X.strokeStyle = "rgba(90,82,72,0.55)"; X.lineWidth = 2.1; X.beginPath(); for (let i = 0; i <= 10; i++){ const [a, b] = tp(i / 10); i ? X.lineTo(a, b) : X.moveTo(a, b); } X.stroke();
+    X.strokeStyle = "#f3efe6"; X.lineWidth = 1.3; X.beginPath(); for (let i = 0; i <= 10; i++){ const [a, b] = tp(i / 10); i ? X.lineTo(a, b) : X.moveTo(a, b); } X.stroke();
+    { const [ex, ey] = tp(1); X.fillStyle = "#2a2524"; X.beginPath(); X.moveTo(ex - 0.8, ey - 1.6);
+      X.quadraticCurveTo(ex - 3.2, ey + 2.4, ex - 0.6, ey + 5.6); X.quadraticCurveTo(ex + 0.4, ey + 4.6, ex + 1, ey + 5.8); X.quadraticCurveTo(ex + 3.2, ey + 2.2, ex + 0.8, ey - 1.6); X.closePath(); X.fill(); }
+  }
+  X.restore();
+}
   function nsDrawSaucer(x, y, s, t, state, tilt){
     const X = ctx;
     X.save(); X.translate(x, y); X.rotate(tilt || 0); X.scale(s, s);
@@ -18190,8 +18284,10 @@ function updateSpiderWebs(){
     for (const c of ns.cows){
       if (c === ufo.liftCow) continue;
       const cx = c.fx * TILE + TILE / 2, cy = c.fy * TILE + TILE / 2 + 1;
-      ctx.fillStyle = "rgba(0,0,0,0.3)"; ctx.beginPath(); ctx.ellipse(cx + 3, cy + 11, 21, 4.5, 0, 0, Math.PI * 2); ctx.fill();   // v3.77: bigger cows
-      nsDrawCow(cx, cy - 3, 0.96, c.t, c.mode === "walk" ? "walk" : "graze", c.flip);
+      const vw = (c.mode === "walk" || c.holdV > 0) ? (c.view || "side") : "side";
+      ctx.fillStyle = "rgba(0,0,0,0.3)"; ctx.beginPath(); if (vw === "side") ctx.ellipse(cx + 3, cy + 11, 21, 4.5, 0, 0, Math.PI * 2); else ctx.ellipse(cx, cy + 12, 13, 3.6, 0, 0, Math.PI * 2); ctx.fill();   // v3.77: bigger cows
+      if (vw === "side") nsDrawCow(cx, cy - 3, 0.96, c.t, c.mode === "walk" ? "walk" : "graze", c.flip);
+      else nsDrawCowFB(cx, cy - 2, 1.12, c.t, vw === "front", c.mode === "walk");
     }
     ctx.restore();
   }
