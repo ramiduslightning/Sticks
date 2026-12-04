@@ -1004,7 +1004,7 @@
 
       <div class="headerBlock">
         <div class="title">
-          <div>STICKS <span class="badge">v5.74</span></div>
+          <div>STICKS <span class="badge">v5.76</span></div>
           <div class="titleBtns">
             <button id="btnSkipLevel" class="btn-mini" aria-label="Skip to Level" title="Skip to Level" style="background:linear-gradient(180deg,#3aa7ff,#2d8ccc); color:#fff;">Level</button>
             <button class="btn-info btn-mini" id="btnInfo" title="How to Play">Info</button>
@@ -6795,6 +6795,8 @@ function initWildHorse(){
     // Check if player caught the horse
     if (wildHorse.x === game.playerX && wildHorse.y === game.playerY && wildHorse.x >= 0 && wildHorse.x < GRID_W &&
         !wildHorse.carrying && wildHorse.dropCooldown === 0){
+      if (game.playerSkin === "sarge" && !sargeParked()){   // v5.75: he parks the tank and rides off on foot... well, on hoof
+        sargePark = { x: game.playerX, y: game.playerY, level: game.level, t0: performance.now() }; }
       wildHorse.carrying = true;
       wildHorse.tripProgress = 0;
       wildHorse.tripSteps = 0;
@@ -27933,6 +27935,8 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       P.restore();
     };
 
+    if (o.headOnly){   // v5.75: just his head (helmet, green aviators, mustache), centered on the origin
+      P.save(); P.strokeStyle = W; P.lineWidth = 2; P.beginPath(); P.arc(0, 0, 4.2, 0, T); P.stroke(); modernHead(false, 0); P.restore(); P.restore(); return; }
     if (view === "side"){
       P.save(); P.translate(-kick * 0.8, 0);
       flag(-10.4, 3.4, 1);
@@ -27995,7 +27999,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       P.fillStyle = OL_DD; P.beginPath(); P.ellipse(-0.4, -3.85, 2.9, 0.7, 0, 0, T); P.fill();
       P.fillStyle = lg(-5.6, -3.6, OL_L, OL, OL_D); P.beginPath(); P.ellipse(-3.6, -4.9, 2.2, 0.75, -0.5, 0, T); P.fill(); P.strokeStyle = OL_DD; P.lineWidth = 0.2; P.stroke();
       P.restore();
-      sergeant(false, -0.2, 0.2);
+      if (!o.empty) sergeant(false, -0.2, 0.2);
       // the blast
       if (bl > 0){
         const mx = 21.9, my = 2.1;
@@ -28058,7 +28062,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       for (let i = 0; i < 3; i++){ P.fillStyle = "#2f3236"; P.beginPath(); P.roundRect(-6.6 + i * 0.7, -3.3, 0.55, 0.9, 0.15); P.fill(); P.beginPath(); P.roundRect(4.7 + i * 0.7, -3.3, 0.55, 0.9, 0.15); P.fill(); }
       P.fillStyle = OL_DD; P.beginPath(); P.ellipse(0, -3.9, 2.9, 0.65, 0, 0, T); P.fill();
       P.restore();
-      sergeant(!front, 0, 0.2);
+      if (!o.empty) sergeant(!front, 0, 0.2);
       if (front){
         // the gun, pointing straight at you, in front of him
         P.save(); P.translate(0, 3.2);
@@ -28083,7 +28087,42 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
   // v5.53: Sergeant Stick: a stick in a multicam helmet, green aviators and a handlebar mustache, riding a camo tank that drives in all four
   // directions. Every ~75 s the cannon fires (flash + smoke + a boom); now and then, standing still, he salutes.
   const sargeIdle = { x: -1, y: -1, since: 0, boomAt: 0 };
-  const SARGE_SCALE = 0.9;   // the tank is drawn at this size around his ground line, so it fits its square
+  const SARGE_SCALE = 0.9;
+  // v5.75: when Sergeant rides the horse his tank stays parked where he got on; after the ride he walks back to it
+  let sargePark = null;
+  function sargeParked(){ if (sargePark && (sargePark.level !== game.level || game.playerSkin !== "sarge" || currentLevelTheme().name !== "Snake Stick")) sargePark = null; return !!sargePark; }
+  function sargeOnFoot(){ return sargeParked(); }
+  function sargeParkCheck(){   // called every frame: back in the tank when he reaches it (not while riding)
+    if (!sargeParked() || snRideLift() > 0 || (typeof wildHorse !== "undefined" && wildHorse.carrying)) return;
+    if (game.playerX === sargePark.x && game.playerY === sargePark.y && performance.now() - sargePark.t0 > 1500){
+      sargePark = null; try { beep(120, 0.18, "sawtooth", 0.05); setTimeout(() => beep(160, 0.2, "sawtooth", 0.05), 120); } catch(_){}
+      try { logEvent("info", "\u{1FA96} Sergeant is back in his tank."); } catch(_){}
+      try { if (!talk.cut){ talk.bubble = { text: "Missed you, buddy.", t0: performance.now(), dur: 2600 }; talk.lastAt = performance.now(); } } catch(_){} }
+  }
+  function drawSargeParkedTank(){
+    if (!sargeParked()) return;
+    const x = sargePark.x * TILE + TILE / 2, y = sargePark.y * TILE + TILE / 2;
+    ctx.save(); ctx.translate(x, y); ctx.scale(1.45, 1.45); ctx.translate(0, 15); ctx.scale(SARGE_SCALE, SARGE_SCALE); ctx.translate(0, -15);
+    try { drawSarge(ctx, performance.now() * 0.001, { modern: true, camo: true, flagStyle: "white", view: "side", empty: true }); } catch(e){ console.warn(e); }
+    ctx.restore();
+  }
+  // his plain stick body on foot (white stick, black army boots) with his own head on top
+  function drawSargeOnFoot(){
+    const t = Date.now() * 0.001, br = Math.sin(t * 2) * 0.8, sw = Math.sin(t * 2.5) * 2, ls = Math.sin(t * 3) * 1.5;
+    ctx.save(); ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 2; ctx.lineCap = "round"; ctx.lineJoin = "round";
+    ctx.beginPath(); ctx.moveTo(0, -1 + br * 0.15); ctx.lineTo(0, 9); ctx.moveTo(-6, 2 + sw * 0.5); ctx.lineTo(0, 2); ctx.lineTo(6, 2 - sw * 0.5);
+    ctx.moveTo(0, 9); ctx.lineTo(-5.4 + ls * 0.3, 14); ctx.moveTo(0, 9); ctx.lineTo(5.4 - ls * 0.3, 14); ctx.stroke();
+    sargeBoot(-5.4 + ls * 0.3, 14, -1); sargeBoot(5.4 - ls * 0.3, 14, 1);
+    ctx.save(); ctx.translate(0, -6 + br * 0.3); ctx.scale(1.19, 1.19); try { drawSarge(ctx, t, { modern: true, shadesStyle: "aviator", lensTint: "green", bigStache: true, headOnly: true }); } catch(e){} ctx.restore();
+    ctx.restore();
+  }
+  function sargeBoot(x, y, dir){   // a black army boot: laced shaft and a chunky sole
+    ctx.save(); ctx.translate(x, y);
+    ctx.fillStyle = "#121417"; ctx.beginPath(); ctx.moveTo(-1.3, -2.4); ctx.lineTo(1.3, -2.4); ctx.lineTo(1.4, 0); ctx.lineTo(1.4 + dir * 1.9, 0.2); ctx.quadraticCurveTo(1.6 + dir * 2.3, 1.4, 0.6 * dir, 1.5); ctx.lineTo(-1.5 * dir, 1.5); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "#2b2f35"; ctx.fillRect(-1.6, 1.1, 3.4 + Math.abs(dir) * 1.4 - (dir < 0 ? 1.6 : 0), 0.5);
+    ctx.strokeStyle = "rgba(255,255,255,0.35)"; ctx.lineWidth = 0.25; for (let k = 0; k < 3; k++){ ctx.beginPath(); ctx.moveTo(-0.8, -2 + k * 0.6); ctx.lineTo(0.8, -1.8 + k * 0.6); ctx.stroke(); }
+    ctx.restore();
+  }   // the tank is drawn at this size around his ground line, so it fits its square
   function sargeBoom(){
     try { ensureAudio(); const ac = audioCtx, t0 = ac.currentTime, sr = ac.sampleRate, n = Math.floor(sr * 0.9), b = ac.createBuffer(1, n, sr), d = b.getChannelData(0);
       let last = 0; for (let i = 0; i < n; i++){ const w = Math.random() * 2 - 1; last = (last + 0.05 * w) / 1.05; d[i] = (i < sr * 0.04 ? w * 0.6 : 0) + last * 3; }
@@ -30448,6 +30487,10 @@ ctx.restore();
         ctx.restore(); } catch(e){ console.warn(e); }
       if (!wading) drawCarryDots();
     }
+    else if (skin === "sarge" && _ride){   // v5.75: riding: just his head here; the body is drawn in the riding pose below
+      ctx.save(); ctx.translate(0, -6); ctx.scale(1.19, 1.19); try { drawSarge(ctx, Date.now() * 0.001, { modern: true, shadesStyle: "aviator", lensTint: "green", bigStache: true, headOnly: true }); } catch(_){} ctx.restore();
+    }
+    else if (skin === "sarge" && sargeOnFoot()){ drawSargeOnFoot(); drawCarryDots(); }
     else if (skin === "sarge"){   // v5.53
       try { const so = sargePose(); ctx.save(); ctx.translate(0, 15); ctx.scale(SARGE_SCALE, SARGE_SCALE); ctx.translate(0, -15);
         if (so.flip) ctx.scale(-1, 1); drawSarge(ctx, Date.now() * 0.001, so); ctx.restore(); } catch(e){ console.warn(e); }
@@ -30531,20 +30574,15 @@ ctx.restore();
     if (_ride){
       ctx.restore();
       const f = _ride.f, ny = _ride.clip, gal = Math.sin(performance.now() * 0.018);
-      const _cav = skin === "sarge";   // v5.57: the tank stays behind; Sergeant rides cavalry-style in his camo uniform
-      ctx.save(); ctx.strokeStyle = _cav ? "#5a6b37" : strokeBase; ctx.lineWidth = _cav ? 2.6 : 2; ctx.lineCap = "round"; ctx.lineJoin = "round";
+      const _cav = skin === "sarge";   // v5.75: Sergeant rides as a plain stick with his head and black army boots
+      ctx.save(); ctx.strokeStyle = _cav ? "#ffffff" : strokeBase; ctx.lineWidth = 2; ctx.lineCap = "round"; ctx.lineJoin = "round";
       const hipX = f * 1.2, hipY = 8.5 + gal * 0.4;
       ctx.beginPath(); ctx.moveTo(0, ny); ctx.lineTo(hipX, hipY);                                         // torso, leaning a little into the ride
       ctx.moveTo(f * 0.3, ny + 3); ctx.lineTo(f * 4.2, ny + 6.5); ctx.lineTo(f * 8, ny + 6 + gal * 0.6);  // arms forward on the reins
       ctx.moveTo(hipX, hipY); ctx.lineTo(hipX + f * 5, hipY + 3.2); ctx.lineTo(hipX + f * 2.6, hipY + 9.5 + gal * 0.5);   // near leg straddling the horse
       ctx.stroke();
       ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(f * 0.3, ny + 3); ctx.lineTo(f * 3.6, ny + 7.2); ctx.lineTo(f * 7.4, ny + 6.8 + gal * 0.6); ctx.stroke();   // far arm, just behind
-      if (_cav){   // camo spots on the uniform, a belt, black boots and white hands on the reins
-        ctx.fillStyle = "#3b4624"; [[0.2, ny + 3.2], [f * 0.8, ny + 6.4], [f * 2.6, ny + 5.3], [hipX + f * 2.8, hipY + 1.8], [hipX + f * 3.6, hipY + 6.2]].forEach(([x, y]) => { ctx.beginPath(); ctx.ellipse(x, y, 0.8, 0.5, 0.5, 0, Math.PI * 2); ctx.fill(); });
-        ctx.fillStyle = "#8a6a2a"; ctx.fillRect(hipX - 1.4, hipY - 1.4, 2.8, 0.9);
-        ctx.fillStyle = "#14171a"; ctx.beginPath(); ctx.ellipse(hipX + f * 2.9, hipY + 9.9 + gal * 0.5, 1.6, 0.9, 0, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = "#f4f1ea"; ctx.beginPath(); ctx.arc(f * 8, ny + 6 + gal * 0.6, 0.9, 0, Math.PI * 2); ctx.fill();
-      }
+      if (_cav){ ctx.restore(); ctx.save(); sargeBoot(hipX + f * 2.6, hipY + 9.5 + gal * 0.5, f); }
       ctx.restore();
     }
     vcerDrawCrownOnPlayer(skin);   // v3.59: the crown, during the victory ceremony
@@ -31127,6 +31165,7 @@ ctx.restore();
     if (theme.name === "Snake Stick" && snakes.length > 0){
       drawSnakes();
     }
+    if (theme.name === "Snake Stick"){ try { drawSargeParkedTank(); sargeParkCheck(); } catch(_){} }   // v5.75
     
     
     // Draw gas overlay OVER snakes (subtle wisps)
