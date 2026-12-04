@@ -1004,7 +1004,7 @@
 
       <div class="headerBlock">
         <div class="title">
-          <div>STICKS <span class="badge">v5.86</span></div>
+          <div>STICKS <span class="badge">v5.87</span></div>
           <div class="titleBtns">
             <button id="btnSkipLevel" class="btn-mini" aria-label="Skip to Level" title="Skip to Level" style="background:linear-gradient(180deg,#3aa7ff,#2d8ccc); color:#fff;">Level</button>
             <button class="btn-info btn-mini" id="btnInfo" title="How to Play">Info</button>
@@ -5566,6 +5566,76 @@
   function getMountainMovementCost(x, y){ return 1; }
 
   
+  // v5.87 BANANA SLIP GLOW-UP: you actually slide (with a wobble), skid marks streak behind you, the peel flips
+  // through the air to its new spot, dizzy stars spin over your head, a slide whistle plays and your stick yells.
+  let bananaSlip = null;
+  const SLIP_LINES = {
+    classic: ["Whoa!", "Whoa whoa WHOA!", "Who leaves a peel lying around?!"],
+    angel:   ["Whoa! Even my wings didn't see that coming!", "Whoa! Heavenly... NOT!"],
+    alien:   ["WHOA! Your Earth fruit is a trap!", "Whoa! Our planet has no peels!"],
+    robot:   ["WHOA. TRACTION... LOST.", "SLIP DETECTED. DIGNITY: 0%."],
+    rex:     ["WHOOF!|(translation: WHOA! THE FLOOR IS RUNNING AWAY!)", "ARF ARF!|(translation: I'M SLIDING! THIS IS GREAT!)"],
+    rick:    ["Whoa! Totally meant to do that.", "Whoa! Smooth. Real smooth."],
+    sally:   ["Whoa! Oh my goodness!", "Whoopsie... WHOA!"],
+    sick:    ["*sniff* WHOA! Ah-choo-oo-oo!", "Whoa... now I'm dizzy AND sick."],
+    super:   ["Whoa! Even heroes slip!", "WHOA! Banana: my only weakness!"],
+    dip:     ["Whoa! Bananas! Hat stays on though.", "WHOA! Nobody saw that, right?"],
+    law:     ["Whoa! That peel is illegally parked!", "WHOA! I'm writing that banana a ticket!"],
+    jogger:  ["Whoa! New personal best... sliding!", "WHOA! Gotta watch my footing!"],
+    mystic:  ["Whoa! Didn't foresee THAT.", "WHOA! The bananas... they whisper..."],
+    rock:    ["WHOAAA-OH-OH! (key change)", "Whoa! Sliding into the chorus!"],
+    brick:   ["WHOA! Leg day did NOT prepare me for this!", "Whoa! Do you even grip, bro?"],
+    lip:     ["WHOA! Not in these heels!", "Whoa! Darling, my lipstick!"],
+    twin:    ["Whoa! || WHOA!", "You slipped! || WE slipped!"],
+    stinky:  ["Whoa! Peel smells better than me.", "WHOA! At least I'm sliding AWAY from the smell."],
+    sarge:   ["WHOA! Banana in the AO!", "Man down! MAN DOWN! ...I'm good."],
+    fish:    ["Whoa! Finally, something slippery like home!", "Whee! Feels like a water slide!"]
+  };
+  function slipLine(){ const L = SLIP_LINES[game.playerSkin] || SLIP_LINES.classic; return L[randInt(0, L.length - 1)]; }
+  function slipWhistle(dur){
+    const n = 12, up = 0.32;
+    for (let i = 0; i < n; i++){ const k = i / (n - 1), f = k < up ? 380 + (k / up) * 760 : 1140 - ((k - up) / (1 - up)) * 820;
+      setTimeout(() => { try { beep(f, 0.07, "sine", 0.07); } catch(_){} }, Math.round(k * Math.min(700, dur * 0.85))); }
+    setTimeout(() => { try { beep(110, 0.14, "triangle", 0.14); beep(70, 0.16, "sine", 0.12); fx.shake = Math.max(fx.shake || 0, 0.45); } catch(_){} }, dur);   // thump on landing
+  }
+  function drawBananaSlipFx(){
+    const S = bananaSlip; if (!S) return;
+    const now = performance.now(), el = now - S.t0, k = Math.min(1, el / S.dur), e = 1 - Math.pow(1 - k, 3);
+    if (el > S.dur + 1400){ bananaSlip = null; return; }
+    const fadeOut = el < S.dur ? 1 : 1 - (el - S.dur) / 1400;
+    const C = (x, y) => [x * TILE + TILE / 2, y * TILE + TILE / 2];
+    const [ax, ay] = C(S.x0, S.y0), [bx, by] = C(S.x0 + (S.x1 - S.x0) * e, S.y0 + (S.y1 - S.y0) * e);
+    const px = -(by - ay), py = bx - ax, pl = Math.hypot(px, py) || 1;
+    ctx.save();
+    // skid marks: two dark streaks plus a squashed yellow smear
+    if (pl > 2){
+      ctx.lineCap = "round";
+      for (const sd of [-1, 1]){ const ox = px / pl * 4 * sd, oy = py / pl * 4 * sd;
+        const g = ctx.createLinearGradient(ax, ay, bx, by); g.addColorStop(0, `rgba(70,45,15,${(0.15 * fadeOut).toFixed(3)})`); g.addColorStop(1, `rgba(70,45,15,${(0.5 * fadeOut).toFixed(3)})`);
+        ctx.strokeStyle = g; ctx.lineWidth = 2.2; ctx.beginPath(); ctx.moveTo(ax + ox, ay + oy); ctx.lineTo(bx + ox, by + oy); ctx.stroke(); }
+      ctx.strokeStyle = `rgba(245,215,80,${(0.35 * fadeOut).toFixed(3)})`; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(ax + (bx - ax) * 0.35, ay + (by - ay) * 0.35); ctx.stroke();
+    }
+    // dust puffs kicked up along the slide
+    for (const d of S.puffs){ const a = (now - d.t) / 600; if (a < 0 || a > 1) continue;
+      ctx.fillStyle = `rgba(225,205,150,${(0.45 * (1 - a)).toFixed(3)})`; ctx.beginPath(); ctx.arc(d.x + d.vx * a, d.y + d.vy * a, 2 + a * 5, 0, Math.PI * 2); ctx.fill(); }
+    if (k < 1 && Math.random() < 0.6){ S.puffs.push({ x: bx + (Math.random() - 0.5) * 6, y: by + 8, vx: -(bx - ax) / (pl || 1) * 0 + (Math.random() - 0.5) * 10, vy: -4 - Math.random() * 5, t: now }); if (S.puffs.length > 40) S.puffs.shift(); }
+    // the peel flips through the air to its new spot
+    { const pk = Math.min(1, el / 750), [tx, ty] = C(S.ptx, S.pty);
+      if (pk < 1){ const x = ax + (tx - ax) * pk, y = ay + (ty - ay) * pk - Math.sin(pk * Math.PI) * TILE * 3.2;
+        ctx.save(); ctx.translate(x, y); ctx.rotate(pk * Math.PI * 6); const sc = 0.8 + Math.sin(pk * Math.PI) * 0.5; ctx.scale(sc, sc);
+        ctx.font = "18px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("🍌", 0, 0); ctx.restore(); }
+      else if (el < 1050){ const a = (el - 750) / 300;   // little poof where it lands
+        for (let i = 0; i < 6; i++){ const an = i / 6 * Math.PI * 2; ctx.fillStyle = `rgba(255,236,140,${(0.8 * (1 - a)).toFixed(3)})`;
+          ctx.beginPath(); ctx.arc(tx + Math.cos(an) * (4 + a * 10), ty + Math.sin(an) * (4 + a * 10), 1.8 * (1 - a) + 0.4, 0, Math.PI * 2); ctx.fill(); } } }
+    // dizzy stars over your head while sliding and a moment after
+    if (el < S.dur + 900){ const p = fxPlayerPx(), a = el < S.dur ? 1 : 1 - (el - S.dur) / 900;
+      for (let i = 0; i < 3; i++){ const an = el / 180 + i * Math.PI * 2 / 3, sx = p.x + Math.cos(an) * 10, sy = p.y - TILE * 0.95 + Math.sin(an) * 3.5;
+        ctx.save(); ctx.translate(sx, sy); ctx.rotate(an); ctx.globalAlpha = a; ctx.fillStyle = "#ffe066"; ctx.strokeStyle = "rgba(120,80,0,0.6)"; ctx.lineWidth = 0.6; ctx.beginPath();
+        for (let j = 0; j < 10; j++){ const r = j % 2 ? 1.4 : 3.4, q = j * Math.PI / 5 - Math.PI / 2; j ? ctx.lineTo(Math.cos(q) * r, Math.sin(q) * r) : ctx.moveTo(Math.cos(q) * r, Math.sin(q) * r); }
+        ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore(); } }
+    ctx.restore();
+  }
+
   // Check if player stepped on banana
   function checkBananaSlip(){
     if(currentLevelTheme().name !== "Banana Stick") return;
@@ -8280,11 +8350,13 @@ function initWildHorse(){
   function drawBananas(){
     const theme = currentLevelTheme().name;
     if(theme !== "Banana Stick" && theme !== "Victory Stick") return;
+    try { drawBananaSlipFx(); } catch(e){ console.warn(e); }
     if(bananas.length === 0) return; // Don't draw if no bananas
     
     const time = Date.now() * 0.001;
     
     bananas.forEach(b => {
+      if (bananaSlip && bananaSlip.b === b && performance.now() - bananaSlip.t0 < 750) return;   // v5.87: still flying there
       const cx = b.x * TILE + TILE/2;
       const cy = b.y * TILE + TILE/2;
       
@@ -24286,13 +24358,16 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
           slipY = clamp(slipY + dir.dy, 0, GRID_H - 1);
         }
         
+        const sx0 = game.playerX, sy0 = game.playerY;
         game.playerX = slipX;
         game.playerY = slipY;
-        
-        logEvent("slip", `🍌 Slipped on banana! It moved elsewhere, and you slid ${distance} squares!`);
-        setHud("BANANA SLIP!");
-        beep(400, 0.15, "sine", 0.2);
-        beep(300, 0.15, "sine", 0.15);
+        const slid = Math.abs(slipX - sx0) + Math.abs(slipY - sy0);
+        const sdur = 380 + Math.max(1, slid) * 150;
+        bananaSlip = { x0: sx0, y0: sy0, x1: slipX, y1: slipY, t0: performance.now(), dur: sdur, ptx: banana.x, pty: banana.y, b: banana, puffs: [] };
+        logEvent("slip", `🍌 Slipped on banana! It moved elsewhere, and you slid ${slid} square${slid === 1 ? "" : "s"}!`);
+        setHud("🍌 WHOA! BANANA SLIP!");
+        try { if (!talk.cut){ talk.bubble = { text: slipLine(), t0: performance.now(), dur: 2300 }; talk.lastAt = performance.now(); } } catch(_){}
+        slipWhistle(sdur);
       }
     }
     
@@ -25963,6 +26038,14 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       fx.vx = x; fx.vy = y; fx.lastT = performance.now();
       if (k >= 1) mtnSlide = null;
       return { x, y, hop: 0 };
+    }
+    // v5.87: sliding on a banana peel: glide the whole way with a wobble, slowing down at the end
+    if (bananaSlip && performance.now() - bananaSlip.t0 < bananaSlip.dur && game.playerX === bananaSlip.x1 && game.playerY === bananaSlip.y1){
+      const S = bananaSlip, k = (performance.now() - S.t0) / S.dur, e = 1 - Math.pow(1 - k, 3);
+      const wob = Math.sin(k * Math.PI * 6) * 0.13 * (1 - k), hx = S.x1 - S.x0, hy = S.y1 - S.y0, hl = Math.hypot(hx, hy) || 1;
+      const x = S.x0 + hx * e - hy / hl * wob, y = S.y0 + hy * e + hx / hl * wob;
+      fx.vx = x; fx.vy = y; fx.lastT = performance.now();
+      return { x, y, hop: -Math.abs(Math.sin(k * Math.PI * 3)) * 2.5 * (1 - k) };
     }
     const now = performance.now(), dt = Math.min(0.05, fx.lastT ? (now - fx.lastT) / 1000 : 0.016);
     fx.lastT = now;
