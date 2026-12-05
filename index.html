@@ -1004,7 +1004,7 @@
 
       <div class="headerBlock">
         <div class="title">
-          <div>STICKS <span class="badge">v5.98</span></div>
+          <div>STICKS <span class="badge">v6.07</span></div>
           <div class="titleBtns">
             <button id="btnSkipLevel" class="btn-mini" aria-label="Skip to Level" title="Skip to Level" style="background:linear-gradient(180deg,#3aa7ff,#2d8ccc); color:#fff;">Level</button>
             <button class="btn-info btn-mini" id="btnInfo" title="How to Play">Info</button>
@@ -9460,7 +9460,7 @@ function initWildHorse(){
       } else ram.tiltTo = 0;
       ram.tilt = (ram.tilt || 0) + ((ram.tiltTo || 0) - (ram.tilt || 0)) * Math.min(1, dt * 10);
       const pose = fast ? 'charge' : (ram.chargeT > 0 ? 'warn' : moving ? 'walk' : 'stand');
-      const cx = (ram.px + 0.5) * TILE, cy = (ram.py + 0.5) * TILE + TILE * 0.42;
+      const cx = Math.max(TILE * 0.72, Math.min(GRID_W * TILE - TILE * 0.72, (ram.px + 0.5) * TILE)), cy = (ram.py + 0.5) * TILE + TILE * 0.42;   // v6.07: always fully on the board (its body is wider than a square)
       ctx.save(); ctx.globalAlpha = 1;
       ctx.translate(cx, cy); ctx.scale(0.8 * (ram.facing || 1), 0.8);   // v5.05: bigger, closer to the stick's size
       try { drawRamArt(ctx, t, { pose, tilt: ram.tilt, phase: ram.phase, seed: ram.seed + idx }); } catch(e){ console.warn(e); }
@@ -11020,6 +11020,7 @@ function initWildHorse(){
     if (Math.max(Math.abs(x - game.holeX), Math.abs(y - game.holeY)) <= 1) return false;   // stay clear of the hole
     for (const d of iceDeer) if (d !== me && d.state !== "gone" && d.x === x && d.y === y) return false;
     if (x === game.playerX && y === game.playerY) return false;                          // v4.27: never onto you
+    if (typeof sargeTankCovers === "function" && sargeTankCovers(x, y)) return false;    // v6.06: nor under Sergeant's tank
     if (typeof snowman !== "undefined" && snowman && !snowman.smash && !snowman.melt && snowman.x === x && snowman.y === y) return false;   // or onto the snowman (except a charge)
     return true;
   }
@@ -18030,7 +18031,7 @@ function updateSpiderWebs(){
         let d = dirs[randInt(0, 3)];
         if (stuck){ const far = dirs.filter(o => Math.abs(c.x + o.dx - game.holeX) + Math.abs(c.y + o.dy - game.holeY) > Math.abs(c.x - game.holeX) + Math.abs(c.y - game.holeY)); if (far.length) d = far[randInt(0, far.length - 1)]; }
         const nx = c.x + d.dx, ny = c.y + d.dy;
-        if (nx >= 1 && ny >= 2 && nx <= GRID_W - 2 && ny <= GRID_H - 2 && !isHole(nx, ny) && !(nx === game.playerX && ny === game.playerY) && (stuck || !nsNearHole(nx, ny)) && !ns.cows.some(o => o !== c && o.x === nx && o.y === ny)){
+        if (nx >= 1 && ny >= 2 && nx <= GRID_W - 2 && ny <= GRID_H - 2 && !isHole(nx, ny) && !(nx === game.playerX && ny === game.playerY) && (stuck || !nsNearHole(nx, ny)) && !ns.cows.some(o => o !== c && o.x === nx && o.y === ny) && !(typeof sargeParked === "function" && sargeParked() && nx === sargePark.x && ny === sargePark.y) && !sargeTankCovers(nx, ny)){
           c.ox = c.x; c.oy = c.y; c.x = nx; c.y = ny; c.walkT = 0; c.mode = "walk"; if (d.dx) c.flip = d.dx < 0; c.view = d.dy > 0 ? "front" : d.dy < 0 ? "back" : "side";
         } else c.next = 60;
       }
@@ -18064,6 +18065,10 @@ function updateSpiderWebs(){
           if (activeShield > 0){ logEvent("info", "Shield blocked the UFO beam!"); setHud("SHIELD!"); }
           else {
             const carrying = game.carry && game.carry.length, d = nsRideDest();
+            // v6.02: the UFO only wants Sergeant: it beams him out of the hatch and leaves the tank sitting there
+            const sargeLeft = game.playerSkin === "sarge" && !sargeParked();
+            if (sargeLeft){ sargePark = { x: game.playerX, y: game.playerY, level: game.level, t0: performance.now() };
+              setTimeout(() => { try { if (!talk.cut){ talk.bubble = { text: ["Hey! My TANK!", "They took ME and left the TANK?!", "Unbelievable. Abducted without my ride."][randInt(0, 2)], t0: performance.now(), dur: 2800 }; talk.lastAt = performance.now(); } } catch(_){} }, 450); }
             spawnSparks(game.playerX, game.playerY, 20, false);
             game.playerX = d.x; game.playerY = d.y;
             logEvent("bonus", carrying ? "🛸 Beamed up! The UFO dropped you right by the hole." : "🛸 Beamed up! The UFO dropped you somewhere new.");
@@ -20316,7 +20321,7 @@ function sfxMonsterVictoryStreak(){
     let key = skin; try { key += "|" + currentLevelTheme().name; } catch(_){}
     const c = skinFitCache[key];
     if (c && c.n >= 6) return c.fit;
-    const M = 4, S = 400, sc = document.createElement("canvas"); sc.width = S; sc.height = S;
+    const M = 4, S = 720, sc = document.createElement("canvas"); sc.width = S; sc.height = S;   // v6.03: room for the full-size tank
     const sctx = sc.getContext("2d"), main = ctx, sx = game.playerX, sy = game.playerY;
     sctx.setTransform(M, 0, 0, M, S / 2 - M * TILE / 2, S / 2 - M * TILE / 2);
     try { ctx = sctx; fxNoSmooth = true; skinMeasuring = true; game.playerX = 0; game.playerY = 0; drawPlayer(); }
@@ -24318,6 +24323,12 @@ Clear all sticks to advance — watch out for obstacles.`;
         return;
       }
     }
+    // v6.06: Sergeant's full-size tank: side-on it's about three squares long, so trees, the bulldozer and the fire
+    // demon block it if they'd end up under the hull (mountain trails and the saloon tunnels stay open: it squeezes through)
+    if (sargeDriving() && dx !== 0 && (newX !== game.playerX || newY !== game.playerY)){
+      const hit = [newX - 1, newX + 1].some(x => sargeHardAt(x, newY));
+      if (hit){ setHud("🪖 The tank won't fit there!"); beep(110, 0.08, "square", 0.06); return; }
+    }
     // v3.27: Mountain Stick's sky strip
     if (mtnSky(newX, newY)){ setHud("☁️ That's the sky up there!"); return; }
     // v4.27: you can't walk through a reindeer
@@ -24391,6 +24402,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     }
     game.playerX = newX;
     game.playerY = newY;
+    try { sargeShooAnimals(dx, dy); } catch(e){ console.warn(e); }   // v6.06
     try { atlAfterMove(); } catch(e){ console.warn(e); }   // v5.55: portals and the pedestal
     tutorialEvent("move");
     try { g80AutoGrabCassette(); } catch(e){ console.warn(e); }   // v5.06
@@ -24415,6 +24427,11 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       setHud("🌀 TUNNEL!");
       try { spawnSparks(game.playerX, game.playerY, 14); } catch(e) {}
       if (!tunnelTipShown){ tunnelTipShown = true; logEvent("info", "🌀 You went through a tunnel and popped out the other side!"); }
+      // v6.07: Sergeant's big tank barely makes it through the saloon
+      try { if (typeof sargeDriving === "function" && sargeDriving() && !talk.cut){ const first = sargeSqueezeLvl !== game.level;
+        if (first || Math.random() < 0.25){ sargeSqueezeLvl = game.level;
+          const line = first ? "Tight squeeze!" : ["Still a tight squeeze.", "Whew. Scraped the paint.", "Who built these doors, a mouse?"][randInt(0, 2)];
+          setTimeout(() => { try { talk.bubble = { text: line, t0: performance.now(), dur: 2400 }; talk.lastAt = performance.now(); talkSound(); } catch(_){} }, 250); } } } catch(_){}
     }
 
     // Arrived on the Tree: chime and tell the player what to do.
@@ -25743,7 +25760,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     return (y === tr && (x === 0 || x === GRID_W - 1)) || (x === tc && (y === 0 || y === GRID_H - 1)); }
   function saloonSafe(){ try { return currentLevelTheme().name === "Snake Stick" && saloonTile(game.playerX, game.playerY); } catch(_){ return false; } }
   let saloonTold = false;
-  let tunnelTipShown = false;
+  let tunnelTipShown = false, sargeSqueezeLvl = -1;
 
   // Saloon doors swing when you pass through. Index: 0 left, 1 right, 2 top, 3 bottom.
   let tunnelSwing = [0, 0, 0, 0];   // timestamp (ms) each mouth was last used
@@ -28028,6 +28045,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     P.restore();
   }
   function drawSarge(P, t, o){
+    let fbN = 1;
     o = o || {};
     const meas = typeof skinMeasuring !== "undefined" && skinMeasuring;   // the picker measures his solid shape only
     const T = Math.PI * 2, W = "#ffffff", view = o.view || "side";
@@ -28050,6 +28068,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
 
     // the flag: bigger, on a whip antenna, says STICKS (side = which way it streams: +1 to the left)
     const flag = (ax, ay, side) => {
+      P.save(); if (fbN !== 1){ P.translate(ax, ay); P.scale(1 / fbN, 1); P.translate(-ax, -ay); }
       const FS = o.flagScale || 1.45, sway = Math.sin(t * 2.6) * 0.5, tx = ax + sway * 0.6, ty = ay - 14 - (FS - 1) * 3;
       P.strokeStyle = "#2a2d31"; P.lineWidth = 0.4; P.beginPath(); P.moveTo(ax, ay); P.quadraticCurveTo(ax + sway * 0.2, ay - 7, tx, ty); P.stroke();
       P.fillStyle = "#c9a44a"; P.beginPath(); P.arc(tx, ty - 0.1, 0.35, 0, T); P.fill();
@@ -28079,6 +28098,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     for (let i = 0; i < word.length; i++){ const u = 0.5 + ((lw.slice(0, i).reduce((x, y) => x + y, 0) + lw[i] / 2) / lt - 0.5) * Math.min(0.82, lt / Math.abs(fw) * 1.0); const k = ((side > 0) !== !!o.flip) ? word.length - 1 - i : i;
         P.save(); P.translate(tx - fw * u, ty + 0.25 + fh / 2 + wv(u)); if (o.flip) P.scale(-1, 1); P.fillText(word[k], 0, 0); P.restore(); }
       P.restore();
+      P.restore();   // v6.05
     };
 
     // ---- modern soldier head: multicam helmet, mount plate, band, chin straps, wraparound shades, mustache, smile ----
@@ -28177,7 +28197,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     };
     // ---- the sergeant (shared) ----
     const sergeant = (back, hx0, hy0) => {
-      P.save(); P.translate(hx0, hy0);
+      P.save(); P.translate(hx0, hy0); if (fbN !== 1) P.scale(1 / fbN, 1); if (o.crewScale) P.scale(o.crewScale, o.crewScale);   // v6.04: he stays his normal size in the big tank
       P.strokeStyle = W; P.lineWidth = 2;
       P.beginPath(); P.moveTo(0, -0.6); P.lineTo(0, -4.6); P.stroke();
       const sal = back ? 0 : (o.salute || 0), se = sal * sal * (3 - 2 * sal);
@@ -28337,6 +28357,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       P.restore();
     } else {
       const front = view === "front";
+      P.save(); P.scale(SARGE_FB_NARROW, 1); fbN = SARGE_FB_NARROW;   // v6.05: head-on and from behind the hull and tracks are 15% narrower (Sergeant and his flag aren't squeezed)
       if (!front){ exhaust(-4.5, 4.2, -0.3); exhaust(4.5, 4.2, 0.3); }
       [-1, 1].forEach(sd => {
         const x0 = sd * 11.9;
@@ -28399,32 +28420,107 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
         }
       }
       P.restore();
+      P.restore(); fbN = 1;
     }
     P.restore();
   }
+  const SARGE_FB_NARROW = 0.72;
 
 
   // v5.53: Sergeant Stick: a stick in a multicam helmet, green aviators and a handlebar mustache, riding a camo tank that drives in all four
   // directions. Every ~75 s the cannon fires (flash + smoke + a boom); now and then, standing still, he salutes.
   const sargeIdle = { x: -1, y: -1, since: 0, boomAt: 0 };
-  const SARGE_SCALE = 0.9;
+  const SARGE_SCALE = 1.7;   // v6.03: a full-size tank (horse-sized). Sticks around him glow through it and a soft ring marks his square
+  const SARGE_PARK_SCALE = 1.0;   // v6.02: parked tank stays the size he plays with (no growing/shrinking)   // v5.99: the parked tank, life-size next to the horses (it doesn't have to fit a square)
   // v5.75: when Sergeant rides the horse his tank stays parked where he got on; after the ride he walks back to it
-  let sargePark = null;
-  function sargeParked(){ if (sargePark && (sargePark.level !== game.level || game.playerSkin !== "sarge" || currentLevelTheme().name !== "Snake Stick")) sargePark = null; return !!sargePark; }
+  let sargePark = null, sargeBackIn = -1e9;
+  // v6.00: the tank changes size between parked (big, next to the horses) and driving (fits a square). Never a jump:
+  // it puffs up when he hops out and squeezes back down when he climbs in, behind a burst of dust and a clank.
+  const SARGE_MORPH_MS = 800;
+  function sargeEase(k){ k = Math.max(0, Math.min(1, k)); return 1 - Math.cos(k * Math.PI * 2.5) * Math.exp(-k * 5.5); }   // v6.01: a cartoon boing: overshoots and wobbles into place
+  function sargeBoing(up){   // a springy cartoon boing, rising when it puffs up, falling when it squeezes down
+    for (let i = 0; i < 9; i++){ const k = i / 8, f = up ? 180 + k * 420 : 600 - k * 420, wob = 1 + Math.sin(i * 1.9) * 0.06;
+      setTimeout(() => { try { beep(f * wob, 0.06, "triangle", 0.05); } catch(_){} }, i * 45); } }
+  function sargeDustBurst(x, y, k, r){   // a ring of dust puffs, strongest mid-change
+    const a = Math.sin(Math.PI * Math.max(0, Math.min(1, k)));
+    if (a <= 0.01) return;
+    ctx.save();
+    for (let i = 0; i < 11; i++){ const an = i / 11 * Math.PI * 2 + i, rr = r * (0.7 + 0.5 * k) + (i % 3) * 3, px = x + Math.cos(an) * rr, py = y + Math.sin(an) * rr * 0.45;
+      ctx.fillStyle = `rgba(214,196,150,${(0.55 * a).toFixed(3)})`; ctx.beginPath(); ctx.arc(px, py, 4 + 6 * a + (i % 2) * 2, 0, Math.PI * 2); ctx.fill(); }
+    ctx.restore(); }
+  function sargeParked(){ if (sargePark && (sargePark.level !== game.level || game.playerSkin !== "sarge" || (currentLevelTheme().name !== "Snake Stick" && currentLevelTheme().name !== "Night Stick"))) sargePark = null; return !!sargePark; }
   function sargeOnFoot(){ return sargeParked(); }
   function sargeParkCheck(){   // called every frame: back in the tank when he reaches it (not while riding)
     if (!sargeParked() || snRideLift() > 0 || (typeof wildHorse !== "undefined" && wildHorse.carrying)) return;
     if (game.playerX === sargePark.x && game.playerY === sargePark.y && performance.now() - sargePark.t0 > 1500){
-      sargePark = null; try { beep(120, 0.18, "sawtooth", 0.05); setTimeout(() => beep(160, 0.2, "sawtooth", 0.05), 120); } catch(_){}
+      sargePark = null; sargeBackIn = performance.now(); try { beep(120, 0.18, "sawtooth", 0.05); setTimeout(() => beep(160, 0.2, "sawtooth", 0.05), 120); } catch(_){}
       try { logEvent("info", "\u{1FA96} Sergeant is back in his tank."); } catch(_){}
       try { if (!talk.cut){ talk.bubble = { text: "Missed you, buddy.", t0: performance.now(), dur: 2600 }; talk.lastAt = performance.now(); } } catch(_){} }
+  }
+  // v6.03: the full-size tank covers about three squares, so: any stick on or right around his square is drawn on top
+  // of the tank with a soft glow, and a faint, solid ring sits on his own square (it gently pulses when there's a stick
+  // right under him to pick up)
+  // v6.06: the big tank's footprint: side-on it covers the square in front and behind; head-on just its own square
+  function sargeDriving(){ return game.playerSkin === "sarge" && !sargeOnFoot() && !(typeof snRideLift === "function" && snRideLift() > 0); }
+  function sargeTankTiles(x, y, fx, fy){ return Math.abs(fy) > Math.abs(fx) ? [[x, y]] : [[x - 1, y], [x, y], [x + 1, y]]; }
+  function sargeTankCovers(x, y){   // v6.06: is this square under the driving tank? (animals won't wander in)
+    try { if (!sargeDriving()) return false; const fx = typeof playerFaceX !== "undefined" ? playerFaceX : 1, fy = typeof playerFaceY !== "undefined" ? playerFaceY : 0;
+      return sargeTankTiles(game.playerX, game.playerY, fx, fy).some(q => q[0] === x && q[1] === y); } catch(_){ return false; } }
+  function sargeHardAt(x, y){   // things that can't get out of the way
+    const th = currentLevelTheme().name;
+    if (th === FOREST_LEVEL && (forestTreeAt(x, y) || forestDozerAt(x, y))) return true;
+    if (th === "Fire Stick" && fireDemon.active && fireDemon.x === x && fireDemon.y === y) return true;
+    return false;
+  }
+  // animals see the tank coming and shuffle out of its way (a startled moo from the cows)
+  function sargeShooAnimals(dx, dy){
+    if (!sargeDriving()) return;
+    const tiles = sargeTankTiles(game.playerX, game.playerY, dx, dy), inT = (x, y) => tiles.some(q => q[0] === x && q[1] === y);
+    const away = (x, y) => { const sx = Math.sign(x - game.playerX) || (dx ? Math.sign(dx) : 1);
+      return [[0, -1], [0, 1], [sx, 0], [sx, -1], [sx, 1], [-sx, -1], [-sx, 1]].map(([a, b]) => [x + a, y + b]); };
+    const th = currentLevelTheme().name;
+    if (th === "Night Stick" && ns && ns.cows){
+      let mooed = false;
+      for (const c of ns.cows){ if (c.held || (ufo && c === ufo.liftCow) || !inT(c.x, c.y)) continue;
+        const spot = away(c.x, c.y).find(([x, y]) => x >= 1 && y >= 2 && x <= GRID_W - 2 && y <= GRID_H - 2 && !isHole(x, y) && !inT(x, y) && !ns.cows.some(o => o !== c && o.x === x && o.y === y) && !(sargeParked() && sargePark.x === x && sargePark.y === y));
+        if (!spot) continue;
+        const ddx = spot[0] - c.x, ddy = spot[1] - c.y;
+        c.ox = c.x; c.oy = c.y; c.fx = c.x; c.fy = c.y; c.x = spot[0]; c.y = spot[1]; c.walkT = 15; c.mode = "walk"; c.next = randInt(240, 600);
+        if (ddx) c.flip = ddx < 0; c.view = ddy > 0 ? "front" : ddy < 0 ? "back" : "side";
+        if (!mooed){ mooed = true; try { nsMoo(); } catch(_){} }
+      }
+    }
+    if (th === "Ice Stick" && typeof iceDeer !== "undefined"){
+      for (const d of iceDeer){ if (d.state === "gone" || d.state === "charge" || d.state === "flee" || !inT(d.x, d.y)) continue;
+        const spot = away(d.x, d.y).find(([x, y]) => x >= 0 && y >= 0 && x < GRID_W && y < GRID_H && !inT(x, y) && deerFreeTile(x, y, d));
+        if (!spot) continue;
+        if (spot[0] !== d.x) d.facing = Math.sign(spot[0] - d.x);
+        d.x = spot[0]; d.y = spot[1]; d.state = "graze"; d.timer = randInt(90, 200); d.onLichen = false; }
+    }
+  }
+  function sargeTankAssist(){
+    if (game.playerSkin !== "sarge" || sargeOnFoot() || fxNoSmooth || talkZooming) return;
+    if (typeof snRideLift === "function" && snRideLift() > 0) return;
+    const p = fxPlayerPx(), tt = performance.now() / 1000;
+    for (const st of game.sticks){ if (Math.max(Math.abs(st.x - game.playerX), Math.abs(st.y - game.playerY)) <= 1){
+      ctx.save(); ctx.shadowColor = "rgba(255,250,225,0.85)"; ctx.shadowBlur = 7; try { drawStick(st); } catch(_){} ctx.restore(); } }
+    const under = game.sticks.some(st => st.x === game.playerX && st.y === game.playerY);
+    const pulse = under ? 0.5 + 0.5 * Math.sin(tt * 4.2) : 0, r = TILE * (0.44 + 0.04 * pulse), cy = p.y + 3;
+    ctx.save();
+    const g = ctx.createRadialGradient(p.x, cy, r * 0.2, p.x, cy, r);
+    g.addColorStop(0, `rgba(255,236,170,${(0.04 + 0.08 * pulse).toFixed(3)})`); g.addColorStop(1, `rgba(255,236,170,${(0.12 + 0.16 * pulse).toFixed(3)})`);
+    ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(p.x, cy, r, r * 0.55, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = `rgba(255,238,180,${(0.28 + 0.32 * pulse).toFixed(3)})`; ctx.lineWidth = 1; ctx.stroke();
+    ctx.restore();
   }
   function drawSargeParkedTank(){
     if (!sargeParked()) return;
     const x = sargePark.x * TILE + TILE / 2, y = sargePark.y * TILE + TILE / 2;
-    ctx.save(); ctx.translate(x, y); ctx.scale(1.45, 1.45); ctx.translate(0, 15); ctx.scale(SARGE_SCALE, SARGE_SCALE); ctx.translate(0, -15);
+    const mk = sargeEase((performance.now() - sargePark.t0) / SARGE_MORPH_MS), ps = 1 + (SARGE_PARK_SCALE - 1) * mk;   // v6.00: grows as he hops out
+    ctx.save(); ctx.translate(x, y); ctx.scale(1.45, 1.45); ctx.translate(0, 15); ctx.scale(SARGE_SCALE * ps, SARGE_SCALE * ps); ctx.translate(0, -15);
     try { drawSarge(ctx, performance.now() * 0.001, { modern: true, camo: true, flagStyle: "white", view: "side", empty: true }); } catch(e){ console.warn(e); }
     ctx.restore();
+
   }
   // his plain stick body on foot (white stick, black army boots) with his own head on top
   function drawSargeOnFoot(){
@@ -30878,7 +30974,8 @@ ctx.restore();
     }
     else if (skin === "sarge" && sargeOnFoot()){ drawSargeOnFoot(); drawCarryDots(); }
     else if (skin === "sarge"){   // v5.53
-      try { const so = sargePose(); ctx.save(); ctx.translate(0, 15); ctx.scale(SARGE_SCALE, SARGE_SCALE); ctx.translate(0, -15);
+      const bk = (performance.now() - sargeBackIn) / SARGE_MORPH_MS, bs = bk < 1 ? 1 + (SARGE_PARK_SCALE - 1) * (1 - sargeEase(bk)) : 1;   // v6.00: squeezes back down as he climbs in
+      try { const so = sargePose(); so.crewScale = 0.95 / SARGE_SCALE; ctx.save(); ctx.translate(0, 15); ctx.scale(SARGE_SCALE * bs, SARGE_SCALE * bs); ctx.translate(0, -15);
         if (so.flip) ctx.scale(-1, 1); drawSarge(ctx, Date.now() * 0.001, so); ctx.restore(); } catch(e){ console.warn(e); }
       drawCarryDots();
     }
@@ -31520,6 +31617,7 @@ ctx.restore();
     }
     if (theme.name === "Sky Stick") drawSkyPlaneLayer();   // v3.81: same for the plane (you stand on top of it)
     drawPlayerCharred();   // v5.23: blackened for a moment after a lightning hit
+    try { sargeTankAssist(); } catch(_){}   // v6.03
     if (theme.name === "Sparkle Stick") spDrawFront();   // v3.39: Starlight Unicorn and the grumpy rain cloud
 
     // Banana Stick celebration confetti (after monkey win)
@@ -31551,7 +31649,7 @@ ctx.restore();
     if (theme.name === "Snake Stick" && snakes.length > 0){
       drawSnakes();
     }
-    if (theme.name === "Snake Stick"){ try { drawSargeParkedTank(); sargeParkCheck(); } catch(_){} }   // v5.75
+    if (theme.name === "Snake Stick" || theme.name === "Night Stick"){ try { drawSargeParkedTank(); sargeParkCheck(); } catch(_){} }   // v5.75
     
     
     // Draw gas overlay OVER snakes (subtle wisps)
