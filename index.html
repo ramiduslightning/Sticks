@@ -1004,7 +1004,7 @@
 
       <div class="headerBlock">
         <div class="title">
-          <div>STICKS <span class="badge">v6.16</span></div>
+          <div>STICKS <span class="badge">v6.18</span></div>
           <div class="titleBtns">
             <button id="btnSkipLevel" class="btn-mini" aria-label="Skip to Level" title="Skip to Level" style="background:linear-gradient(180deg,#3aa7ff,#2d8ccc); color:#fff;">Level</button>
             <button class="btn-info btn-mini" id="btnInfo" title="How to Play">Info</button>
@@ -26716,7 +26716,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       frozen: ["SYSTEM FROZEN. PLEASE RESTART.", "CORE TEMPERATURE: NOT GREAT."],   // v4.10: frozen solid by the Ice Stick snowman
       zapped: ["SYSTEMS... REBOOTING... BZZT.", "CHARGED TO 4000%. NOT RECOMMENDED."],   // v5.22: struck by lightning, a little cooked
       bitten: ["ALERT: ORGANIC VENOM DETECTED.", "ERROR 8-LEGS: UNSCHEDULED BITE."],   // v4.41: bitten by a Spider Stick spider (zoom-in)
-      banana: ["TRANSFORMATION COMPLETE: BANANA.EXE", "POTASSIUM LEVELS: OPTIMAL."],   // v4.57: becoming Banana Stick (zoom-in)
+      banana: ["TRANSFORMATION COMPLETE. BANANA MODE ENGAGED.", "POTASSIUM LEVELS: OPTIMAL."],   // v4.57: becoming Banana Stick (zoom-in)
       monkeylose: ["ERROR: OUT-MONKEYED.", "LOSS LOGGED. REVENGE QUEUED."],   // v4.59: losing a monkey battle (zoom-in)
       robbed: ["THEFT DETECTED. PURSUIT MODE.", "INVENTORY: ZERO. RAGE: RISING."],   // v4.62: a monkey ran off with your sticks (quick bubble)
       taunt:  ["ERROR 404: VICTORY NOT FOUND.", "Reboot all you want. Still mine."],   // v4.20: the Stick Monster gloating after it beats you
@@ -28734,12 +28734,33 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
   // One voice at a time: your answer only comes after she's gone quiet, and other chatter waits until she's left.
   let goddessVisit = null;
   const GV_BEAM = 900, GV_DOWN = 3600, GV_GIVE = 1300, GV_RISE = 1600;   // v6.11: the beam opens first, then she drifts down slowly
-  // v6.16: what your stick says back to the Moon Goddess (Mystic is too proud to say "ma'am")
+  // v6.17: every stick answers the Moon Goddess in its own voice. [first blessing lines, later blessing lines]
+  const GODDESS_REPLIES = {
+    classic: [["Yes ma'am... one blessing is plenty."], ["Thank you, Moon Lady! ...I shouldn't push my luck."]],
+    angel:   [["Peace be with you, Moon Goddess.", "Oh! A fellow glowing person! Thank you!", "Halo to halo, thank you kindly."], ["Blessed twice? My halo's blushing."]],
+    alien:   [["Your moon has a GODDESS? Ours just has craters.", "Taking notes for the mothership. Thank you!"], ["The mothership will never believe this. Twice!"]],
+    robot:   [["GIFT RECEIVED. GRATITUDE MODE ENGAGED.", "THANK YOU, LUNAR ADMINISTRATOR."], ["BLESSING COUNT: 2. PROBABILITY OF GREED: RISING."]],
+    rex:     [["ARF!|(translation: THE SHINY LADY GAVE ME A STICK! BEST DAY EVER!)", "WOOF WOOF!|(translation: CAN I KEEP HER TOO?)"], ["ARF!!|(translation: SHE CAME BACK! SHE LIKES ME!)"]],
+    rick:    [["Totally knew she'd pick me.", "Thanks, Moonie. You've got great taste."], ["Back for more of me? Can't blame you."]],
+    sally:   [["Oh my, how lovely! Thank you, dear!", "Well aren't you just a sweetheart."], ["Twice! I'll bake you a pie, honey."]],
+    sick:    [["*sniff* ...is moonlight good for a cold?", "Thank you... *ah-CHOO* ...sorry. Sorry."], ["*cough* Bless you too. Wait, that's my line."]],
+    super:   [["Thank you, ma'am! I'll use it for good!", "A hero never refuses a gift. Or a stick."], ["Duty calls again! Thank you, ma'am!"]],
+    dip:     [["Oh! Uh... thank you? Is this a trick?", "Nobody ever gives me anything. Wow."], ["Twice?! Okay, now I'm suspicious."]],
+    law:     [["You're on the right side of the law today.", "Gift noted for the record. Thank you, ma'am."], ["Second offense, ma'am. I'll let it slide."]],
+    jogger:  [["Thanks! Gotta keep moving though!", "Energy boost! Personal best incoming!"], ["Again? You're my favorite water station."]],
+    mystic:  [["I knew you'd say that.", "I predicted this outcome.", "Yes, yes. I foresaw the stick."], ["Again? Saw that coming too.", "Right on schedule.", "Called it."]],
+    rock:    [["Thank you... thank you very much.", "Moonlight and a gift? Baby, you're a hit."], ["Uh-huh-huh. Twice now, darlin'."]],
+    brick:   [["Thanks! Bet I could bench this moonbeam.", "Gainz from the GODDESS. Let's go!"], ["Double blessing, double reps!"]],
+    lip:     [["Darling, it's FABULOUS. Thank you!", "Finally, someone with taste."], ["You again? Love the gown, honey."]],
+    twin:    [["Thank you! || Thank you! || We said it first!", "She likes us! || She likes ME."], ["Again! || Again! || Stop copying me!"]],
+    stinky:  [["Thanks! ...sorry about the smell.", "Wow, she didn't even plug her nose!"], ["She came back! Even with the smell!"]],
+    sarge:   [["Ma'am, yes ma'am! *salutes*", "Gift received. Mission accepted, ma'am."], ["Reporting again, ma'am! *salutes*"]],
+    fish:    [["From one royal to another, thank you.", "The sea thanks the moon. Tides and all."], ["The moon and the sea, together again."]]
+  };
   function goddessReplyLine(first){
-    let sk = "classic"; try { sk = talkSkin(); } catch(_){}
-    if (sk === "mystic") return first ? ["I knew you'd say that.", "I predicted this outcome.", "Yes, yes. I foresaw the stick."][randInt(0, 2)]
-                                      : ["Again? Saw that coming too.", "Right on schedule.", "Called it."][randInt(0, 2)];
-    return first ? "Yes ma'am... one blessing is plenty." : "Thank you, Moon Lady! ...I shouldn't push my luck.";
+    let sk = "classic"; try { sk = game.playerSkin; } catch(_){}
+    const R = GODDESS_REPLIES[sk] || GODDESS_REPLIES.classic, L = R[first ? 0 : 1];
+    return L[randInt(0, L.length - 1)];
   }
   function goddessVisitStart(first){
     let best = null, bd = 1e9; const cx0 = Math.floor(GRID_W / 2), cy0 = Math.floor(GRID_H / 2);
@@ -28763,7 +28784,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     // nobody else talks over her: hold back your stick's chatter until she has left
     try { if (!V.replied){ talk.lastAt = now; if (talk.bubble && !talk.bubble.goddessReply) talk.bubble = null; } } catch(_){}
     if (!V.replied && el > giveEnd - 150){ V.replied = true;
-      try { talk.bubble = { text: goddessReplyLine(V.first), t0: now, dur: 2600, goddessReply: true }; talk.lastAt = now; talkSound(); } catch(_){} }
+      try { const rl = goddessReplyLine(V.first); talk.bubble = { text: rl, t0: now, dur: /\|/.test(rl) ? 5200 : Math.max(2600, rl.length * 60), goddessReply: true }; talk.lastAt = now; talkSound(); } catch(_){} }
     const t = el / 1000, fx = (V.x + 0.5) * TILE, groundY = (V.y + 0.5) * TILE + 11;
     let fy = groundY, a = 1, beamBottom = groundY;
     if (el < GV_DOWN){
