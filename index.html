@@ -1004,7 +1004,7 @@
 
       <div class="headerBlock">
         <div class="title">
-          <div>STICKS <span class="badge">v6.07</span></div>
+          <div>STICKS <span class="badge">v6.16</span></div>
           <div class="titleBtns">
             <button id="btnSkipLevel" class="btn-mini" aria-label="Skip to Level" title="Skip to Level" style="background:linear-gradient(180deg,#3aa7ff,#2d8ccc); color:#fff;">Level</button>
             <button class="btn-info btn-mini" id="btnInfo" title="How to Play">Info</button>
@@ -17944,9 +17944,48 @@ function updateSpiderWebs(){
       if (isHole(x, y) || (x === game.playerX && y === game.playerY) || (moon && moon.x === x && moon.y === y)) continue;
       if (Math.abs(x - game.holeX) + Math.abs(y - game.holeY) < 3 || nsNearHole(x, y)) continue;
       if (ns.cows.some(c => Math.abs(c.x - x) + Math.abs(c.y - y) < 6)) continue;
-      ns.cows.push({ x, y, fx: x, fy: y, flip: Math.random() < 0.5, mode: "graze", t: Math.random() * 10, walkT: 0, next: randInt(180, 480), held: false });
+      const flip = Math.random() < 0.5;
+      if (isOccupiedByStick(x, y) || isOccupiedByStick(x + (flip ? -1 : 1), y)) continue;   // v6.11: no stick under a new cow's body or head
+      ns.cows.push({ x, y, fx: x, fy: y, flip, mode: "graze", t: Math.random() * 10, walkT: 0, next: randInt(180, 480), held: false });
+    }
+    // v6.10: grass patches scattered over the field, every one a little different (size, height, colour, a few
+    // with tiny flowers or clover). Cows wander over to them and eat, and eaten grass slowly grows back.
+    ns.grass = [];
+    if (NS_GRASS_ON) {
+    const GREENS = ["#3f7a32", "#4f8a3a", "#5f9c45", "#6aa84f", "#7fb069", "#8aa84a"];
+    for (let tries = 0; tries < 300 && ns.grass.length < 14; tries++){
+      const x = randInt(1, GRID_W - 2), y = randInt(3, GRID_H - 2);
+      if (isHole(x, y) || nsNearHole(x, y) || (moon && moon.x === x && moon.y === y) || ns.grass.some(g => Math.abs(g.x - x) + Math.abs(g.y - y) < 3)) continue;
+      const n = randInt(4, 12), wide = 4 + Math.random() * 9, tall = 3 + Math.random() * 6, dry = Math.random() < 0.25;
+      const blades = [];
+      for (let i = 0; i < n; i++) blades.push({ dx: (Math.random() - 0.5) * wide, h: tall * (0.45 + Math.random() * 0.8), bend: (Math.random() - 0.5) * 2.6,
+        c: dry && Math.random() < 0.5 ? ["#9aa24a", "#a8a052", "#8f9a45"][randInt(0, 2)] : GREENS[randInt(0, GREENS.length - 1)], w: 0.7 + Math.random() * 0.6 });
+      blades.sort((a, b) => b.h - a.h);
+      const deco = Math.random() < 0.22 ? (Math.random() < 0.5 ? "flower" : "clover") : null;
+      ns.grass.push({ x, y, ox: (Math.random() - 0.5) * 6, blades, wide, deco, fc: ["#fff6c8", "#ffe066", "#f3c4ff", "#ffffff"][randInt(0, 3)], eaten: 0, ph: Math.random() * 6 });
+    }
     }
   }
+  const NS_GRASS_ON = false;   // v6.11: grass patches off (the plain black field presents better); flip to true to bring them back
+  // where a cow stands to eat a patch: one square to the side, facing it (its muzzle reaches the next square)
+  function nsGrassSpot(g, side){ return { x: g.x - side, y: g.y }; }
+  function nsGrassBeingEaten(c){ if (!ns.grass) return null; const fx = c.x + (c.flip ? -1 : 1); return ns.grass.find(g => g.x === fx && g.y === c.y) || null; }
+  function nsDrawGrass(t){
+    if (!ns.grass) return;
+    for (const g of ns.grass){
+      const cx = (g.x + 0.5) * TILE + g.ox, by = (g.y + 0.5) * TILE + 14, k = 1 - 0.7 * g.eaten;
+      ctx.fillStyle = "rgba(30,50,22,0.35)"; ctx.beginPath(); ctx.ellipse(cx, by + 0.3, g.wide * 0.65 + 1.5, 1.4, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.lineCap = "round";
+      g.blades.forEach((b, i) => { const sw = Math.sin(t * 1.6 + g.ph + i * 0.7) * 0.5 + b.bend, h = b.h * k;
+        ctx.strokeStyle = b.c; ctx.lineWidth = b.w; ctx.beginPath(); ctx.moveTo(cx + b.dx, by); ctx.quadraticCurveTo(cx + b.dx + sw * 0.4, by - h * 0.55, cx + b.dx + sw, by - h); ctx.stroke(); });
+      if (g.deco && g.eaten < 0.5){ const dx = g.blades[0].dx * 0.5, top = by - g.blades[0].h * k * 0.8;
+        if (g.deco === "flower"){ ctx.fillStyle = g.fc; for (let p = 0; p < 5; p++){ const a = p / 5 * Math.PI * 2; ctx.beginPath(); ctx.arc(cx + dx + Math.cos(a) * 1.1, top + Math.sin(a) * 1.1, 0.8, 0, Math.PI * 2); ctx.fill(); } ctx.fillStyle = "#f2a93b"; ctx.beginPath(); ctx.arc(cx + dx, top, 0.6, 0, Math.PI * 2); ctx.fill(); }
+        else { ctx.fillStyle = "#5fae4e"; [[-0.9, 0], [0.9, 0], [0, -0.9]].forEach(([ax, ay]) => { ctx.beginPath(); ctx.arc(cx + dx + ax, by - 1.6 + ay, 0.95, 0, Math.PI * 2); ctx.fill(); }); } }
+    }
+  }
+  // v6.11: a cow covers its own square AND the one its head is over (the side it faces)
+  function nsCowCovers(c, x, y){ return y === c.y && (x === c.x || x === c.x + (c.flip ? -1 : 1)); }
+  function nsCowOverStick(x, y, flip){ return isOccupiedByStick(x, y) || isOccupiedByStick(x + (flip ? -1 : 1), y); }
   function nsCowAt(x, y){ return ns && ns.cows.find(c => !c.held && c.x === x && c.y === y); }
   // v4.71: a cow blocks its square (and, mid-amble, the square it's leaving). A cow being beamed up doesn't.
   function nsCowBlocks(x, y){ return !!(ns && ns.cows.some(c => !c.held && !(ufo && c === ufo.liftCow) && ((c.x === x && c.y === y) || (c.mode === "walk" && c.ox === x && c.oy === y)))); }
@@ -18021,21 +18060,34 @@ function updateSpiderWebs(){
     for (const c of ns.cows){
       c.t += 1 / 60;
       if (c.held) continue;
-      if (c.mode === "walk"){ c.walkT++; const k = Math.min(1, c.walkT / 45); c.fx = c.ox + (c.x - c.ox) * k; c.fy = c.oy + (c.y - c.oy) * k; if (k >= 1){ c.mode = "graze"; c.next = randInt(240, 600); c.holdV = c.view !== "side" ? randInt(60, 150) : 0; } }
+      if (c.mode === "walk"){ c.walkT++; const k = Math.min(1, c.walkT / 45); c.fx = c.ox + (c.x - c.ox) * k; c.fy = c.oy + (c.y - c.oy) * k; if (k >= 1){ c.mode = "graze"; c.next = randInt(240, 600); c.holdV = c.view !== "side" ? randInt(60, 150) : 0;
+        const gR = ns.grass && ns.grass.find(g => g.y === c.y && g.x === c.x + 1 && g.eaten < 0.6), gL = ns.grass && ns.grass.find(g => g.y === c.y && g.x === c.x - 1 && g.eaten < 0.6);
+        if (gR || gL){ c.flip = !gR; c.holdV = 0; c.next = randInt(420, 900); } } }
       else if (c.holdV > 0) c.holdV--;
       else {
         const stuck = nsNearHole(c.x, c.y);   // v4.69: if the hole ends up beside a cow, it ambles away soon
         if (stuck && c.next > 30) c.next = 30;
+        // v6.10: grazing at a patch: face it and eat (it gets shorter); a cow lingers at a good patch
+        const eating = nsGrassBeingEaten(c);
+        if (eating && eating.eaten < 1) eating.eaten = Math.min(1, eating.eaten + 0.0012);
         if (--c.next > 0) continue;
         const dirs = [{dx:1,dy:0},{dx:-1,dy:0},{dx:0,dy:1},{dx:0,dy:-1}];
         let d = dirs[randInt(0, 3)];
+        // most of the time, amble toward the nearest patch that still has grass on it
+        if (ns.grass && ns.grass.length && !stuck && Math.random() < 0.7){
+          let best = null, bd = 1e9;
+          for (const g of ns.grass){ if (g.eaten > 0.6) continue; for (const side of [1, -1]){ const sp = nsGrassSpot(g, side), dd = Math.abs(sp.x - c.x) + Math.abs(sp.y - c.y); if (dd < bd && dd <= 7){ bd = dd; best = sp; best.side = side; } } }
+          if (best && bd === 0){ c.flip = best.side < 0; c.next = randInt(420, 900); continue; }   // already there: face the grass, keep eating
+          if (best){ const opts = dirs.filter(o => Math.abs(c.x + o.dx - best.x) + Math.abs(c.y + o.dy - best.y) < bd); if (opts.length) d = opts[randInt(0, opts.length - 1)]; }
+        }
         if (stuck){ const far = dirs.filter(o => Math.abs(c.x + o.dx - game.holeX) + Math.abs(c.y + o.dy - game.holeY) > Math.abs(c.x - game.holeX) + Math.abs(c.y - game.holeY)); if (far.length) d = far[randInt(0, far.length - 1)]; }
         const nx = c.x + d.dx, ny = c.y + d.dy;
-        if (nx >= 1 && ny >= 2 && nx <= GRID_W - 2 && ny <= GRID_H - 2 && !isHole(nx, ny) && !(nx === game.playerX && ny === game.playerY) && (stuck || !nsNearHole(nx, ny)) && !ns.cows.some(o => o !== c && o.x === nx && o.y === ny) && !(typeof sargeParked === "function" && sargeParked() && nx === sargePark.x && ny === sargePark.y) && !sargeTankCovers(nx, ny)){
+        if (nx >= 1 && ny >= 2 && nx <= GRID_W - 2 && ny <= GRID_H - 2 && !isHole(nx, ny) && !(nx === game.playerX && ny === game.playerY) && !nsCowOverStick(nx, ny, d.dx ? d.dx < 0 : c.flip) && (stuck || !nsNearHole(nx, ny)) && !ns.cows.some(o => o !== c && o.x === nx && o.y === ny) && !(typeof sargeParked === "function" && sargeParked() && nx === sargePark.x && ny === sargePark.y) && !sargeTankCovers(nx, ny)){
           c.ox = c.x; c.oy = c.y; c.x = nx; c.y = ny; c.walkT = 0; c.mode = "walk"; if (d.dx) c.flip = d.dx < 0; c.view = d.dy > 0 ? "front" : d.dy < 0 ? "back" : "side";
         } else c.next = 60;
       }
     }
+    if (ns.grass) for (const g of ns.grass) if (g.eaten > 0) g.eaten = Math.max(0, g.eaten - 0.00025);   // v6.10: grass grows back
     // the saucer
     const glide = (sp) => { const dx = ufo.tx - ufo.px, dy = ufo.ty - ufo.py, d = Math.hypot(dx, dy);
       if (d < sp){ ufo.px = ufo.tx; ufo.py = ufo.ty; ufo.vx *= 0.8; return true; }
@@ -18157,8 +18209,9 @@ function updateSpiderWebs(){
     X.restore(); X.stroke();
     X.fillStyle = "#f4a9b8"; X.strokeStyle = "#c97888"; X.lineWidth = 0.7; X.beginPath(); X.ellipse(3, 8, 3.6, 2.4, 0, 0, Math.PI); X.fill(); X.stroke();
     legs.forEach((l, i) => { if (l[1] === 1) drawLeg(l[0], l[1], i); });
-    const hd = graze ? 0.75 + Math.sin(t * 1.6) * 0.06 : ab ? -0.35 + Math.sin(t * 10) * 0.15 : Math.sin(step * 0.5) * 0.05;
-    X.save(); X.translate(20.5, -5.5); X.rotate(hd); X.translate(1.5, 0);
+    const hd = graze ? 0.95 + Math.sin(t * 1.6) * 0.07 : ab ? -0.35 + Math.sin(t * 10) * 0.15 : Math.sin(step * 0.5) * 0.05;
+    // v6.10: no grass drawn on the cow itself any more: real grass patches grow on the board and cows walk over to eat them
+    X.save(); X.translate(20.5, graze ? -2.5 : -5.5); X.rotate(hd); X.translate(1.5, 0);
     const ef = ab ? Math.sin(t * 16) * 0.4 : Math.sin(t * 1.3) * 0.15;
     X.save(); X.translate(0, -4); X.rotate(-0.9 + ef); X.fillStyle = "#1f1c1b"; X.beginPath(); X.ellipse(-3, 0, 3.4, 1.6, 0, 0, 7); X.fill();
     X.fillStyle = "#f4a9b8"; X.beginPath(); X.ellipse(-3, 0, 2.2, 0.8, 0, 0, 7); X.fill(); X.fillStyle = "#ffcf3a"; X.fillRect(-4.6, 0.6, 1.8, 1.8); X.restore();
@@ -18174,7 +18227,6 @@ function updateSpiderWebs(){
     X.fillStyle = "#2a1f1a"; X.beginPath(); X.arc(ab ? 4.2 : 4.6, ab ? -2.1 : -1.7, 0.85, 0, 7); X.fill();
     if (!ab && (t % 4) < 0.12){ X.fillStyle = WHITE; X.beginPath(); X.ellipse(4.2, -1.8, 1.6, 1.4, 0, 0, 7); X.fill(); X.strokeStyle = OUT; X.beginPath(); X.moveTo(2.8, -1.8); X.quadraticCurveTo(4.2, -1, 5.6, -1.8); X.stroke(); }
     X.restore();
-    if (graze){ X.strokeStyle = "#4f8a3a"; X.lineWidth = 1; X.beginPath(); [[23, 12], [25, 11], [27, 12.5]].forEach(([gx, gy]) => { X.moveTo(gx, 13); X.lineTo(gx + Math.sin(t * 2 + gx) * 0.6, gy - 2); }); X.stroke(); }
     X.restore();
   }
   // v5.88: a cow seen from the front (walking toward you) or from behind (walking away)
@@ -18322,6 +18374,7 @@ function updateSpiderWebs(){
     for (const d of ns.dust){ const a = 0.15 + 0.35 * Math.abs(Math.sin(t * d.s + d.p)); ctx.fillStyle = `rgba(255,250,225,${a})`; ctx.fillRect(d.x, d.y, d.r, d.r); }
     const gx = ufo.px * TILE + TILE / 2, gy = ufo.py * TILE + TILE / 2;
     ctx.fillStyle = "rgba(0,0,0,0.35)"; ctx.beginPath(); ctx.ellipse(gx, gy + 4, 18, 5, 0, 0, Math.PI * 2); ctx.fill();
+    try { nsDrawGrass(t); } catch(e){ console.warn(e); }   // v6.10
     for (const c of ns.cows){
       if (c === ufo.liftCow) continue;
       const cx = c.fx * TILE + TILE / 2, cy = c.fy * TILE + TILE / 2 + 1;
@@ -18353,7 +18406,7 @@ function updateSpiderWebs(){
     // v5.62: once a night, the UFO blinks out an SOS in Morse and calls for Atlantis (a nod to the song). Your stick answers.
     { const now = performance.now();
       if (!ns.sosAt && !levelIntro.active) ns.sosAt = now + 14000 + Math.random() * 12000;
-      if (ns.sosAt && !ns.sos && !ns.sosDone && now > ns.sosAt && ufo.mode === "cruise" && !talk.cut && !levelIntro.active){
+      if (ns.sosAt && !ns.sos && !ns.sosDone && now > ns.sosAt && ufo.mode === "cruise" && !talk.cut && !levelIntro.active && !goddessVisit){   // v6.12: never during the Moon Goddess
         ns.sos = { t0: now }; ns.sosDone = true;
         try { const M = [1,1,1,0,3,3,3,0,1,1,1]; let at = 0; M.forEach(d => { if (d) setTimeout(() => beep(880, d === 1 ? 0.07 : 0.2, "square", 0.025), at); at += d ? (d === 1 ? 110 : 260) : 180; }); } catch(_){}
         try { logEvent("info", "\u{1F4E1} The UFO is blinking ... --- ... Someone's sending an SOS tonight!"); } catch(_){}
@@ -18367,7 +18420,7 @@ function updateSpiderWebs(){
           const R = { twin: "They're calling for us! || They're lost. Atlantis is in Sea Stick.", fish: "Atlantis? Buddy, I've got the keys. Sea Stick, take a left.",
             robot: "SOS RECEIVED. FORWARDING TO ATLANTIS.", sarge: "Copy that, saucer. Atlantis is in Sea Stick. Over.", classic: "Wrong planet, pal. Atlantis is down in Sea Stick." };
           const txt = R[talkSkin()] || R.classic;
-          if (!talk.cut){ talk.bubble = { text: txt, t0: now, dur: txt.indexOf("||") >= 0 ? 6000 : 3600 }; talk.lastAt = now; try { talkSound(); } catch(_){} } }
+          void txt; }   // v6.12: your stick no longer answers the SOS (it was talking over other moments); the saucer's call stands on its own
         if (el > 13000) ns.sos = null; } }
     if (ns.shoot && ns.shoot.t < 45){
       const k = ns.shoot.t / 45, S = ns.shoot, x = S.x0 + (S.x1 - S.x0) * k, y = S.y0 + (S.y1 - S.y0) * k;
@@ -21019,6 +21072,7 @@ function sfxMonsterVictoryStreak(){
       if (mtnSolid(x, y)) continue;   // v2.96: never inside a mountain
       try { if (currentLevelTheme().name === "Night Stick" && Math.abs(x - moon.x) <= 1 && Math.abs(y - moon.y) <= 1) continue; } catch(_){}   // v5.77: not under or touching the moon
       if (mtnSky(x, y)) continue;     // v3.27: or up in the sunset sky
+      try { if (currentLevelTheme().name === "Night Stick" && ns && ns.cows.some(c => !c.held && (nsCowCovers(c, x, y) || (c.mode === "walk" && c.oy === y && (c.ox === x || c.ox + (c.flip ? -1 : 1) === x))))) continue; } catch(_){}   // v6.11: not under a cow's body or head
       if (creekAt(x, y)) continue;    // v3.07: or in the creek
       try { if (atlIn(x, y) || (atlOn() && atlNearPortal(x, y))) continue; } catch(_){}   // v5.55: not in Atlantis or on its portal
       if (forest && forestTreeAt(x, y)) continue;   // v3.20: or under a forest tree
@@ -23831,6 +23885,7 @@ Clear all sticks to advance — watch out for obstacles.`;
   
     resetCoreState();
     moonGoddessSeen = false;   // v4.67
+    goddessVisit = null;   // v6.09
     try { resetTemporaryTransformations(); } catch(_){}   // v3.50: a new game never starts as a cupcake (or banana, etc.)
     try { cupcakeMode = 0; cupcakeHearts = []; } catch(_){}
     applyThemeForLevel();
@@ -27302,17 +27357,9 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     try { talkSound(); } catch(_){}
   }
   function moonGoddessMoment(){
-    if (moonGoddessSeen || talkOverlayOpen() || talk.cut || levelIntro.active){
-      setTimeout(() => { if (!talk.cut) moonGoddessStickBubble("Thank you, Moon Lady! ...I shouldn't push my luck."); }, 700);
-      return;
-    }
-    moonGoddessSeen = true;
-    setTimeout(() => {
-      if (talk.cut || talkOverlayOpen()) return;
-      talk.cut = { kind: "moon", goddess: true, text: GODDESS_LINE, label: "MOON GODDESS  \u00b7  BLESSED x25", t0: performance.now(), skipAt: 0,
-        then: () => setTimeout(() => moonGoddessStickBubble("Yes ma'am... one blessing is plenty."), 250) };
-      talk.bubble = null;
-    }, 650);   // let the blessing chimes ring first
+    // v6.09: no more full-screen close-up: she comes down to the board in person (every blessing; the full warning the first time)
+    const first = !moonGoddessSeen; moonGoddessSeen = true;
+    goddessVisitStart(first);
   }
   function talkEndCut(){
     const c = talk.cut; talk.cut = null;
@@ -27767,6 +27814,19 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
 
   let MYSTIC_HORN = "crimson";
   let mysticLiftNow = 0;   // v5.25: how high she's floating this frame (so her carry dots can stay on the ground)   // v5.24: crimson (as before), gold or silver
+  // v6.13: Mystic's eyes: glowing yellow snake eyes with a vertical slit pupil, a hot halo and a gleam
+  function mysticSnakeEye(P, x, y, sd, blink, t){
+    const T = Math.PI * 2, pulse = 0.85 + 0.15 * Math.sin(t * 2.4);
+    P.save();
+    const halo = P.createRadialGradient(x, y, 0, x, y, 2.3); halo.addColorStop(0, `rgba(255,220,60,${(0.55 * pulse).toFixed(3)})`); halo.addColorStop(1, "rgba(255,180,0,0)");
+    P.fillStyle = halo; P.beginPath(); P.arc(x, y, 2.3, 0, T); P.fill();
+    P.shadowColor = "#ffb300"; P.shadowBlur = 9;
+    const ig = P.createRadialGradient(x, y, 0.1, x, y, 1.0); ig.addColorStop(0, "#fffbd0"); ig.addColorStop(0.45, "#ffe14a"); ig.addColorStop(1, "#e89a00");
+    P.fillStyle = ig; P.beginPath(); P.ellipse(x, y, 0.98, 0.68 * blink, sd * 0.12, 0, T); P.fill();
+    P.shadowBlur = 0;
+    if (blink > 0.5){ P.fillStyle = "#1a0602"; P.beginPath(); P.ellipse(x, y, 0.16 + 0.04 * Math.sin(t * 1.7), 0.66 * blink, 0, 0, T); P.fill(); }   // the slit (v6.15: no white gleam; it read as an off-center, shrunken pupil)
+    P.restore();
+  }
   function drawMystic2(P, t, opt){   // v5.24: Mystic Stick glow-up (robe, tucked hands, amulet). opt.hoodOff for hat levels, opt.horn = crimson/gold/silver
     opt = opt || {};
     const RED = "#9a0d1a", RED_D = "#5e0610", RED_L = "#c3202f", EDGE = "#3a0207", GOLD = "#ffcf5a", GOLD_D = "#b8862a", LINING = "#2a0a2e";
@@ -27780,6 +27840,12 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     P.fillStyle = au; P.beginPath(); P.arc(0, 2, 19, 0, T); P.fill();
 
     const op = 0.75 + 0.25 * Math.sin(t * 2.6);
+    // v6.12 (preview): SHEER robe: her white stick body shows through the gauzy crimson
+    const SHEER = !!opt.sheer;
+    if (SHEER){ P.save(); P.strokeStyle = "#ffffff"; P.lineWidth = 1.5; P.shadowColor = "rgba(255,200,200,0.7)"; P.shadowBlur = 3;
+      P.beginPath(); P.moveTo(0, -1.6); P.lineTo(0, 7.6); P.moveTo(0, 7.6); P.lineTo(-3.6, 14.2); P.moveTo(0, 7.6); P.lineTo(3.6, 14.2);   // spine and legs
+      P.moveTo(0, 0.4); P.lineTo(-3.4, 3.2); P.lineTo(-0.8, 4.6); P.moveTo(0, 0.4); P.lineTo(3.4, 3.2); P.lineTo(0.8, 4.6); P.stroke(); P.restore(); }   // arms folded into the sleeves
+    if (SHEER) P.globalAlpha = 0.26;
     // the robe: flares out to a wide, swaying hem
     const robe = () => { P.beginPath(); P.moveTo(-4, -2.4);
       P.quadraticCurveTo(-8.2, 4, -10.4 + sw, 14.4);
@@ -27788,11 +27854,14 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     const rg = P.createLinearGradient(-10, 0, 10, 0); rg.addColorStop(0, RED_D); rg.addColorStop(0.35, RED); rg.addColorStop(0.7, RED_L); rg.addColorStop(1, RED_D);
     robe(); P.fillStyle = rg; P.fill(); P.strokeStyle = EDGE; P.lineWidth = 0.7; P.stroke();
     // open front showing the dark lining
+    if (SHEER) P.globalAlpha = 0.12;
     P.fillStyle = LINING; P.beginPath(); P.moveTo(-1.2, 1); P.quadraticCurveTo(-2.6, 8, -3.2, 14.4); P.quadraticCurveTo(0, 13.6, 3.2, 14.4); P.quadraticCurveTo(2.6, 8, 1.2, 1); P.closePath(); P.fill();
+    if (SHEER) P.globalAlpha = 0.6;
     // folds
     P.strokeStyle = "rgba(40,0,6,0.5)"; P.lineWidth = 0.5;
     P.beginPath(); P.moveTo(-4, 2); P.quadraticCurveTo(-6, 8, -6.6 + sw * 0.6, 13.8); P.moveTo(4, 2); P.quadraticCurveTo(6, 8, 6.6 + sw * 0.6, 13.8); P.stroke();
     P.strokeStyle = "rgba(255,120,120,0.25)"; P.lineWidth = 0.4; P.beginPath(); P.moveTo(-6.2, 4); P.quadraticCurveTo(-8, 9, -8.6 + sw * 0.8, 13.6); P.stroke();
+    if (SHEER) P.globalAlpha = 1;   // the gold trim stays solid, it outlines the gauze
     // gold trim along the hem and down the opening
     P.strokeStyle = GOLD; P.lineWidth = 0.9;
     P.beginPath(); P.moveTo(-10.4 + sw, 14.4); P.quadraticCurveTo(-6.6, 13.2 + sw2, -3.2, 14.6); P.quadraticCurveTo(0, 13.6, 3.2, 14.6); P.quadraticCurveTo(6.6, 13.2 - sw2, 10.4 + sw, 14.4); P.stroke();
@@ -27800,7 +27869,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     // bell sleeves with gold cuffs
     {
       // hands tucked into the sleeves, which meet in front of her
-      P.save();
+      P.save(); if (SHEER) P.globalAlpha = 0.32;
       const sl = (sd) => { P.fillStyle = sd < 0 ? RED : RED_L; P.strokeStyle = EDGE; P.lineWidth = 0.6;
         P.beginPath(); P.moveTo(sd * 3, -1.4); P.quadraticCurveTo(sd * 7.2, 0.8, sd * 6.6, 5.2); P.lineTo(sd * 0.2, 5.4); P.quadraticCurveTo(sd * 2.2, 2.4, sd * 2.4, 1.2); P.closePath(); P.fill(); P.stroke();
         P.strokeStyle = GOLD; P.lineWidth = 0.8; P.beginPath(); P.moveTo(sd * 6.6, 5.2); P.lineTo(sd * 0.2, 5.4); P.stroke(); };
@@ -27815,6 +27884,10 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       P.fillStyle = "rgba(255,255,255,0.85)"; P.beginPath(); P.arc(-0.35, 1.55, 0.22, 0, T); P.fill();
       const gl2 = P.createRadialGradient(0, 1.9, 0, 0, 1.9, 4); gl2.addColorStop(0, "rgba(255,60,80," + (0.35 * op) + ")"); gl2.addColorStop(1, "rgba(255,60,80,0)"); P.fillStyle = gl2; P.beginPath(); P.arc(0, 1.9, 4, 0, T); P.fill();
     }
+    // sheer: her stick body glows through the gauze (a soft second pass over the robe)
+    if (SHEER){ P.save(); P.globalAlpha = 0.7; P.strokeStyle = "#ffffff"; P.lineWidth = 1.3; P.shadowColor = "rgba(255,220,220,0.9)"; P.shadowBlur = 4;
+      P.beginPath(); P.moveTo(0, 5.4); P.lineTo(0, 7.6); P.lineTo(-3.6, 14.2); P.moveTo(0, 7.6); P.lineTo(3.6, 14.2);
+      P.moveTo(-1.6, 1.2); P.lineTo(-3.4, 3.2); P.lineTo(-0.8, 4.6); P.moveTo(1.6, 1.2); P.lineTo(3.4, 3.2); P.lineTo(0.8, 4.6); P.stroke(); P.restore(); }
     if (!opt.hoodOff){
     // the hood: deeper, with a gold rim round the face opening
     const hood = () => { P.beginPath(); P.moveTo(-6.6, -1.4); P.quadraticCurveTo(-8, -10.4, -2.6, -13.6);
@@ -27832,6 +27905,9 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     P.fillStyle = "#050203"; P.beginPath(); P.ellipse(0, -6.4, 4, 4.5, 0, 0, T); P.fill();
     P.strokeStyle = GOLD; P.lineWidth = 0.7; P.beginPath(); P.ellipse(0, -6.4, 4.3, 4.8, 0, 0, T); P.stroke();
     P.strokeStyle = GOLD_D; P.lineWidth = 0.3; P.beginPath(); P.ellipse(0, -6.4, 4.75, 5.25, 0, Math.PI * 1.1, Math.PI * 1.9); P.stroke();
+    // v6.14: kept inside the dark face opening, and drawn BEFORE her hair so the locks sit in front of them
+    P.save(); P.beginPath(); P.ellipse(0, -6.4, 4, 4.5, 0, 0, T); P.clip();
+    mysticSnakeEye(P, -1.2, -6.7, -1, blink, t); mysticSnakeEye(P, 1.2, -6.7, 1, blink, t); P.restore();
     // her long golden hair falling out of the hood (same as now)
     { const HAIR = "#ecc65a", LIGHT = "#fff0a6", DARK = "#b3832c";
       const lock = (sd, sway) => { const t0 = -10.4, x0 = 2.6;
@@ -27845,10 +27921,8 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       P.beginPath(); P.moveTo(-3.1, -9.3); P.quadraticCurveTo(-0.6, -11.8, 3.1, -9.6); P.quadraticCurveTo(1.6, -9.7, 0.2, -8.5); P.quadraticCurveTo(-1.6, -9.1, -3.1, -9.3); P.closePath(); P.fill(); P.stroke();
     }
     // glowing eyes
-    P.save(); P.fillStyle = "#ffe14a"; P.shadowColor = "#ffb300"; P.shadowBlur = 8;
-    P.beginPath(); P.ellipse(-1.5, -6.7, 1, 0.62 * blink, -0.12, 0, T); P.fill();
-    P.beginPath(); P.ellipse(1.5, -6.7, 1, 0.62 * blink, 0.12, 0, T); P.fill(); P.restore();
-    P.fillStyle = "rgba(255,255,255,0.9)"; P.beginPath(); P.arc(-1.2, -6.9, 0.25, 0, T); P.arc(1.8, -6.9, 0.25, 0, T); P.fill();
+    // (v6.14: her eyes are drawn before her hair, just after the face opening, so the hair sits in front of them)
+    // (v6.15: the old white eye sparkles are gone; they sat off-center and made the pupils look shrunken)
 
     }
     P.restore();
@@ -28512,6 +28586,240 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(p.x, cy, r, r * 0.55, 0, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = `rgba(255,238,180,${(0.28 + 0.32 * pulse).toFixed(3)})`; ctx.lineWidth = 1; ctx.stroke();
     ctx.restore();
+  }
+  // v6.09 MOON GODDESS FIGURE (approved mockup v5): a glowing stick figure in a sheer sequined gown of light, silver
+  // star crown, a halo of soft golden fire. Origin = her feet; ~37 units tall at s=1.
+  function drawMoonGoddessFig(P, x, y, s, t, o){
+  o = o || {};
+  P.save(); P.translate(x, y); P.scale(s, s); P.lineCap = "round"; P.lineJoin = "round";
+  const T = Math.PI * 2, bob = Math.sin(t * 1.6) * 1.2, sway = Math.sin(t * 1.1) * 0.6;
+  P.translate(0, bob);
+  // aura
+  const pul = 0.75 + 0.25 * Math.sin(t * 2.2);
+  let g = P.createRadialGradient(0, -16, 2, 0, -16, 30);
+  g.addColorStop(0, `rgba(220,230,255,${0.38 * pul})`); g.addColorStop(0.5, `rgba(170,190,255,${0.16 * pul})`); g.addColorStop(1, "rgba(150,170,255,0)");
+  P.fillStyle = g; P.beginPath(); P.arc(0, -16, 30, 0, T); P.fill();
+  // halo ring behind the head
+  // gold halo of soft fire: a misty glowing ring with little tongues of flame flickering outward from it
+  { const R = 8.2, cx = 0, cy = -27;
+    const rg = P.createRadialGradient(cx, cy, R - 2.6, cx, cy, R + 3.2);
+    rg.addColorStop(0, "rgba(255,214,120,0)"); rg.addColorStop(0.42, `rgba(255,214,120,${(0.42 + 0.14 * pul).toFixed(3)})`); rg.addColorStop(0.62, `rgba(255,190,90,${(0.22 + 0.08 * pul).toFixed(3)})`); rg.addColorStop(1, "rgba(255,170,70,0)");
+    P.fillStyle = rg; P.beginPath(); P.arc(cx, cy, R + 3.2, 0, T); P.fill();
+    const N = 22;
+    for (let k = 0; k < N; k++){
+      const a = k / N * T + Math.sin(t * 0.7 + k) * 0.05, fl = 0.55 + 0.45 * Math.sin(t * 5.3 + k * 2.1) * Math.sin(t * 3.1 + k * 1.3);
+      const len = 1.6 + 2.2 * Math.max(0.15, fl), wdt = 0.75, bx = cx + Math.cos(a) * (R - 0.3), by = cy + Math.sin(a) * (R - 0.3);
+      const tx = cx + Math.cos(a + 0.12) * (R + len), ty = cy + Math.sin(a + 0.12) * (R + len) - len * 0.25;   // tongues lean a little, like rising fire
+      const nx = -Math.sin(a), ny = Math.cos(a);
+      const fg = P.createLinearGradient(bx, by, tx, ty); fg.addColorStop(0, "rgba(255,236,170,0.55)"); fg.addColorStop(0.5, "rgba(255,196,96,0.3)"); fg.addColorStop(1, "rgba(255,160,60,0)");
+      P.fillStyle = fg; P.beginPath(); P.moveTo(bx + nx * wdt, by + ny * wdt); P.quadraticCurveTo((bx + tx) / 2 + nx * wdt * 0.9, (by + ty) / 2 + ny * wdt * 0.9, tx, ty);
+      P.quadraticCurveTo((bx + tx) / 2 - nx * wdt * 0.9, (by + ty) / 2 - ny * wdt * 0.9, bx - nx * wdt, by - ny * wdt); P.closePath(); P.fill(); }
+    P.strokeStyle = `rgba(255,240,190,${(0.28 * pul).toFixed(3)})`; P.lineWidth = 0.5; P.beginPath(); P.arc(cx, cy, R, 0, T); P.stroke(); }   // faint bright core
+  // long silver hair behind (simple, smooth, flowing to the waist)
+  { const hg = P.createLinearGradient(0, -33, 0, -8); hg.addColorStop(0, "#f4f6ff"); hg.addColorStop(0.6, "#cfd6f2"); hg.addColorStop(1, "rgba(200,208,240,0)");
+    P.fillStyle = hg; P.beginPath(); P.moveTo(-5.2, -29);
+    P.bezierCurveTo(-8.6, -24, -8.4 + sway, -16, -9.6 + sway, -9); P.quadraticCurveTo(-6, -11, -4.4, -18);
+    P.lineTo(4.4, -18); P.quadraticCurveTo(6, -11, 9.6 + sway, -9); P.bezierCurveTo(8.4 + sway, -16, 8.6, -24, 5.2, -29);
+    P.quadraticCurveTo(0, -35.2, -5.2, -29); P.closePath(); P.fill(); }
+  // her stick body, seen through the sheer gown: spine and two legs, toes pointed (she floats)
+  { const lg = Math.sin(t * 1.3) * 0.5;
+    P.save(); P.shadowColor = "rgba(220,230,255,0.9)"; P.shadowBlur = 4; P.strokeStyle = "rgba(255,255,255,0.85)"; P.lineWidth = 1.7;
+    P.beginPath(); P.moveTo(0, -20.5); P.lineTo(0, -10.5); P.stroke();                                     // spine
+    P.beginPath(); P.moveTo(0, -10.5); P.lineTo(-2.4 + lg, -1.6); P.moveTo(0, -10.5); P.lineTo(2.4 + lg, -1.6); P.stroke();   // straight legs, like every stick figure
+    P.restore(); }
+  // midnight-blue underskirt (a deep colour under the silver, so the gold sequins pop), sheer enough to show her legs
+  { const ug = P.createLinearGradient(0, -14, 0, 1); ug.addColorStop(0, "rgba(30,40,110,0)"); ug.addColorStop(0.5, "rgba(34,44,120,0.38)"); ug.addColorStop(1, "rgba(22,28,90,0.62)");
+    P.fillStyle = ug; P.beginPath(); P.moveTo(-3.6, -15); P.bezierCurveTo(-6, -10, -9.6 + sway, -4, -10.4 + sway, 0.6); P.lineTo(10.4 + sway, 0.6); P.bezierCurveTo(9.6 + sway, -4, 6, -10, 3.6, -15); P.closePath(); P.fill(); }
+  // gown of light: bell shape from the shoulders, SHEER (her stick body shows through), wavy hem
+  { const gg = P.createLinearGradient(0, -21, 0, 1); gg.addColorStop(0, "rgba(250,251,255,0.62)"); gg.addColorStop(0.45, "rgba(214,222,255,0.38)"); gg.addColorStop(1, "rgba(190,200,255,0.06)");
+    P.fillStyle = gg; P.beginPath(); P.moveTo(-3, -21);
+    P.bezierCurveTo(-4, -14, -9 + sway, -6, -11 + sway, 0.5);
+    for (let i = 0; i <= 8; i++){ const u = i / 8, xx = -11 + sway + u * 22, yy = 0.5 + Math.sin(u * 9 + t * 2.4) * 0.9; P.lineTo(xx, yy); }
+    P.bezierCurveTo(9 + sway, -6, 4, -14, 3, -21); P.closePath(); P.fill();
+    // soft folds
+    P.strokeStyle = "rgba(170,180,240,0.35)"; P.lineWidth = 0.45;
+    [-4, 0, 4].forEach((fx, k) => { P.beginPath(); P.moveTo(fx * 0.3, -17); P.quadraticCurveTo(fx * 0.9 + sway * 0.5, -8, fx * 1.9 + sway, 0); P.stroke(); });
+    // pearly iridescent sheen sweeping across the gown
+    { const ir = P.createLinearGradient(-11, -20, 11, 0), sh = (Math.sin(t * 0.9) + 1) / 2;
+      ir.addColorStop(0, "rgba(255,200,240,0)"); ir.addColorStop(Math.max(0.05, sh * 0.8), "rgba(200,235,255,0.22)"); ir.addColorStop(Math.min(0.95, sh * 0.8 + 0.15), "rgba(255,215,245,0.16)"); ir.addColorStop(1, "rgba(255,200,240,0)");
+      P.fillStyle = ir; P.beginPath(); P.moveTo(-3, -21); P.bezierCurveTo(-4, -14, -9 + sway, -6, -11 + sway, 0.5); P.lineTo(11 + sway, 0.5); P.bezierCurveTo(9 + sway, -6, 4, -14, 3, -21); P.closePath(); P.fill(); }
+    // gold trim along the hem
+    P.strokeStyle = "rgba(255,226,140,0.85)"; P.lineWidth = 0.55; P.beginPath();
+    for (let i = 0; i <= 16; i++){ const u = i / 16, xx = -11 + sway + u * 22, yy = 0.5 + Math.sin(u * 9 + t * 2.4) * 0.9; i ? P.lineTo(xx, yy) : P.moveTo(xx, yy); } P.stroke();
+    // tiny embroidered stars twinkling across the skirt (a little constellation)
+    [[-6, -4], [-3, -7.5], [1, -3], [4.5, -6.5], [7, -2.5], [-1.5, -11], [3, -11.5]].forEach(([sx, sy], k) => {
+      const tw = 0.5 + 0.5 * Math.sin(t * 3 + k * 1.7), r = 0.55 + 0.35 * tw; P.fillStyle = `rgba(255,244,200,${(0.45 + 0.5 * tw).toFixed(3)})`;
+      P.beginPath(); for (let j = 0; j < 8; j++){ const a = j * Math.PI / 4, rr = j % 2 ? r * 0.35 : r; P.lineTo(sx + sway * (sy + 21) / 22 + Math.cos(a) * rr, sy + Math.sin(a) * rr); } P.closePath(); P.fill(); });
+    // sash of moonlight at the waist, with a little moonstone clasp
+    P.strokeStyle = "rgba(255,236,170,0.9)"; P.lineWidth = 0.8; P.beginPath(); P.moveTo(-3.8, -15.5); P.quadraticCurveTo(0, -14.4, 3.8, -15.5); P.stroke();
+    { const mg = P.createRadialGradient(-0.2, -15.2, 0, 0, -15, 1); mg.addColorStop(0, "#ffffff"); mg.addColorStop(1, "#a9c4ff"); P.fillStyle = mg; P.beginPath(); P.arc(0, -15, 0.85, 0, T); P.fill(); } }
+  // SEQUINS: gold and silver, packed on the bodice and scattering down the skirt like a galaxy; each one catches
+  // the light in turn (a quick bright flash)
+  { let seed = 7; const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
+    for (let i = 0; i < 130; i++){
+      const v = Math.pow(rnd(), 1.6), y0 = -20 + v * 20.5, half = 3.2 + (y0 + 20) * 0.38, xx = (rnd() * 2 - 1) * half * 0.94 + sway * (y0 + 20) / 21, yy = y0;
+      const gold = rnd() < 0.55, flash = Math.max(0, Math.sin(t * 2.6 + i * 1.37)), lit = Math.pow(flash, 8);
+      const r = (0.34 + rnd() * 0.22) * (1 - v * 0.35);
+      P.fillStyle = gold ? `rgba(${235 + 20 * lit | 0},${190 + 50 * lit | 0},${90 + 140 * lit | 0},${(0.75 + 0.25 * lit).toFixed(3)})` : `rgba(${205 + 50 * lit | 0},${215 + 40 * lit | 0},${235 + 20 * lit | 0},${(0.7 + 0.3 * lit).toFixed(3)})`;
+      P.beginPath(); P.arc(xx, yy, r, 0, T); P.fill();
+      if (lit > 0.35){ P.strokeStyle = `rgba(255,255,255,${(lit * 0.9).toFixed(3)})`; P.lineWidth = 0.18; P.beginPath(); P.moveTo(xx - r * 3, yy); P.lineTo(xx + r * 3, yy); P.moveTo(xx, yy - r * 3); P.lineTo(xx, yy + r * 3); P.stroke(); }
+    }
+    // a gold-sequined bodice band and a scalloped gold neckline
+    P.fillStyle = "rgba(240,200,110,0.55)"; P.beginPath(); P.moveTo(-3.2, -20.4); P.quadraticCurveTo(0, -18.8, 3.2, -20.4); P.lineTo(3.9, -15.6); P.quadraticCurveTo(0, -14.6, -3.9, -15.6); P.closePath(); P.fill();
+    P.strokeStyle = "rgba(255,232,150,0.95)"; P.lineWidth = 0.4; P.beginPath();
+    for (let k = 0; k <= 6; k++){ const xx = -3.2 + k * (6.4 / 6); k ? P.quadraticCurveTo(xx - 0.53, -19.2, xx, -20.2) : P.moveTo(xx, -20.2); } P.stroke(); }
+  // sparkles drifting off the hem
+  for (let i = 0; i < 7; i++){ const ph = (t * 0.6 + i / 7) % 1, sx = -9 + i * 3 + Math.sin(t + i) * 1.5, sy = 0 - ph * 10;
+    P.fillStyle = `rgba(255,255,255,${(0.9 * (1 - ph)).toFixed(3)})`; P.beginPath(); P.arc(sx, sy, 0.55 * (1 - ph) + 0.15, 0, T); P.fill(); }
+  // arms (stick style): both reach forward, offering
+  const reach = o.offer ? 1 : 0.4;
+  P.save(); P.shadowColor = "rgba(220,230,255,0.9)"; P.shadowBlur = 4; P.strokeStyle = "#ffffff"; P.lineWidth = 1.7;
+  [-1, 1].forEach(sd => { const ex = sd * 6.2, ey = -15.6, hx = sd * (8.6 - reach * 1.2), hy = -16.8 - reach * 1.6;   // elbow out, forearm up toward the stick
+    P.beginPath(); P.moveTo(sd * 1.8, -20); P.lineTo(ex, ey); P.lineTo(hx, hy); P.stroke();
+    P.fillStyle = "#ffffff"; P.beginPath(); P.arc(hx, hy, 0.9, 0, T); P.fill();
+    P.strokeStyle = "rgba(255,226,140,0.95)"; P.lineWidth = 0.5; P.beginPath(); P.arc(sd * 7.6, -16.2, 0.9, 0, T); P.stroke(); P.strokeStyle = "#ffffff"; P.lineWidth = 1.7; });   // gold bangle on each forearm
+  P.restore();
+  // neck
+  P.beginPath(); P.moveTo(0, -22.5); P.lineTo(0, -20.5); P.stroke();
+  // head: the classic stick-figure ring, glowing
+  P.save(); P.shadowColor = "rgba(210,220,255,0.9)"; P.shadowBlur = 6;
+  P.fillStyle = "rgba(235,240,255,0.18)"; P.beginPath(); P.arc(0, -27, 4.8, 0, T); P.fill();
+  P.strokeStyle = "#ffffff"; P.lineWidth = 1.5; P.beginPath(); P.arc(0, -27, 4.8, 0, T); P.stroke(); P.restore();
+  // serene closed eyes and a small smile
+  P.strokeStyle = "rgba(120,130,190,0.9)"; P.lineWidth = 0.45;
+  P.beginPath(); P.arc(-1.7, -27.6, 0.9, 0.15 * Math.PI, 0.85 * Math.PI); P.stroke();
+  P.beginPath(); P.arc(1.7, -27.6, 0.9, 0.15 * Math.PI, 0.85 * Math.PI); P.stroke();
+  P.beginPath(); P.arc(0, -26.1, 1.3, 0.2 * Math.PI, 0.8 * Math.PI); P.stroke();
+  // hair framing the face (two soft locks over the shoulders)
+  P.fillStyle = "rgba(236,240,255,0.9)";
+  [-1, 1].forEach(sd => { P.beginPath(); P.moveTo(sd * 3.6, -30.4); P.quadraticCurveTo(sd * 6.4, -27, sd * 5.2 + sway * 0.3, -19.5); P.quadraticCurveTo(sd * 4.2, -24, sd * 3.2, -28.5); P.closePath(); P.fill(); });
+  // a moonstone necklace
+  P.strokeStyle = "rgba(255,230,160,0.8)"; P.lineWidth = 0.4; P.beginPath(); P.arc(0, -22.2, 2.4, 0.15 * Math.PI, 0.85 * Math.PI); P.stroke();
+  { const ng = P.createRadialGradient(-0.2, -19.9, 0, 0, -19.8, 0.9); ng.addColorStop(0, "#ffffff"); ng.addColorStop(1, "#9fc0ff"); P.fillStyle = ng; P.beginPath(); P.arc(0, -19.8, 0.8, 0, T); P.fill(); }
+  // silver star crown: a thin silver band with five stars rising from it, the middle one tallest, two moonstones
+  { const star = (cx, cy, r, rot) => { P.beginPath(); for (let k = 0; k < 10; k++){ const a = rot + k * Math.PI / 5 - Math.PI / 2, rr = k % 2 ? r * 0.42 : r; P.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr); } P.closePath(); };
+    P.save(); P.shadowColor = "rgba(225,235,255,0.95)"; P.shadowBlur = 4;
+    P.strokeStyle = "#e6ebf5"; P.lineWidth = 0.6; P.beginPath(); P.arc(0, -27, 5.4, 1.12 * Math.PI, 1.88 * Math.PI); P.stroke();
+    [[-4.1, -30.9, 1.0], [-2.2, -32.6, 1.25], [0, -33.6, 1.7], [2.2, -32.6, 1.25], [4.1, -30.9, 1.0]].forEach(([x, y, r], k) => {
+      const sg = P.createLinearGradient(x - r, y - r, x + r, y + r); sg.addColorStop(0, "#ffffff"); sg.addColorStop(0.5, "#d9dfec"); sg.addColorStop(1, "#9aa6bf");
+      star(x, y, r, 0); P.fillStyle = sg; P.fill(); P.strokeStyle = "rgba(120,130,160,0.6)"; P.lineWidth = 0.15; P.stroke(); });
+    P.restore();
+    [[-3.2, -31.6], [3.2, -31.6]].forEach(([x, y]) => { P.fillStyle = "#a9c8ff"; P.beginPath(); P.arc(x, y + 0.9, 0.42, 0, T); P.fill(); });
+    const tw = Math.pow(Math.max(0, Math.sin(t * 2.2)), 6);   // a glint on the big star now and then
+    if (tw > 0.05){ P.strokeStyle = `rgba(255,255,255,${(tw * 0.9).toFixed(3)})`; P.lineWidth = 0.2; P.beginPath(); P.moveTo(-3.5, -33.6); P.lineTo(3.5, -33.6); P.moveTo(0, -37); P.lineTo(0, -30.2); P.stroke(); } }
+  // the moon stick in her hands
+  if (o.offer){ P.save(); P.translate(0, -17.6 + Math.sin(t * 2) * 0.6); P.rotate(-0.12);
+    const L = 9.4, W = 0.85;
+    P.fillStyle = "rgba(255,215,90,0.18)"; P.beginPath(); P.ellipse(0, 0, L + 2.5, 3, 0, 0, T); P.fill();   // soft glow around it
+    const sg = P.createLinearGradient(0, -W, 0, W); sg.addColorStop(0, "#fff3b0"); sg.addColorStop(0.45, "#f2c23a"); sg.addColorStop(1, "#a8740f");
+    P.fillStyle = sg; P.strokeStyle = "#7a520a"; P.lineWidth = 0.25;
+    P.beginPath(); P.moveTo(-L, -W * 0.8); P.lineTo(L, -W); P.arc(L, 0, W, -Math.PI / 2, Math.PI / 2); P.lineTo(-L, W * 0.8); P.arc(-L, 0, W * 0.8, Math.PI / 2, -Math.PI / 2); P.closePath(); P.fill(); P.stroke();
+    P.strokeStyle = "rgba(255,255,240,0.85)"; P.lineWidth = 0.28; P.beginPath(); P.moveTo(-L + 1, -W * 0.45); P.lineTo(L - 1, -W * 0.5); P.stroke();   // shine
+    P.strokeStyle = "rgba(122,82,10,0.7)"; P.lineWidth = 0.22; [-4.5, 1.5, 6].forEach(kx => { P.beginPath(); P.moveTo(kx, -W * 0.85); P.quadraticCurveTo(kx + 0.5, 0, kx, W * 0.85); P.stroke(); });   // little knots
+    for (let k = 0; k < 3; k++){ const ph = (t * 0.8 + k / 3) % 1, sx = -L + ph * 2 * L, sy = -1.6 - Math.sin(ph * Math.PI) * 1.6; P.fillStyle = `rgba(255,250,210,${(Math.sin(ph * Math.PI)).toFixed(3)})`; P.beginPath(); P.arc(sx, sy, 0.35, 0, T); P.fill(); }
+    P.restore(); }
+  P.restore();
+  }
+  function drawMoonbeam(P, x, top, bottom, t, a){
+  P.save(); P.globalAlpha = a == null ? 1 : a;
+  const w0 = 6, w1 = 22, pul = 0.8 + 0.2 * Math.sin(t * 2);
+  const g = P.createLinearGradient(0, top, 0, bottom); g.addColorStop(0, `rgba(220,230,255,${0.05 * pul})`); g.addColorStop(1, `rgba(220,230,255,${0.28 * pul})`);
+  P.fillStyle = g; P.beginPath(); P.moveTo(x - w0, top); P.lineTo(x + w0, top); P.lineTo(x + w1, bottom); P.lineTo(x - w1, bottom); P.closePath(); P.fill();
+  P.fillStyle = `rgba(230,236,255,${0.22 * pul})`; P.beginPath(); P.ellipse(x, bottom, w1, 4, 0, 0, Math.PI * 2); P.fill();
+  P.restore();
+  }
+
+  // v6.10 MOON GODDESS VISIT: she beams down in an open spot near the middle of the board (never on top of you or the
+  // moon), says her piece while holding the moon stick, sends it flying over to you, and rises away with her beam.
+  // One voice at a time: your answer only comes after she's gone quiet, and other chatter waits until she's left.
+  let goddessVisit = null;
+  const GV_BEAM = 900, GV_DOWN = 3600, GV_GIVE = 1300, GV_RISE = 1600;   // v6.11: the beam opens first, then she drifts down slowly
+  // v6.16: what your stick says back to the Moon Goddess (Mystic is too proud to say "ma'am")
+  function goddessReplyLine(first){
+    let sk = "classic"; try { sk = talkSkin(); } catch(_){}
+    if (sk === "mystic") return first ? ["I knew you'd say that.", "I predicted this outcome.", "Yes, yes. I foresaw the stick."][randInt(0, 2)]
+                                      : ["Again? Saw that coming too.", "Right on schedule.", "Called it."][randInt(0, 2)];
+    return first ? "Yes ma'am... one blessing is plenty." : "Thank you, Moon Lady! ...I shouldn't push my luck.";
+  }
+  function goddessVisitStart(first){
+    let best = null, bd = 1e9; const cx0 = Math.floor(GRID_W / 2), cy0 = Math.floor(GRID_H / 2);
+    for (let y = 5; y <= GRID_H - 3; y++) for (let x = 3; x <= GRID_W - 4; x++){
+      if (Math.abs(x - game.playerX) + Math.abs(y - game.playerY) < 5 || Math.abs(x - game.holeX) + Math.abs(y - game.holeY) < 3 || nsCowBlocks(x, y) || nsCowBlocks(x - 1, y) || nsCowBlocks(x + 1, y)) continue;
+      if (moon && Math.abs(x - moon.x) + Math.abs(y - moon.y) < 4) continue;
+      const d = Math.abs(x - cx0) + Math.abs(y - cy0) + Math.random() * 2; if (d < bd){ bd = d; best = { x, y }; } }
+    if (!best) best = { x: cx0, y: cy0 };
+    const line = first ? "Take this stick as a gift... and beware the crescent moon." : ["Take this stick as a gift.", "A gift for you, little stick.", "Take it, and carry it home."][randInt(0, 2)];
+    const talkMs = Math.max(3000, line.length * 60);
+    goddessVisit = { t0: performance.now(), x: best.x, y: best.y, line, talkMs, level: game.level, replied: false, first };
+    try { talk.bubble = null; } catch(_){}
+    try { [660, 880, 1100, 1320, 1760].forEach((f, k) => setTimeout(() => beep(f, 0.35, "sine", 0.045), 200 + k * 420)); } catch(_){}   // slow rising chimes as she comes down
+  }
+  function goddessVisitDraw(){
+    const V = goddessVisit; if (!V) return;
+    if (V.level !== game.level || currentLevelTheme().name !== "Night Stick"){ goddessVisit = null; return; }
+    const now = performance.now(), el = now - V.t0;
+    const talkEnd = GV_DOWN + V.talkMs, giveEnd = talkEnd + GV_GIVE, end = giveEnd + GV_RISE;
+    if (el > end){ goddessVisit = null; return; }
+    // nobody else talks over her: hold back your stick's chatter until she has left
+    try { if (!V.replied){ talk.lastAt = now; if (talk.bubble && !talk.bubble.goddessReply) talk.bubble = null; } } catch(_){}
+    if (!V.replied && el > giveEnd - 150){ V.replied = true;
+      try { talk.bubble = { text: goddessReplyLine(V.first), t0: now, dur: 2600, goddessReply: true }; talk.lastAt = now; talkSound(); } catch(_){} }
+    const t = el / 1000, fx = (V.x + 0.5) * TILE, groundY = (V.y + 0.5) * TILE + 11;
+    let fy = groundY, a = 1, beamBottom = groundY;
+    if (el < GV_DOWN){
+      // the beam opens on an empty spot, then she appears high in it and drifts slowly down, easing to a gentle landing
+      const k = Math.max(0, (el - GV_BEAM) / (GV_DOWN - GV_BEAM)), e = k < 1 ? 1 - Math.pow(1 - k, 2.4) : 1;
+      fy = groundY - (1 - e) * TILE * 6.5; a = el < GV_BEAM ? 0 : Math.min(1, k * 2.2);
+      // a shimmer of falling sparkles down the beam while she descends
+      if (el > 200){ ctx.save(); for (let i = 0; i < 14; i++){ const ph = ((el / 1000) * 0.55 + i / 14) % 1, sx = fx + Math.sin(i * 2.7 + el / 400) * (5 + ph * 14), sy = ph * groundY;
+        ctx.fillStyle = `rgba(240,244,255,${(0.75 * Math.sin(ph * Math.PI) * Math.min(1, el / 800)).toFixed(3)})`; ctx.beginPath(); ctx.arc(sx, sy, 0.7 + (i % 3) * 0.35, 0, Math.PI * 2); ctx.fill(); } ctx.restore(); }
+      // a soft bloom on the ground where she'll land
+      ctx.save(); const bl = Math.min(1, el / GV_BEAM) * (0.5 + 0.5 * k), bgx = ctx.createRadialGradient(fx, groundY, 0, fx, groundY, TILE * 1.4);
+      bgx.addColorStop(0, `rgba(230,236,255,${(0.35 * bl).toFixed(3)})`); bgx.addColorStop(1, "rgba(230,236,255,0)"); ctx.fillStyle = bgx; ctx.beginPath(); ctx.ellipse(fx, groundY, TILE * 1.4, TILE * 0.5, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+    }
+    else if (el > giveEnd){ const k = (el - giveEnd) / GV_RISE, e = k * k; fy = groundY - e * TILE * 7; a = 1 - k; beamBottom = groundY - e * groundY; }
+    const beamA = el < GV_DOWN ? Math.min(1, el / GV_BEAM) : el > giveEnd ? Math.max(0, 1 - (el - giveEnd) / GV_RISE) : 1;
+    const holding = el < talkEnd + 120;
+    ctx.save();
+    if (beamBottom > 2) drawMoonbeam(ctx, fx, 0, beamBottom, t, beamA);   // the beam pulls back up into the sky with her
+    ctx.globalAlpha = a;
+    drawMoonGoddessFig(ctx, fx, fy, 1.45, t, { offer: holding });
+    ctx.restore();
+    // after she speaks, the stick sails across the board to you
+    if (!holding && el < giveEnd){
+      const k = Math.min(1, (el - talkEnd - 120) / (GV_GIVE - 120)), e = k * k * (3 - 2 * k);
+      const ax = fx, ay = fy - 17.6 * 1.45, bx = (game.playerX + 0.5) * TILE, by = (game.playerY + 0.5) * TILE - 35;
+      const x = ax + (bx - ax) * e, y = ay + (by - ay) * e - Math.sin(e * Math.PI) * TILE * 2.2;
+      ctx.save();
+      for (let i = 1; i <= 6; i++){ const e2 = Math.max(0, e - i * 0.035), x2 = ax + (bx - ax) * e2, y2 = ay + (by - ay) * e2 - Math.sin(e2 * Math.PI) * TILE * 2.2;   // sparkle trail
+        ctx.fillStyle = `rgba(255,236,160,${(0.5 * (1 - i / 7)).toFixed(3)})`; ctx.beginPath(); ctx.arc(x2, y2, 2.2 - i * 0.25, 0, Math.PI * 2); ctx.fill(); }
+      ctx.translate(x, y); ctx.rotate(-0.12 + e * Math.PI * 2 + e * 0.12); ctx.scale(1.45, 1.45);
+      const L = 9.4, W = 0.85, sg = ctx.createLinearGradient(0, -W, 0, W); sg.addColorStop(0, "#fff3b0"); sg.addColorStop(0.45, "#f2c23a"); sg.addColorStop(1, "#a8740f");
+      ctx.fillStyle = "rgba(255,215,90,0.22)"; ctx.beginPath(); ctx.ellipse(0, 0, L + 2.5, 3, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = sg; ctx.strokeStyle = "#7a520a"; ctx.lineWidth = 0.25; ctx.beginPath(); ctx.roundRect(-L, -W, L * 2, W * 2, W); ctx.fill(); ctx.stroke();
+      ctx.restore();
+    }
+    // her words, in a soft silver bubble above her head (gone before the stick flies)
+    if (el > GV_DOWN + 250 && el < talkEnd + 250){
+      const ba = Math.min(1, (el - GV_DOWN - 250) / 300) * Math.min(1, (talkEnd + 250 - el) / 300);
+      ctx.save(); ctx.globalAlpha = ba; ctx.font = "italic 600 11px Georgia, serif";
+      const maxW = 180, words = V.line.split(" "), lines = []; let cur = "";
+      words.forEach(w => { const tryL = cur ? cur + " " + w : w; if (ctx.measureText(tryL).width > maxW && cur){ lines.push(cur); cur = w; } else cur = tryL; }); if (cur) lines.push(cur);
+      const lh = 14, bw = Math.max(...lines.map(l => ctx.measureText(l).width)) + 18, bh = lines.length * lh + 12;
+      let bx = fx - bw / 2, by = fy - 1.45 * 40 - bh - 8;
+      const below = by < 4;
+      if (below) by = groundY + 12;
+      bx = Math.max(4, Math.min(GRID_W * TILE - bw - 4, bx));
+      const bg = ctx.createLinearGradient(0, by, 0, by + bh); bg.addColorStop(0, "rgba(246,248,255,0.97)"); bg.addColorStop(1, "rgba(226,232,252,0.97)");
+      ctx.shadowColor = "rgba(200,210,255,0.8)"; ctx.shadowBlur = 10; ctx.fillStyle = bg; ctx.strokeStyle = "rgba(214,178,90,0.9)"; ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, 9); ctx.fill(); ctx.shadowBlur = 0; ctx.stroke();
+      const tx = Math.max(bx + 12, Math.min(bx + bw - 12, fx)); ctx.fillStyle = bg; ctx.beginPath();
+      if (below){ ctx.moveTo(tx - 6, by + 1); ctx.lineTo(tx, by - 8); ctx.lineTo(tx + 6, by + 1); } else { ctx.moveTo(tx - 6, by + bh - 1); ctx.lineTo(tx, by + bh + 8); ctx.lineTo(tx + 6, by + bh - 1); }
+      ctx.fill();
+      ctx.fillStyle = "#3b3f6b"; ctx.textAlign = "center"; ctx.textBaseline = "top";
+      lines.forEach((l, i) => ctx.fillText(l, bx + bw / 2, by + 7 + i * lh));
+      ctx.restore();
+    }
   }
   function drawSargeParkedTank(){
     if (!sargeParked()) return;
@@ -29679,9 +29987,8 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
         ctx.save(); ctx.strokeStyle = strokeBase; ctx.lineWidth = 2;
         ctx.beginPath(); ctx.arc(0, -6.5, 5, 0, Math.PI * 2); ctx.stroke();
         mysticHair(true, sw, sw2);
-        ctx.fillStyle = "#ffd21f"; ctx.shadowColor = "#ffb300"; ctx.shadowBlur = 7;
-        ctx.beginPath(); ctx.ellipse(-1.45, -6.6, 0.95, 0.6 * blink, -0.12, 0, Math.PI * 2); ctx.fill();
-        ctx.beginPath(); ctx.ellipse(1.45, -6.6, 0.95, 0.6 * blink, 0.12, 0, Math.PI * 2); ctx.fill();
+        ctx.save(); ctx.beginPath(); ctx.arc(0, -6.5, 4.4, 0, Math.PI * 2); ctx.clip();
+        mysticSnakeEye(ctx, -1.45, -6.6, -1, blink, time); mysticSnakeEye(ctx, 1.45, -6.6, 1, blink, time); ctx.restore();
         ctx.restore();
       }
       if (magic > 0) mysticMagic(ctx, time, magic, true);
@@ -29690,8 +29997,8 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       if (!measuring && !talkZooming){
         const now = performance.now();
         if (!fxNoSmooth && (mysticIdle.x !== game.playerX || mysticIdle.y !== game.playerY)){ mysticIdle.x = game.playerX; mysticIdle.y = game.playerY; mysticIdle.since = now; }
-        const GP = fxNoSmooth ? 13 : 28, gp = time % GP, g0 = GP - 4;   // v5.34: every 13 s in the picker, every 28 s on the board
-        if (gp > g0 && gp < g0 + 1.7 && (fxNoSmooth || now - mysticIdle.since > 1800 + (gp - g0) * 1000)) mysticGhost(ctx, time, (gp - g0) / 1.7, Math.floor(time / GP) % 2 ? 1 : -1);
+        const GP = fxNoSmooth ? 11 : 16, gp = time % GP, g0 = GP - 4;   // v6.13: every 11 s in the picker, every 16 s on the board (was 28)
+        if (gp > g0 && gp < g0 + 1.7 && (fxNoSmooth || now - mysticIdle.since > 900 + (gp - g0) * 1000)) mysticGhost(ctx, time, (gp - g0) / 1.7, Math.floor(time / GP) % 2 ? 1 : -1);
       }
     };
 
@@ -31618,13 +31925,14 @@ ctx.restore();
     if (theme.name === "Sky Stick") drawSkyPlaneLayer();   // v3.81: same for the plane (you stand on top of it)
     drawPlayerCharred();   // v5.23: blackened for a moment after a lightning hit
     try { sargeTankAssist(); } catch(_){}   // v6.03
+    try { goddessVisitDraw(); } catch(e){ console.warn(e); }   // v6.09
     if (theme.name === "Sparkle Stick") spDrawFront();   // v3.39: Starlight Unicorn and the grumpy rain cloud
 
     // Banana Stick celebration confetti (after monkey win)
     drawBananaConfetti();
 
     // Draw moon stick floating above player (cash it in on Night: v4.04)
-    if (moonStick){
+    if (moonStick && !(goddessVisit && performance.now() - goddessVisit.t0 < GV_DOWN + goddessVisit.talkMs + GV_GIVE)){   // v6.10: appears over you once hers lands
       drawMoonStick();
     }
     
