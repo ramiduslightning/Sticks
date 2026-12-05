@@ -1004,7 +1004,7 @@
 
       <div class="headerBlock">
         <div class="title">
-          <div>STICKS <span class="badge">v5.88</span></div>
+          <div>STICKS <span class="badge">v5.89</span></div>
           <div class="titleBtns">
             <button id="btnSkipLevel" class="btn-mini" aria-label="Skip to Level" title="Skip to Level" style="background:linear-gradient(180deg,#3aa7ff,#2d8ccc); color:#fff;">Level</button>
             <button class="btn-info btn-mini" id="btnInfo" title="How to Play">Info</button>
@@ -13938,6 +13938,13 @@ function updateSpiderWebs(){
       P.font = "900 6.5px 'Arial Black', Arial, sans-serif"; P.textAlign = "center"; P.lineWidth = 1.4; P.strokeStyle = "rgba(10,40,60,0.7)"; P.strokeText("x75", px + 17, py - 32); P.fillStyle = "#ffd76a"; P.fillText("x75", px + 17, py - 32);
       P.restore();
   }
+  // v5.89: can this browser blur on a canvas? (Chrome/Edge/Firefox yes; Safari on iPhone/iPad/Mac no)
+  let _cfOK = null;
+  function canvasFilterOK(){
+    if (window.__forceNoFilter) return false;
+    if (_cfOK === null){ try { const c = document.createElement("canvas").getContext("2d"); _cfOK = typeof c.filter === "string" && ((c.filter = "blur(1px)"), c.filter === "blur(1px)"); } catch(_){ _cfOK = false; } }
+    return _cfOK;
+  }
   function drawAtlantis(P, tx, ty, tw, th, t, o){
     const slot = (o && o.slot) || "board", LY = _atlLayers[slot] || (_atlLayers[slot] = { L: null, M: null, key: "", mT: -9, sT: -9, sKey: "" });
     const X = tx * ATL_T, Y = ty * ATL_T, W = tw * ATL_T, H = th * ATL_T, m = P.getTransform(), pad = 10;
@@ -13951,7 +13958,15 @@ function updateSpiderWebs(){
     if (LY.key !== key){   // the soft edge only needs building when the size or place changes
       LY.key = key; LY.mT = t;
       mc.setTransform(1, 0, 0, 1, 0, 0); mc.filter = "none"; mc.clearRect(0, 0, bw, bh);
-      mc.setTransform(m.a, 0, 0, m.d, m.e - bx, m.f - by); mc.filter = "blur(" + (3.5 * ((o && o.feather) || 1) * m.a).toFixed(1) + "px)"; mc.fillStyle = "#fff"; atlBlob(mc, X, Y, W, H, 0, 0.99); mc.fill(); mc.filter = "none";
+      const blurPx = 3.5 * ((o && o.feather) || 1) * m.a;
+      if (canvasFilterOK()){ mc.setTransform(m.a, 0, 0, m.d, m.e - bx, m.f - by); mc.filter = "blur(" + blurPx.toFixed(1) + "px)"; mc.fillStyle = "#fff"; atlBlob(mc, X, Y, W, H, 0, 0.99); mc.fill(); mc.filter = "none"; }
+      else {   // v5.89: Safari / iPhone has no canvas blur filter, so the soft edge came out hard (a "bubble"). Feather it with a blurred shadow instead:
+        // draw the shape far off to the side and let only its shadow (which phones do blur) land in place.
+        const OFF = bw + blurPx * 4 + 50;
+        mc.setTransform(m.a, 0, 0, m.d, m.e - bx - OFF, m.f - by);
+        mc.shadowColor = "#fff"; mc.shadowBlur = blurPx * 2; mc.shadowOffsetX = OFF; mc.shadowOffsetY = 0;
+        mc.fillStyle = "#fff"; atlBlob(mc, X, Y, W, H, 0, 0.99); mc.fill();
+        mc.shadowColor = "rgba(0,0,0,0)"; mc.shadowBlur = 0; mc.shadowOffsetX = 0; }
     }
     // the city itself moves slowly, so it's redrawn ~24 times a second and reused in between (it's the costly part)
     const sKey = key + "|" + (o && o.noStick ? 1 : 0);
