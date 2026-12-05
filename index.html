@@ -1004,7 +1004,7 @@
 
       <div class="headerBlock">
         <div class="title">
-          <div>STICKS <span class="badge">v5.89</span></div>
+          <div>STICKS <span class="badge">v5.98</span></div>
           <div class="titleBtns">
             <button id="btnSkipLevel" class="btn-mini" aria-label="Skip to Level" title="Skip to Level" style="background:linear-gradient(180deg,#3aa7ff,#2d8ccc); color:#fff;">Level</button>
             <button class="btn-info btn-mini" id="btnInfo" title="How to Play">Info</button>
@@ -10124,7 +10124,7 @@ function initWildHorse(){
           if (s.t % 90 === 0) setHud("HANDS FULL! DROP ONE FOR BIGFOOT'S GIFT");
         } else {
           game.carry.push({ color: "#ffd700", value: BIGFOOT_VALUE, bigfoot: true, fromPeak: true });
-          B.given = true; s.given = true; s.phase = "leave"; s.t = 0; s.bubbleT = 150;
+          B.given = true; s.given = true; s.phase = "leave"; s.t = 0; s.bubbleT = 0;   // v5.92: he sticks around and waves a moment before he says anything
           logEvent("bonus", `🦶 Bigfoot gave you his golden stick (x${BIGFOOT_VALUE})! Lumberjacks won't come near you until you drop it off.`);
           setHud(`🦶 BIGFOOT'S STICK x${BIGFOOT_VALUE}!`);
           forestSay(`🦶 BIGFOOT'S GOLDEN STICK  x${BIGFOOT_VALUE}!`, "Lumberjacks are scared of it. The bulldozer isn't!", 5);
@@ -10142,8 +10142,9 @@ function initWildHorse(){
       return;
     }
     if (s.phase === "leave"){
+      if (s.given && s.t === 75){ s.bubbleT = 270; s.line = BIGFOOT_BYE[randInt(0, BIGFOOT_BYE.length - 1)]; }   // v5.92: then his parting words
       if (s.bubbleT) s.bubbleT--;
-      if (s.t > (s.given ? 150 : 0)) s.a = Math.max(0, s.a - 0.03);
+      if (s.t > (s.given ? 330 : 0)) s.a = Math.max(0, s.a - 0.03);
       if (s.a <= 0 && s.t > 20){ B.s = null; B.wait = randInt(20, 32) * 60; }
     }
   }
@@ -10512,16 +10513,7 @@ function initWildHorse(){
     if (s && s.phase !== "prints" && s.a > 0){
       const wave = s.given ? Math.sin(time * 6) : 0.4 + Math.sin(time * 2) * 0.2;
       drawBigfootFigure(ctx, (s.x + .5 - s.sd * 0.1) * T, (s.y + .95) * T, T * 1.9, wave, s.a);
-      if (s.given && s.bubbleT > 0){
-        const tx = (s.x + .5) * T, ty = (s.y - 1.6) * T;
-        ctx.save(); ctx.globalAlpha = Math.min(1, s.bubbleT / 30);
-        ctx.fillStyle = "rgba(255,255,255,0.97)"; ctx.strokeStyle = "#3d2f1f"; ctx.lineWidth = 1.5;
-        ctx.beginPath(); ctx.roundRect(tx - 48, ty - 15, 96, 30, 7); ctx.fill(); ctx.stroke();
-        ctx.beginPath(); ctx.moveTo(tx - 5, ty + 14); ctx.lineTo(tx, ty + 22); ctx.lineTo(tx + 5, ty + 14); ctx.fill();
-        ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillStyle = "#222"; ctx.font = "bold 13px Arial"; ctx.fillText("HRRMM!", tx, ty - 5);
-        ctx.fillStyle = "#4b5563"; ctx.font = "italic bold 9px Arial"; ctx.fillText("(take good care of it)", tx, ty + 8);
-        ctx.restore();
-      }
+      // (v5.91: his "HRRMM!" bubble is drawn in forestDrawTop, over your stick, so it's never hidden behind you)
     }
     // drifting fog (thick banks hide sticks, the hole and lumberjacks; thin wisps are just scenery)
     for (const b of F.fog){
@@ -10542,9 +10534,33 @@ function initWildHorse(){
     const d = F.dozer;
     if (d) drawBulldozer((d.px + .5) * T, (d.py + .5) * T, 1.5, d.face, d.warn, !(d.pause > 0), d.dir);   // v5.19: bigger than the lumberjacks
   }
+  const BIGFOOT_BYE = [["HRRMM!", "(take good care of it)"], ["HRRMM...", "(don't tell anyone I'm real)"], ["HRRMM.", "(shh... you never saw me)"]];
   function forestDrawTop(){
     if (!isForest()) return;
     const F = forest;
+    // v5.91: Bigfoot's "HRRMM!" when he hands you the golden stick. Drawn on top of everything, and if you're standing
+    // where it would go (just above him) it moves to his other side, with its tail pointing back at him.
+    { const s = F.bf && F.bf.s, T = TILE;
+      if (s && s.given && s.bubbleT > 0){
+        const ln = s.line || BIGFOOT_BYE[0];
+        ctx.save(); ctx.font = "italic bold 9px Arial"; const W = Math.max(96, ctx.measureText(ln[1]).width + 16); ctx.restore();
+        const bx0 = (s.x + .5) * T, H = 30;
+        let tx = bx0, ty = (s.y - 1.6) * T;
+        const px = game.playerX, py = game.playerY, inWay = py <= s.y && py >= s.y - 2 && Math.abs(px - s.x) <= 2;
+        if (inWay){ const side = px <= s.x ? 1 : -1; tx = bx0 + side * (W / 2 + T * 0.9); ty = (s.y - 0.9) * T; }
+        tx = Math.max(W / 2 + 2, Math.min(GRID_W * T - W / 2 - 2, tx)); ty = Math.max(H / 2 + 2, ty);
+        ctx.save(); ctx.globalAlpha = Math.min(1, s.bubbleT / 30);
+        ctx.fillStyle = "rgba(255,255,255,0.97)"; ctx.strokeStyle = "#3d2f1f"; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.roundRect(tx - W / 2, ty - H / 2, W, H, 7); ctx.fill(); ctx.stroke();
+        // tail: down to him, or sideways toward him when the bubble sits beside him
+        ctx.beginPath();
+        if (!inWay){ ctx.moveTo(tx - 5, ty + 14); ctx.lineTo(tx, ty + 22); ctx.lineTo(tx + 5, ty + 14); }
+        else { const sd = tx > bx0 ? -1 : 1, ex = tx + sd * (W / 2 - 1); ctx.moveTo(ex, ty - 3); ctx.lineTo(ex + sd * 8, ty + 8); ctx.lineTo(ex, ty + 6); }
+        ctx.fill();
+        ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillStyle = "#222"; ctx.font = "bold 13px Arial"; ctx.fillText(ln[0], tx, ty - 5);
+        ctx.fillStyle = "#4b5563"; ctx.font = "italic bold 9px Arial"; ctx.fillText(ln[1], tx, ty + 8);
+        ctx.restore();
+      } }
     for (const p of F.pops){
       ctx.save(); ctx.globalAlpha = Math.max(0, 1 - p.t / 70); ctx.font = p.small ? "italic bold 10px Arial" : "bold 14px Arial"; ctx.textAlign = "center"; ctx.lineWidth = 3; ctx.strokeStyle = "#1a1a1a"; ctx.fillStyle = "#ffd54a";
       ctx.strokeText(p.text, p.x, p.y - p.t * 0.3); ctx.fillText(p.text, p.x, p.y - p.t * 0.3); ctx.restore();
@@ -14415,6 +14431,8 @@ function updateSpiderWebs(){
     // v5.68: within 3 squares of the golden stick the guard greets you; or walk straight onto the pedestal and take it
     if (!atl.greeted && Math.abs(newX - ATL_PED[0]) <= 3 && Math.abs(newY - ATL_PED[1]) <= 3){ atl.greeted = true; atlGreet(); }
     if (!atl.taken && !atl.give && newX === ATL_PED[0] && (newY === ATL_PED[1] || newY === ATL_PED[1] - 1)) atlGrab();   // the pedestal, or right under the floating stick
+    // v5.91: greeted earlier from a distance? walking up next to the pedestal now gets you the stick
+    else if (atl.greeted && !atl.taken && !atl.give && atlNearPed() && (!atl.greet || performance.now() - atl.greet.t0 > atl.greet.dur - 1800)) atl.give = { t0: performance.now() };
     if ((newX === ATL_EXIT[0] || newX === ATL_EXIT2[0]) && newY === ATL_EXIT[1]) atlBeam(false);
     updateUI();
     return true;
@@ -14476,7 +14494,8 @@ function updateSpiderWebs(){
   function atlGreet(){
     const fishy = (game.playerSkin || "classic") === "fish";
     let guard = fishy ? "Your Majesty! Welcome home, King of the Sea!" : ATL_GUARD_LINES[randInt(0, ATL_GUARD_LINES.length - 1)];
-    if (!atl.taken) guard += fishy ? " Please, take this stick. It's yours by right." : " Here, take this stick.";
+    if (!atl.taken) guard += atlNearPed() ? (fishy ? " Please, take this stick. It's yours by right." : " Here, take this stick.")
+                                          : (fishy ? " Come closer, Your Majesty. This stick is yours by right." : " Come closer, I have something for you.");
     const set = ATL_ARRIVE_LINES[talkSkin()] || ATL_ARRIVE_LINES.classic, reply = set[randInt(0, set.length - 1)];
     const dur = Math.max(5200, Math.min(8500, 2600 + guard.length * 55));
     atl.greet = { t0: performance.now(), guard, reply, fish: fishy, replied: false, dur };
@@ -14487,13 +14506,15 @@ function updateSpiderWebs(){
     const g = atl.greet; if (!g) return;
     const el = performance.now() - g.t0;
     // v5.60: as the guard finishes, the golden stick lifts off the pedestal and floats over to you
-    if (el > g.dur - 1800 && !atl.taken && !atl.give) atl.give = { t0: performance.now() };
+    // v5.91: he only hands it over once you've come up close (next to the pedestal); from farther off he just says hello
+    if (el > g.dur - 1800 && !atl.taken && !atl.give && atlNearPed()) atl.give = { t0: performance.now() };
     if (atl.give && performance.now() - atl.give.t0 > 1100){ atl.give = null; atlGrab(); }
     if (el < g.dur + 300) talk.lastAt = performance.now();   // nothing else chatters over the guard
     if (el > g.dur + 300 && !g.replied){ g.replied = true;
       if (!talk.cut){ talk.bubble = { text: g.reply, t0: performance.now(), dur: 4200 }; talk.lastAt = performance.now(); try { talkSound(); } catch(_){} } }
     if (el > g.dur + 4800) atl.greet = null;
   }
+  function atlNearPed(){ return Math.max(Math.abs(game.playerX - ATL_PED[0]), Math.abs(game.playerY - ATL_PED[1])) <= 1; }
   function atlGrab(){
     atl.taken = true;
     game.carry.push({ color: "#ffd76a", value: ATL_VALUE, atlantis: true });
@@ -14559,7 +14580,7 @@ function updateSpiderWebs(){
   function atlMerStick(P, x, y, dir, t, o){
     o = o || {}; const T = Math.PI * 2, s = o.s || 1, col = o.col || "#bff3ec";
     P.save(); P.translate(x, y); P.scale(dir * s, s); P.lineCap = "round"; P.lineJoin = "round";
-    if (o.bow) P.rotate(0.35 * o.bow);
+    if (o.bow) P.rotate(0.14 * o.bow);   // v5.91: a respectful dip, not a big lean
     if (o.swim){ atlSwimmer(P, t, o); P.restore(); return; }   // v5.61: the city's swimming citizens
     const sw = Math.sin(t * (o.swim ? 4 : 2) + (o.ph || 0));
     // tail
@@ -28605,40 +28626,106 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
         P.strokeStyle = H[0]; P.globalAlpha *= 0.5; P.lineWidth = 0.16; P.beginPath(); for (let i = 2; i <= N - 1; i++){ const q = C[i], r = Rp[i]; const x = q[0] * 0.6 + r[0] * 0.4, y = q[1] * 0.6 + r[1] * 0.4; i > 2 ? P.lineTo(x, y) : P.moveTo(x, y); } P.stroke();
         P.globalAlpha = 1;
         return C; };
-      // v5.66: the hair is one flowing mass (it reads as long hair even small): it covers the back of the head and streams
-      // back into three soft, fat tips that sway; one shine along the top; fine extras only when drawn large
-      const big = Math.abs(P.getTransform().a) > 5, w1 = Math.sin(t * 2.4 + hp) * 1.3, w2 = Math.sin(t * 2.4 + hp + 0.9) * 1.6, w3 = Math.sin(t * 2.4 + hp + 1.8) * 1.8;
-      const hm = () => { const a0 = -1.75, a1 = 0.35, R0 = 7.3, sx = Math.cos(a0) * R0, sy = -10 + Math.sin(a0) * R0;
-        P.beginPath(); P.moveTo(sx, sy);
-        P.bezierCurveTo(3, -19.2, 9, -16 + w1 * 0.3, 14.5, -9.5 + w1);              // over the top and back to the first tip
-        P.quadraticCurveTo(12, -8.2 + w1 * 0.5, 11.2, -6.6 + (w1 + w2) * 0.4);      // notch
-        P.quadraticCurveTo(14, -4.6 + w2 * 0.6, 15.2, -2.6 + w2);                   // second tip
-        P.quadraticCurveTo(12.2, -2.6 + w2 * 0.5, 10.6, -1.6 + (w2 + w3) * 0.4);   // notch
-        P.quadraticCurveTo(12, 0.6 + w3 * 0.6, 11.4, 3.2 + w3);                     // third tip
-        P.bezierCurveTo(8.4, 1.6 + w3 * 0.5, 7.6, -4.2, Math.cos(a1) * 5.9, -10 + Math.sin(a1) * 5.9);   // back up the underside to the head
-        P.arc(0, -10, 5.9, a1, a0, true); P.closePath(); };
-      { const g = P.createLinearGradient(-1, -18, 10, 3); g.addColorStop(0, H[2]); g.addColorStop(0.35, H[1]); g.addColorStop(1, H[0]);
-        hm(); P.fillStyle = g; P.fill(); P.strokeStyle = "rgba(0,0,0,0.22)"; P.lineWidth = big ? 0.12 : 0.25; P.stroke();
-        P.save(); hm(); P.clip();
-        P.strokeStyle = "rgba(0,0,0,0.2)"; P.lineWidth = big ? 0.3 : 0.5;   // two soft partings between the tips
-        P.beginPath(); P.moveTo(4, -15.5); P.quadraticCurveTo(8.5, -11, 11.2, -6.6 + (w1 + w2) * 0.4); P.stroke();
-        P.beginPath(); P.moveTo(5.5, -11.5); P.quadraticCurveTo(8.5, -6, 10.6, -1.6 + (w2 + w3) * 0.4); P.stroke();
-        P.strokeStyle = "rgba(255,255,255,0.6)"; P.lineWidth = big ? 0.45 : 0.7;   // the shine
-        P.beginPath(); P.moveTo(-0.2, -16.4); P.bezierCurveTo(3, -17.6, 7, -15.2, 11.5, -10.2 + w1 * 0.8); P.stroke();
+      // v5.93 REAL HAIR: one big, soft, voluminous mass of long crimped waves (not separate locks). It grows from a smooth
+      // crown with a parting, frames the face with a wavy front section, and floats back past the waist in the water.
+      // The edge ripples with tiny waves, the ends break into soft curls, and fine wavy strands and a sheen run through it.
+      const big = Math.abs(P.getTransform().a) > 5;
+      const mass = (spine, wfn, ph, crimpAmp, ends) => {
+        const N = 40, C = [], Lp = [], Rp = [];
+        for (let i = 0; i <= N; i++) C.push(spine(i / N));
+        for (let i = 0; i <= N; i++){ const u = i / N, q1 = C[Math.max(0, i - 1)], q2 = C[Math.min(N, i + 1)];
+          let nx = -(q2[1] - q1[1]), ny = q2[0] - q1[0]; const nl = Math.hypot(nx, ny) || 1; nx /= nl; ny /= nl;
+          const w = wfn(u), cr = crimpAmp * (0.25 + u);
+          const wl = w + cr * Math.sin(u * 30 + ph + t * 0.6) + cr * 0.4 * Math.sin(u * 71 + ph), wr = w + cr * Math.sin(u * 27 + ph * 1.7 + 1.3 - t * 0.5) + cr * 0.4 * Math.sin(u * 64 + ph * 2);
+          Lp.push([C[i][0] + nx * wl, C[i][1] + ny * wl]); Rp.push([C[i][0] - nx * wr, C[i][1] - ny * wr]); }
+        const path = () => { P.beginPath(); P.moveTo(Lp[0][0], Lp[0][1]);
+          for (let i = 1; i <= N; i++){ const m0 = Lp[i - 1], m1 = Lp[i]; P.quadraticCurveTo(m0[0], m0[1], (m0[0] + m1[0]) / 2, (m0[1] + m1[1]) / 2); }
+          // the ends: a row of soft curls instead of a point
+          const e0 = Lp[N], e1 = Rp[N], dx = C[N][0] - C[N - 2][0], dy = C[N][1] - C[N - 2][1], dl = Math.hypot(dx, dy) || 1;
+          for (let k = 0; k < ends; k++){ const f0 = k / ends, f1 = (k + 1) / ends, fm = (f0 + f1) / 2, rr = 1.1 + 0.9 * Math.abs(Math.sin(k * 2.3 + ph)) + 0.4 * Math.sin(t * 1.9 + k + ph);
+            const ax = e0[0] + (e1[0] - e0[0]) * f1, ay = e0[1] + (e1[1] - e0[1]) * f1, mx = e0[0] + (e1[0] - e0[0]) * fm + dx / dl * rr * 2, my = e0[1] + (e1[1] - e0[1]) * fm + dy / dl * rr * 2;
+            P.quadraticCurveTo(mx, my, ax, ay); }
+          for (let i = N; i >= 1; i--){ const m0 = Rp[i], m1 = Rp[i - 1]; P.quadraticCurveTo(m0[0], m0[1], (m0[0] + m1[0]) / 2, (m0[1] + m1[1]) / 2); } P.closePath(); };
+        return { C, Lp, Rp, path, N }; };
+      const paint = (M, shade) => {
+        const { C, N, path } = M;
+        const g = P.createLinearGradient(C[0][0], C[0][1] - 3, C[N][0], C[N][1]); g.addColorStop(0, H[0]); g.addColorStop(0.18, H[1]); g.addColorStop(0.7, H[1]); g.addColorStop(1, H[2]);
+        path(); P.fillStyle = g; P.fill();
+        if (shade){ P.fillStyle = shade; P.fill(); }
+        P.save(); path(); P.clip();
+        // depth: the underside of the mass is in shadow
+        { const m = C[Math.floor(N * 0.45)], r = M.Rp[Math.floor(N * 0.45)], l = M.Lp[Math.floor(N * 0.45)], gx = P.createLinearGradient(l[0], l[1], r[0], r[1]);
+          gx.addColorStop(0, "rgba(255,255,255,0.10)"); gx.addColorStop(0.5, "rgba(0,0,0,0)"); gx.addColorStop(1, "rgba(25,8,18,0.32)"); P.fillStyle = gx; P.fill(); }
+        // fine crimped strands running the length of the hair
+        const S = big ? 7 : 4; P.lineCap = "round";
+        for (let k = 0; k < S; k++){ const f = (k + 0.5) / S * 2 - 1, fr = 14 + ((k * 7) % 5) * 3.2, ofs = k * 2.9;
+          P.strokeStyle = k % 3 === 0 ? "rgba(255,255,255,0.22)" : k % 3 === 1 ? "rgba(40,14,26,0.20)" : H[2] + "55";
+          P.lineWidth = big ? 0.16 : 0.3; P.beginPath();
+          for (let i = 1; i <= N; i++){ const u = i / N, q = C[i], l = M.Lp[i], r = M.Rp[i], ff = f * (0.92 - 0.1 * u);
+            const bx = q[0] + (ff > 0 ? (l[0] - q[0]) * ff : (q[0] - r[0]) * ff), by = q[1] + (ff > 0 ? (l[1] - q[1]) * ff : (q[1] - r[1]) * ff);
+            const wv = Math.sin(u * fr + ofs + t * 0.8) * (0.35 + 0.25 * u);
+            const x = bx + wv * 0.3, y = by + wv; i > 1 ? P.lineTo(x, y) : P.moveTo(x, y); }
+          P.stroke(); }
+        // a glossy sheen band partway down
+        P.strokeStyle = "rgba(255,255,255,0.35)"; P.lineWidth = big ? 1.1 : 1.6; P.beginPath();
+        for (let i = 2; i <= N * 0.6; i++){ const q = C[i], l = M.Lp[i], x = q[0] * 0.55 + l[0] * 0.45, y = q[1] * 0.55 + l[1] * 0.45 + Math.sin(i * 0.9 + t) * 0.25; i > 2 ? P.lineTo(x, y) : P.moveTo(x, y); }
+        P.stroke(); P.restore(); };
+      const flow = (u, ph) => Math.sin(t * 2.6 + hp + ph - u * 5.2) * 3.2 * Math.pow(u, 1.1) + Math.sin(t * 1.1 + hp) * 1.6 * u;   // v5.96: a looser, livelier sway
+      // v5.97: JUST THE HEAD: a clean, glossy bob that hugs the head from a middle part and ends in a soft curl at the
+      // jaw. No long back hair. Smooth shapes, a soft shine and a few faint strands; it sways a little as she swims.
+      { const sw = Math.sin(t * 2.0 + hp) * 0.5;
+        const bob = () => { P.beginPath();
+          P.moveTo(0.6, -18.4);
+          P.bezierCurveTo(5.8, -18.6, 9.4, -15.2, 9.2, -10.2);              // over the back of the head
+          P.bezierCurveTo(9.2, -6.6, 8.4 + sw, -3.6, 9.6 + sw, -2.2);         // down to the jaw at the back
+          P.quadraticCurveTo(7.2 + sw, -1.4, 5.6 + sw * 0.6, -3.4);          // the curled-under end
+          P.bezierCurveTo(5.2, -6.6, 4.4, -9.6, 2.6, -11.6);                 // inner edge, behind the ear
+          P.bezierCurveTo(0.6, -13.4, -3.4, -13.6, -5.4, -11.4);             // soft hairline over the forehead
+          P.bezierCurveTo(-6.4, -9.8, -6.8, -6.6, -6.0 - sw * 0.6, -4.2);     // down the front by the face
+          P.quadraticCurveTo(-7.4 - sw * 0.6, -4.4, -7.8 - sw * 0.5, -6.4);   // little curl at the front
+          P.bezierCurveTo(-8.8, -12.6, -5.4, -18.2, 0.6, -18.4); P.closePath(); };
+        const g = P.createLinearGradient(-2, -19, 4, -2); g.addColorStop(0, H[2]); g.addColorStop(0.3, H[1]); g.addColorStop(1, H[0]);
+        bob(); P.fillStyle = g; P.fill();
+        P.save(); bob(); P.clip();
+        { const gx = P.createRadialGradient(0.5, -12, 3, 0.5, -11, 10); gx.addColorStop(0, "rgba(0,0,0,0)"); gx.addColorStop(1, "rgba(30,10,20,0.22)"); P.fillStyle = gx; P.fillRect(-10, -20, 21, 19); }
+        // v5.98 hair texture: lots of fine strands that follow the bob from the part down to its ends, in light, dark and
+        // tinted shades with slightly different widths and a gentle wave, so it reads as hair and not one flat colour
+        P.lineCap = "round";
+        const bz = (p0, p1, p2, p3, u) => { const v = 1 - u; return [v*v*v*p0[0] + 3*v*v*u*p1[0] + 3*v*u*u*p2[0] + u*u*u*p3[0], v*v*v*p0[1] + 3*v*v*u*p1[1] + 3*v*u*u*p2[1] + u*u*u*p3[1]]; };
+        const strand = (p0, p1, p2, p3, k) => { const col = k % 4 === 0 ? "rgba(255,255,255,0.5)" : k % 4 === 1 ? "rgba(40,14,26,0.34)" : k % 4 === 2 ? H[2] + "aa" : "rgba(40,14,26,0.22)";
+          P.strokeStyle = col; P.lineWidth = (big ? 0.13 : 0.24) * (0.8 + 0.5 * ((k * 7) % 3) / 2); P.beginPath();
+          for (let i = 0; i <= 14; i++){ const u = i / 14, [x, y] = bz(p0, p1, p2, p3, u), o = Math.sin(u * 9 + k * 1.7 + t * 0.9) * 0.22 * u; i ? P.lineTo(x + o, y + o * 0.4) : P.moveTo(x, y); } P.stroke(); };
+        const nS = big ? 24 : 12;
+        // a few broad, soft lowlight and highlight sections underneath the fine strands
+        for (let k = 0; k < 5; k++){ const f = (k + 0.5) / 5; P.strokeStyle = k % 2 ? "rgba(40,14,26,0.12)" : "rgba(255,255,255,0.12)"; P.lineWidth = big ? 1.1 : 1.6; P.beginPath();
+          const p0 = [0.9, -18.2], p1 = [4.2 + f * 4.4, -18 + f * 0.6], p2 = [4 + f * 5.4, -10.6 + f], p3 = [5.9 + f * 3.4 + sw * 0.8, -3.3 + f]; for (let i = 0; i <= 12; i++){ const [x, y] = bz(p0, p1, p2, p3, i / 12); i ? P.lineTo(x, y) : P.moveTo(x, y); } P.stroke();
+          const q0 = [0.5, -18.2], q1 = [-2.2 - f * 4.4, -18 + f * 0.8], q2 = [-3.8 - f * 3.6, -11.8 + f * 0.6], q3 = [-5.6 - f * 2 - sw * 0.5, -4.5 - f * 1.5]; P.beginPath(); for (let i = 0; i <= 12; i++){ const [x, y] = bz(q0, q1, q2, q3, i / 12); i ? P.lineTo(x, y) : P.moveTo(x, y); } P.stroke(); }
+        for (let k = 0; k < nS; k++){ const f = (k + 0.5) / nS;   // back side: from the part over the back of the head to the curled ends
+          const ex = 5.8 + f * 3.6 + sw * 0.8, ey = -3.2 + f * 0.9;
+          strand([1.0 + f * 0.5, -18.3], [4.6 + f * 4.2, -18.2 + f * 0.6], [4.0 + f * 5.6, -10.8 + f * 0.8], [ex, ey], k); }
+        for (let k = 0; k < nS - 2; k++){ const f = (k + 0.5) / (nS - 2);   // front side: from the part over the forehead and down by the face
+          const ex = -5.6 - f * 2.1 - sw * 0.5, ey = -4.4 - f * 1.6;
+          strand([0.6 - f * 0.6, -18.3], [-2.4 - f * 4.6, -18.0 + f * 0.8], [-4.0 - f * 3.6, -11.8 + f * 0.6], [ex, ey], k + 3); }
+        // a soft band of light across the top (where light catches round hair)
+        { const gb = P.createLinearGradient(0, -18.5, 0, -12); gb.addColorStop(0, "rgba(255,255,255,0)"); gb.addColorStop(0.45, "rgba(255,255,255,0.16)"); gb.addColorStop(1, "rgba(255,255,255,0)");
+          P.fillStyle = gb; P.fillRect(-9, -18.5, 19, 6.5); }
+        P.strokeStyle = "rgba(255,255,255,0.6)"; P.lineWidth = big ? 0.7 : 1.0;   // glossy shine on both sides of the part
+        P.beginPath(); P.moveTo(-5.6, -11.8); P.bezierCurveTo(-5.4, -15, -3, -17, -0.6, -17.4); P.moveTo(2.4, -17.4); P.bezierCurveTo(5.2, -17, 7.6, -14.8, 8.2, -11.4); P.stroke();
+        P.strokeStyle = "rgba(30,10,20,0.3)"; P.lineWidth = big ? 0.2 : 0.3; P.beginPath(); P.moveTo(0.1, -18.45); P.lineTo(1.4, -18.4); P.stroke();   // the part
         P.restore(); }
+      const main = { C: [[7.5, -12], [8.2, -8], [8.6, -5]] };
+      const fA = main.C, fB = main.C, fC = main.C;
       const front = [];
-      if (big){   // close up: strand lines, woven pearls and a starfish clip
-        P.save(); hm(); P.clip(); P.strokeStyle = H[0]; P.globalAlpha = 0.35; P.lineWidth = 0.15;
-        for (let k = 0; k < 5; k++){ P.beginPath(); P.moveTo(1 + k * 1.3, -16.5 + k * 0.9); P.quadraticCurveTo(7 + k, -11 + k * 1.6, 12 + k * 0.3, -7 + k * 2.2 + w2 * 0.5); P.stroke(); }
-        P.restore();
-        [[7.2, -12.6], [9.6, -9.4], [11.8, -6.2], [8.2, -6.4], [10, -2.6]].forEach(([x, y]) => { const pg = P.createRadialGradient(x - 0.12, y - 0.12, 0, x, y, 0.45); pg.addColorStop(0, "#ffffff"); pg.addColorStop(1, "#d6cfe6"); P.fillStyle = pg; P.beginPath(); P.arc(x, y + w2 * 0.3, 0.4, 0, T); P.fill(); });
+      if (big){   // close up: pearls woven into the locks and a gold starfish clip
+        [].forEach(([Cc, i]) => { const [x, yy] = Cc[i];   // pearls sit on the locks and ride their waves
+          const pg = P.createRadialGradient(x - 0.12, yy - 0.12, 0, x, yy, 0.45); pg.addColorStop(0, "#ffffff"); pg.addColorStop(1, "#d6cfe6"); P.fillStyle = pg; P.beginPath(); P.arc(x, yy, 0.42, 0, T); P.fill(); });
         const sx = Math.cos(-0.55) * 6.8, sy = -10 + Math.sin(-0.55) * 6.8; P.save(); P.translate(sx, sy); P.rotate(0.3 + Math.sin(t + hp) * 0.05);
         P.beginPath(); for (let k = 0; k < 10; k++){ const a = k / 10 * T - Math.PI / 2, r = k % 2 ? 0.75 : 1.8; P.lineTo(Math.cos(a) * r, Math.sin(a) * r); } P.closePath();
         const sg4 = P.createRadialGradient(-0.3, -0.4, 0, 0, 0, 1.9); sg4.addColorStop(0, "#fff6c8"); sg4.addColorStop(0.5, "#f0b840"); sg4.addColorStop(1, "#a86a14"); P.fillStyle = sg4; P.fill();
         P.strokeStyle = "#7a4e0c"; P.lineWidth = 0.1; P.stroke(); P.restore();
       }
-      // v5.65: a little tiara across the front of the head: a curved gold band, three pearl-tipped spires, a center gem
-      { const ta = -1.95, tx = Math.cos(ta) * 6.3, ty = -10 + Math.sin(ta) * 6.3;
+      // v5.65: a little tiara across the front of the head (v5.94: off for now: just the hair)
+      if (false){ const ta = -1.95, tx = Math.cos(ta) * 6.3, ty = -10 + Math.sin(ta) * 6.3;
         P.save(); P.translate(tx, ty); P.rotate(ta + Math.PI / 2); P.scale(big ? 1.2 : 1.45, big ? 1.2 : 1.45);
         const gv = (y0, y1) => { const g = P.createLinearGradient(0, y0, 0, y1); g.addColorStop(0, "#fff8d6"); g.addColorStop(0.4, "#f4cf62"); g.addColorStop(1, "#8a6418"); return g; };
         [[-2.1, -1.5, 0.55], [0, -2.6, 0.7], [2.1, -1.5, 0.55]].forEach(([x, y, w]) => {
@@ -30758,7 +30845,7 @@ ctx.restore();
       if (!fxNoSmooth && joggerView !== "side") drawJoggerFrontBack(joggerView === "down");
       else { ctx.save(); if (joggerFaceLeft && !fxNoSmooth) ctx.scale(-1, 1); drawJoggerBody(); ctx.restore(); }
     }
-    else if (skin === "mystic"){ drawMysticBody(); }
+    else if (skin === "mystic"){ drawMysticBody(); if (!wading){ ctx.save(); ctx.translate(0, mysticLiftNow); drawCarryDots(); ctx.restore(); } }   // v5.90: her stick count was never drawn; on the ground under her while she floats, in front of the robe
     else if (skin === "rock"){ drawRockBody(); }
     else if (skin === "brick"){ drawBrickBody(); }
     else if (skin === "lip"){   // v4.89
