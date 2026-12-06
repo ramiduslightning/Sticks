@@ -629,6 +629,17 @@
     .skinPickDots{ margin-top:4px; display:flex; gap:6px; justify-content:center; }
     .skinPickDots span{ width:7px; height:7px; border-radius:50%; background:#2b3a4c; }
     .skinPickDots span.on{ background:#ffd54a; box-shadow:0 0 6px #ffd54a; }
+    /* v6.19: all 20 sticks at once, tap to pick; the big preview above shows the one you picked */
+    .skinPickDots{ display:none; }
+    #skinGrid{ margin-top:10px; display:grid; grid-template-columns:repeat(10, 1fr); gap:5px; }
+    @media (max-width:700px){ #skinGrid{ grid-template-columns:repeat(5, 1fr); gap:4px; } }
+    @media (max-width:560px){ #skinCanvas{ width:132px; height:97px; } .skinArrow{ width:40px; height:40px; } }
+    #nameOverlay .modalBox{ overflow-y:auto; -webkit-overflow-scrolling:touch; }
+    .skinTile{ position:relative; padding:3px 2px 2px; border:1px solid #22324a; border-radius:9px; background:#0b1220; cursor:pointer; color:#9fb1c6; font:inherit; display:flex; flex-direction:column; align-items:center; }
+    .skinTile canvas{ width:100%; height:auto; max-height:none; aspect-ratio:150/110; display:block; background:transparent; border:0; margin:0; }
+    .skinTile span{ font-size:9px; font-weight:900; letter-spacing:1px; line-height:1.2; margin-top:1px; white-space:nowrap; }
+    .skinTile:hover{ border-color:#3aa7ff; color:#e6edf3; }
+    .skinTile.on{ border:2px solid #ffd54a; padding:2px 1px 1px; background:#151a10; color:#ffd54a; box-shadow:0 0 10px rgba(255,213,74,0.45); }
     /* Keep the start-screen action buttons a consistent visual size */
     #nameOverlay .modalActions .startActionBtn{
       flex: 0 0 160px;
@@ -1004,7 +1015,7 @@
 
       <div class="headerBlock">
         <div class="title">
-          <div>STICKS <span class="badge">v6.18</span></div>
+          <div>STICKS <span class="badge">v6.19</span></div>
           <div class="titleBtns">
             <button id="btnSkipLevel" class="btn-mini" aria-label="Skip to Level" title="Skip to Level" style="background:linear-gradient(180deg,#3aa7ff,#2d8ccc); color:#fff;">Level</button>
             <button class="btn-info btn-mini" id="btnInfo" title="How to Play">Info</button>
@@ -1114,6 +1125,7 @@
         </div>
         <div id="skinPickName" class="skinPickName">CLASSIC</div>
         <div class="skinPickDots" id="skinPickDots"></div>
+        <div id="skinGrid" role="listbox" aria-label="All stick figures"></div>
       </div>
 
       <div class="modalActions" style="justify-content:flex-start;">
@@ -1122,7 +1134,7 @@
         <button id="nameHowtoBtn" class="whiteBtn startActionBtn">How to Play</button>
       </div>
 
-      <div class="modalText" style="color:#9fb1c6; margin-top:10px;"><b>&#9664; &#9654;</b> arrows (or the joystick) pick your stick. Press <b>Enter</b> to start, or any button on a controller. New here? Tap <b>How to Play</b> (or <b>SELECT</b>).</div>
+      <div class="modalText" style="color:#9fb1c6; margin-top:10px;">Tap a stick, or use the <b>&#9664; &#9654;</b> arrows (or the joystick), to pick. Press <b>Enter</b> to start, or any button on a controller. New here? Tap <b>How to Play</b> (or <b>SELECT</b>).</div>
     </div>
   </div>
 
@@ -20336,6 +20348,51 @@ function sfxMonsterVictoryStreak(){
     const dots = document.getElementById("skinPickDots");
     if (dots){ if (!dots.children.length) SKIN_LIST.forEach(() => dots.appendChild(document.createElement("span")));
       SKIN_LIST.forEach((s, i) => dots.children[i].className = s[0] === skin ? "on" : ""); }
+    skinGridMark(skin);
+  }
+  // v6.19: the grid of every stick under the big preview
+  function skinGridBuild(){
+    const g = document.getElementById("skinGrid");
+    if (!g || g.children.length) return;
+    SKIN_LIST.forEach(([id, nm]) => {
+      const b = document.createElement("button"); b.type = "button"; b.className = "skinTile"; b.dataset.skin = id;
+      b.setAttribute("role", "option"); b.setAttribute("aria-label", nm);
+      const c = document.createElement("canvas"); c.width = 150; c.height = 110;
+      const l = document.createElement("span"); l.textContent = nm.replace(/ Stick$/, "").replace("Sergeant", "Sarge").toUpperCase();
+      b.appendChild(c); b.appendChild(l);
+      b.addEventListener("click", () => {
+        if (game.playerSkin !== id){ setAndStoreSkin(id); try { beep(660, 0.05, "triangle", 0.05); } catch(_){} }
+        nameFocusIfKeyboard();
+      });
+      g.appendChild(b);
+    });
+    skinGridMark(game.playerSkin || "classic");
+  }
+  function skinGridMark(skin){
+    const g = document.getElementById("skinGrid"); if (!g) return;
+    for (const b of g.children){ const on = b.dataset.skin === skin; b.classList.toggle("on", on); b.setAttribute("aria-selected", on ? "true" : "false"); }
+  }
+  // Draw every tile with the real drawPlayer(). The first frames redraw all of them while each stick's
+  // size settles (skinPickFit measures a few poses); after that the tiles stay still so phones stay smooth.
+  let skinGridFrames = 0;
+  function skinGridDraw(){
+    const g = document.getElementById("skinGrid"); if (!g || !g.children.length) return;
+    // v6.19: after the first frames (while sizes settle) redraw every other frame, so the sticks keep
+    // their idle sway without costing phones much
+    skinGridFrames++;
+    if (skinGridFrames > 14 && skinGridFrames % 2) return;
+    const main = ctx, ms = game.playerSkin, sx = game.playerX, sy = game.playerY;
+    try {
+      for (const b of g.children){
+        const cv = b.firstChild, pc = cv.getContext("2d"), id = b.dataset.skin;
+        pc.setTransform(1, 0, 0, 1, 0, 0); pc.clearRect(0, 0, cv.width, cv.height);
+        game.playerSkin = id;
+        const fit = skinPickFit(id), k = fit.k * 0.5;
+        pc.setTransform(k, 0, 0, k, cv.width / 2 - k * fit.cx, cv.height / 2 - k * fit.cy);
+        ctx = pc; fxNoSmooth = true; game.playerX = 0; game.playerY = 0;
+        try { drawPlayer(); } catch(_){}
+      }
+    } finally { ctx = main; fxNoSmooth = false; game.playerSkin = ms; game.playerX = sx; game.playerY = sy; }
   }
   // v2.64: every stick figure you can play, in picker order: [id, name]
   const SKIN_LIST = [["classic","Classic"],["angel","Angel Stick"],["alien","Alien Stick"],["robot","Robo Stick"],
@@ -20364,6 +20421,7 @@ function sfxMonsterVictoryStreak(){
     try { ctx = pctx; fxNoSmooth = true; game.playerX = 0; game.playerY = 0; drawPlayer(); }
     catch(_){}
     finally { ctx = main; fxNoSmooth = false; game.playerX = sx; game.playerY = sy; pctx.setTransform(1, 0, 0, 1, 0, 0); }
+    skinGridDraw();
     requestAnimationFrame(skinPickFrame);
   }
   // Measure a stick: draw it a few times (it sways and floats) on a scratch canvas and take the
@@ -20413,7 +20471,7 @@ function sfxMonsterVictoryStreak(){
     return prev.fit;
   }
   var ANGEL_PICK_DROP = 5.9;   // v5.30: nudge Angel down in the picker so her feet line up with the others
-  function skinPickStart(){ if (skinPickRunning) return; skinPickRunning = true; requestAnimationFrame(skinPickFrame); }
+  function skinPickStart(){ skinGridBuild(); if (skinPickRunning) return; skinGridFrames = 0; skinPickRunning = true; requestAnimationFrame(skinPickFrame); }
 
   const game = {
     level: 1,
