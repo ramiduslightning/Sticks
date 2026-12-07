@@ -1018,7 +1018,7 @@
 
       <div class="headerBlock">
         <div class="title">
-          <div>STICKS <span class="badge">v6.45</span></div>
+          <div>STICKS <span class="badge">v6.47</span></div>
           <div class="titleBtns">
             <button id="btnSkipLevel" class="btn-mini" aria-label="Skip to Level" title="Skip to Level" style="background:linear-gradient(180deg,#3aa7ff,#2d8ccc); color:#fff;">Level</button>
             <button class="btn-info btn-mini" id="btnInfo" title="How to Play">Info</button>
@@ -3690,6 +3690,7 @@
   }
   // v6.32: the skull's breath. Filtered noise: "gasp" is a short, rising intake; "hiss" is a long exhale that fades.
   const skullVoice = {};
+  let skullMute = false;   // v6.46: the Preview draws the skull too, without its hiss
   let skullNoise = null;
   function skullBreath(kind){
     try {
@@ -3748,7 +3749,7 @@
     const frozen = !sc && typeof introFreezesGame === "function" && introFreezesGame();
     if (nowMs >= st.next && rise >= 1 && !frozen){
       st.start = nowMs; st.next = nowMs + 3300 + (sc ? 1500 : 8000 + Math.random() * 5000);
-      skullBreath("hiss");
+      if (!skullMute) skullBreath("hiss");
     }
     const el = (nowMs - st.start) / 1000;
     let open;
@@ -22559,7 +22560,7 @@ function sfxMonsterVictoryStreak(){
         frame('#4ade80');
       },
       // 6. Night Stick (v3.64): a UFO visits the farm. The saucer glides in, charges, and beams up a cow
-      // ("Ribeye in the sky!"), leaving an alien stick behind, while a shooting star streaks past.
+      // ("Ribeye in the sky!") while a shooting star streaks past.
       function(t){
         bg('#060a1c', '#010206', null, 170, t);
         const p = t % SLIDE, T0 = performance.now() * 0.001;
@@ -22592,10 +22593,7 @@ function sfxMonsterVictoryStreak(){
           else if (p < 5.1){ const k = (p - 2.9) / 2.2, e = k * k, cy = cowA.y + (sy + 12 - cowA.y) * e;
             X.save(); X.translate(cowA.x, cy); X.rotate((p - 2.9) * 2.6); nsDrawCow(0, 0, 2.4 * (1 - e * 0.7), T0, 'abduct', true); X.restore();
             if (p < 4.4) text('MOO!', cowA.x + 70, cy - 30, 26, '#ffffff', { weight:900 }); }
-          // alien stick drops where the cow was
-          if (p > 5.2){ const k = Math.min(1, (p - 5.2) / 0.5), gy = sy + 20 + (cowA.y + 10 - sy - 20) * k;
-            glow(cowA.x, gy, 30, '#9dff6b', 0.5); stick(cowA.x, gy, 40, -0.5 + k * 0.3, '#9dff6b', 6);
-            if (k >= 1) text('ALIEN STICK x5', cowA.x, cowA.y + 44, 16, '#9dff6b', { weight:800 }); }
+          // v6.47: no alien-stick drop in the Preview
           nsDrawSaucer(sx, sy, 2.7, T0, state, p < 1.6 ? 0.08 : 0);
           // the joke bubble
           if (p > 3.1 && p < 6.4){ const a = Math.min(1, (p - 3.1) / 0.2) * Math.min(1, (6.4 - p) / 0.3);
@@ -22779,34 +22777,71 @@ function sfxMonsterVictoryStreak(){
         text("climb the trail, catch the eagle's gold", 320, 602, 20, '#ffe9d0', { weight:700, alpha:0.9 });
         frame('#e2b77a');
       },
-      // Cursed Stick (v3.31): a spirit drifts after you; stop moving and you get possessed
+      // Cursed Stick (v6.46, rebuilt to match the game): a ghost grabs you in fog and lightning, your DARK TWIN
+      // bursts out of the fog and says its line, chases you, and you drop a stick in the hole to banish it.
+      // The skull lurks nearby, jaw creeping open with fog. Everything is drawn with the real in-game art.
       function(t){
-        bg('#1a0a2a', '#07020e', 'rgba(170,90,255,0.07)', 30, t);
-        const p = t % SLIDE;
-        seed = 515; for (let i = 0; i < 7; i++){ const x = R(40, 600), y = R(80, 500); glow(x + wave(t, 0.5, 20, i), y, 70, '#7a2bd1', 0.12); }
-        seed = 516; for (let i = 0; i < 8; i++) stick(R(60, 580), R(90, 480), R(22, 32), R(0, Math.PI), COLORS[i % COLORS.length], 3);
-        // you walk... then stop
-        const walking = p < 3.6, wk = Math.min(1, p / 3.6), px = 140 + wk * 260, st = walking ? Math.sin(p * 12) : 0;
-        const poss = Math.max(0, Math.min(1, (p - 4.4) * 2.5));
-        const col = poss > 0.5 ? '#9b4dff' : '#ffffff';
-        figure(px, 260, 26, col, { lLeg:[110 + st * 22, 100], rLeg:[70 - st * 22, 80], lArm:[-140 + st * 18, -170], rArm:[-40 - st * 18, -10] });
-        if (poss > 0){ X.fillStyle = 'rgba(255,40,40,' + poss + ')'; X.shadowColor = '#ff2020'; X.shadowBlur = 12;
-          X.beginPath(); X.arc(px - 9, 256, 4, 0, TAU); X.arc(px + 9, 256, 4, 0, TAU); X.fill(); X.shadowBlur = 0; }
-        // the spirit: a wispy sheet with hollow eyes, closing in once you stop
-        const close = walking ? 0 : Math.min(1, (p - 3.6) / 0.8);
-        const gx = px - 170 + close * 170 + wave(t, 1.6, 8), gy = 220 + wave(t, 2.1, 10);
-        if (poss < 1){
-          X.save(); X.globalAlpha = 1 - poss;
-          glow(gx, gy + 20, 90, '#b066ff', 0.4);
-          X.fillStyle = 'rgba(220,190,255,0.85)'; X.beginPath(); X.moveTo(gx - 36, gy + 60); X.lineTo(gx - 36, gy); X.arc(gx, gy, 36, Math.PI, 0);
-          X.lineTo(gx + 36, gy + 60); for (let k = 0; k < 4; k++) X.quadraticCurveTo(gx + 27 - k * 18, gy + 72 + wave(t, 6, 6, k), gx + 18 - k * 18, gy + 60); X.closePath(); X.fill();
-          X.fillStyle = '#2a0a44'; X.beginPath(); X.ellipse(gx - 12, gy - 4, 7, 10, 0, 0, TAU); X.ellipse(gx + 12, gy - 4, 7, 10, 0, 0, TAU); X.fill();
+        bg('#14061f', '#05010a', 'rgba(170,90,255,0.05)', 30, t);
+        const p = t % SLIDE, T0 = performance.now() * 0.001, S = 2.8;
+        seed = 515; for (let i = 0; i < 6; i++){ const x = R(40, 600), y = R(80, 470); glow(x + wave(t, 0.5, 20, i), y, 70, '#5a1fa0', 0.10); }
+        const HX = 196, HY = 132;   // the hole, in board units (x S = pixels)
+        hole(HX * S, HY * S, 46, '#b066ff', 0.2 + 0.2 * Math.sin(t * 3));
+        // the walk: start left, grab the stick at the middle, run to the hole
+        const RUN0 = 2.8, PICK = 3.4, DEP = 4.1, stickX = 118, stickY = 128;   // tight, so the banish lands well before the slide ends
+        let px = 54, py = 124;
+        if (p >= RUN0){ const k = Math.min(1, (p - RUN0) / (DEP - RUN0)), e = k * k * (3 - 2 * k); px = 54 + (HX - 54) * e; py = 124 + (HY - 6 - 124) * e; }
+        const carrying = p >= PICK && p < DEP;
+        const mc = ctx, ms = game.playerSkin, mpx = game.playerX, mpy = game.playerY, mcar = game.carry, mfx = playerFaceX, mfy = playerFaceY, mn = fxNoSmooth, mpm = isPumpkinMode;
+        ctx = X; skullMute = true;
+        try {
+          X.save(); X.scale(S, S);
+          // the skull, lurking
+          drawCursedSkull(188, 74, T0, 1);
+          // the loose stick on the way to the hole
+          if (p < PICK){ X.save(); X.translate(stickX, stickY); X.rotate(-0.5); X.strokeStyle = '#ffd54a'; X.lineWidth = 2.2; X.lineCap = 'round'; X.shadowColor = '#ffd54a'; X.shadowBlur = 6;
+            X.beginPath(); X.moveTo(-6, 0); X.lineTo(6, 0); X.stroke(); X.restore(); }
+          // you (the real Classic stick)
+          game.playerSkin = 'classic'; isPumpkinMode = false; fxNoSmooth = true; game.carry = carrying ? [{ color:'#ffd54a' }] : []; playerFaceX = 1; playerFaceY = 0;
+          game.playerX = (px - TILE / 2) / TILE; game.playerY = (py - TILE / 2) / TILE;
+          try { drawPlayer(); } catch(_){}
+          fxNoSmooth = mn; game.carry = mcar;
+          // the ghost: drifts in, grabs you (fog + lightning), then fades into you
+          const GIN = 0.7, GRAB = 1.7;
+          if (p < GRAB + 0.4){
+            const k = Math.min(1, p / GIN), gx = 6 + (px - 22 - 6) * k, gy = 98 + (py - 10 - 98) * k + Math.sin(t * 2) * 2;
+            X.save(); X.globalAlpha = p > GRAB ? Math.max(0, 1 - (p - GRAB) / 0.4) : 1;
+            if (p > GIN) drawGhostGrip(gx, gy, px, py, Math.min(1, (p - GIN) / (GRAB - GIN)), T0);
+            drawCursedGhost(gx, gy, T0, true, p > GIN ? 1 : 0, 1);
+            X.restore();
+          }
+          // the dark twin: bursts out of fog up on the board, says its line, then chases you
+          const TW = 1.9, BAN = DEP + 0.05;
+          if (p >= TW){
+            let tx = 96, ty = 86;
+            if (p >= RUN0){ const k = Math.min(1, (p - RUN0) / (DEP - RUN0)); tx = 96 + (px - 26 - 96) * k * 0.92; ty = 86 + (py - 86) * k * 0.92; }
+            const burst = (p - TW) / 1.2;
+            if (burst < 1){ for (let i = 0; i < 14; i++){ const ang = _gh(i, 95) * 6.28, d = (6 + _gh(i, 96) * 16) * (0.3 + burst * 1.2), fx = 96 + Math.cos(ang) * d, fy = 88 + Math.sin(ang) * d * 0.65 - burst * 6;
+              const r = (5 + _gh(i, 97) * 7) * (0.6 + burst), a = 0.55 * (1 - burst); const fg = X.createRadialGradient(fx, fy, 0, fx, fy, r); fg.addColorStop(0, `rgba(110,60,150,${a.toFixed(3)})`); fg.addColorStop(1, 'rgba(70,20,110,0)');
+              X.fillStyle = fg; X.beginPath(); X.arc(fx, fy, r, 0, Math.PI * 2); X.fill(); } }
+            if (p < BAN){
+              game.playerSkin = 'classic';
+              X.save(); X.globalAlpha = Math.min(1, (p - TW) / 0.4); darkTwinDrawAt(tx, ty, 1, 6, 14, performance.now(), 1, 0); X.restore();
+              if (p > TW + 0.2 && p < RUN0 + 0.4){ try { talkBubble(tx, ty - 26, "I'm the stick now.", 9, Math.min(1, (p - TW - 0.2) * 5, (RUN0 + 0.4 - p) * 5), 150, ty + 26); } catch(e){ console.warn(e); } }
+            } else {   // banished: up in smoke
+              const e = (p - BAN) / 1.2;
+              for (let i = 0; i < 16; i++){ const ang = _gh(i, 120) * 6.28, d = 4 + e * (10 + _gh(i, 121) * 14), fx = tx + Math.cos(ang) * d, fy = ty - 4 + Math.sin(ang) * d * 0.7 - e * 10;
+                const r = (4 + _gh(i, 122) * 5) * (1 + e), a = 0.6 * Math.max(0, 1 - e); if (a <= 0) continue;
+                X.fillStyle = `rgba(70,40,90,${a.toFixed(3)})`; X.beginPath(); X.arc(fx, fy, r, 0, Math.PI * 2); X.fill(); }
+              if (e < 1.1){ try { talkBubble(tx, ty - 22, "Noooo!", 9, Math.min(1, (1.1 - e) * 3), 140, ty + 26); } catch(e2){ console.warn(e2); } }
+            }
+          }
           X.restore();
-        }
-        if (p > 3.7 && p < 4.4) text('KEEP MOVING!', 320, 140, 34, '#ffd54a', { spacing:2 });
-        if (poss > 0) text('POSSESSED!', 320, 140, 40, '#ff4d6d', { spacing:3, alpha:poss });
+        } catch(_){} finally { ctx = mc; skullMute = false; game.playerSkin = ms; game.playerX = mpx; game.playerY = mpy; game.carry = mcar; playerFaceX = mfx; playerFaceY = mfy; fxNoSmooth = mn; isPumpkinMode = mpm; }
+        if (p > 1.6 && p < 2.3) text('POSSESSED!', 320, 66, 38, '#c77dff', { spacing:3, alpha: Math.min(1, (p - 1.6) * 5, (2.3 - p) * 5) });
+        if (p >= 2.3 && p < 4.1) text('DEPOSIT A STICK TO BANISH IT', 320, 66, 24, '#ffd54a', { spacing:1, alpha: Math.min(1, (p - 2.3) * 4, (4.1 - p) * 4) });
+        if (p >= 4.15) text('BANISHED!', 320, 66, 38, '#7cff9b', { spacing:3, alpha: Math.min(1, (p - 4.15) * 5) });
         text('CURSED STICK', 320, 560, 40, '#b066ff', { spacing:4 });
-        text('keep moving or get possessed', 320, 602, 20, '#ead6ff', { weight:700, alpha:0.9 });
+        text('beware your dark twin', 320, 602, 20, '#ead6ff', { weight:700, alpha:0.9 });
         frame('#9b4dff');
       },
       // Banana Stick: a quick slip on a banana, while a monkey runs off with a stick
