@@ -1018,7 +1018,7 @@
 
       <div class="headerBlock">
         <div class="title">
-          <div>STICKS <span class="badge">v6.20</span></div>
+          <div>STICKS <span class="badge">v6.43</span></div>
           <div class="titleBtns">
             <button id="btnSkipLevel" class="btn-mini" aria-label="Skip to Level" title="Skip to Level" style="background:linear-gradient(180deg,#3aa7ff,#2d8ccc); color:#fff;">Level</button>
             <button class="btn-info btn-mini" id="btnInfo" title="How to Play">Info</button>
@@ -2963,8 +2963,293 @@
     ctx.restore();
   }
   
+  // ======= v6.22 DARK TWIN (Cursed Stick) =======
+  // When a spirit catches you empty-handed it pulls out an evil copy of your own stick. The twin says
+  // its line, then hunts you. Catch with sticks: it steals them. Catch empty-handed: you lose a life.
+  // Either way it goes up in smoke (a life for a life). Depositing a stick banishes it; the hole is safe.
+  let darkTwin = null, darkTwinCv = null;
+  const DARK_TWIN_LINES = {
+    classic: ["I'm the stick now.", "Plain? I'm plain EVIL."],
+    angel:   ["Heaven kicked me out. Your turn.", "Halo's off. Run."],
+    alien:   ["Take me to your sticks.", "The probing begins... now."],
+    robot:   ["KINDNESS MODULE: UNINSTALLED.", "HUNT PROTOCOL ENGAGED."],
+    rex:     ["GRRRRR.|(translation: bad dog. very bad dog.)", "*evil tail wag*|(translation: you're the stick now)"],
+    rick:    ["I'm stick-mogging you.", "Watch and learn. Then run."],
+    sally:   ["I made a plan. You're in it.", "Slow and steady... right behind you."],
+    sick:    ["*cough* I'm contagious.", "Come here. I want to share."],
+    super:   ["Up, up, and AFTER you!", "Have some fear!"],
+    dip:     ["I know EXACTLY which way you went.", "Hi! I'm Dip! The smart one."],
+    law:     ["You have the right to run.", "I AM the law now."],
+    jogger:  ["Run! I LOVE cardio.", "Warm-up done. You're the finish line."],
+    mystic:  ["I foresaw your doom. Obviously.", "Run. I already know where."],
+    rock:    ["This is my villain song.", "One, two, three, four... RUN!"],
+    brick:   ["I don't chase. I demolish.", "Brick by brick, I'm coming."],
+    lip:     ["I'm ready for my close-up.", "Kiss your sticks goodbye."],
+    twin:    ["Evil us! || EVILER us!", "Two heads... || ...one target."],
+    stinky:  ["Taking out the trash. You.", "Smell ya later. Permanently."],
+    sarge:   ["Target acquired.", "Retreat? Not an option. For you."],
+    fish:    ["Something fishy is coming.", "King of the deep. You're bait."]
+  };
+  const DARK_TWIN_STOLE = ["Mine now.", "Thanks for the sticks!", "Finders keepers."];
+  const DARK_TWIN_GOTCHA = ["A life for a life.", "Gotcha!", "See you on the other side."];
+  const DARK_TWIN_BANISHED = ["Noooo!", "I'll be back...", "Not the hole!"];
+  let darkTwinSmacked = false;   // v6.37: the smack-talk close-up plays once per visit to the level
+  const DARK_TWIN_SMACK = {
+    classic: ["Only room for one of me.", "Nice try, knockoff."],
+    angel:   ["Go back where you came from. Down.", "Bless your heart. Bye."],
+    alien:   ["Return to sender.", "Abducted. By the hole."],
+    robot:   ["DUPLICATE FILE DELETED.", "COPY REJECTED. ORIGINAL ONLY."],
+    rex:     ["WOOF!|(translation: bad dog. go home.)", "*growl*|(translation: only ONE good boy here)"],
+    rick:    ["Who's mogging who now?", "Too easy. Watch and learn."],
+    sally:   ["Planned that. Obviously.", "Slow and steady wins. Bye."],
+    sick:    ["I'm sick... of YOU.", "*cough* Get well never."],
+    super:   ["Evil never wins. Not on my watch.", "Up, up, and GONE."],
+    dip:     ["Wait, was that me? Bye, me!", "I won! ...Did I win?"],
+    law:     ["Case closed, creep.", "You have the right to stay gone."],
+    jogger:  ["Couldn't keep up, huh?", "Lapped you."],
+    mystic:  ["I saw that coming. You didn't.", "Told you so. Before you existed."],
+    rock:    ["That's the end of your song.", "Encore? Nah."],
+    brick:   ["Knocked you flat.", "Built different. You weren't."],
+    lip:     ["Ugh. Cheap knockoff.", "Only one of us gets the close-up."],
+    twin:    ["Three's a crowd! || Good riddance.", "Bye, us! || Not us. Them."],
+    stinky:  ["Back in the trash where you belong.", "Smell ya never."],
+    sarge:   ["Enemy neutralized.", "Dismissed. Permanently."],
+    fish:    ["Swim back to the dark, imposter.", "Only one king of the sea."]
+  };
+  function pickOne(a){ return a[randInt(0, a.length - 1)]; }
+  function darkTwinSpawn(){
+    const sk = game.playerSkin || "classic", lines = DARK_TWIN_LINES[sk] || DARK_TWIN_LINES.classic;
+    isPumpkinMode = false;   // you stay yourself; the evil goes into the twin
+    // v6.30: it turns up somewhere else on the board, well away from you (never on you, the hole, a ghost or the skull)
+    let best = null, bestD = -1;
+    for (let k = 0; k < 300; k++){
+      const x = randInt(1, GRID_W - 2), y = randInt(3, GRID_H - 2), d = Math.abs(x - game.playerX) + Math.abs(y - game.playerY);   // off the edges, so its bubble fits
+      if ((x === game.holeX && y === game.holeY) || ghosts.some(g => g.x === x && g.y === y) || skulls.some(q => q.x === x && q.y === y)) continue;
+      if (d >= 8 && d <= 16){ best = [x, y]; break; }
+      if (d > bestD){ bestD = d; best = [x, y]; }
+    }
+    darkTwin = { tx: best[0], ty: best[1], rx: best[0], ry: best[1], t0: performance.now(),
+                 state: "emerge", frames: 0, step: 0, line: pickOne(lines), lineUntil: performance.now() + 3000, smoke: [], burst: performance.now() };
+    logEvent("cursed", "👻 A spirit possessed you... and pulled out your DARK TWIN!");
+    logEvent("cursed", "⚠️ It's hunting you. Deposit a stick (or stand on the hole) to be safe.");
+    beep(150, 0.15, "sawtooth", 0.5);
+    setTimeout(() => beep(100, 0.2, "sawtooth", 0.6), 150);
+    setTimeout(() => beep(70, 0.35, "sawtooth", 0.5), 330);
+    // v6.23: a slow close-up first, so it's clear what just happened (the game waits while it plays)
+    if (!talk.cut && !talkOverlayOpen()){
+      darkTwin.state = "cut"; darkTwin.lineUntil = 0;
+      talk.cut = { kind: "twin", twin: { mode: "spawn", dir: Math.sign(darkTwin.tx - game.playerX) || 1 }, text: "", label: "POSSESSED!", t0: performance.now(), skipAt: 0, noSkipMs: 4300,
+                   then: darkTwinArrive };
+      talk.bubble = null;
+    } else darkTwinArrive();
+  }
+  // it bursts out of a cloud of fog on its square and says its line in a bubble (the game doesn't stop for it)
+  function darkTwinArrive(){
+    const T = darkTwin; if (!T) return;
+    const now = performance.now();
+    T.state = "emerge"; T.t0 = now; T.burst = now; T.lineUntil = now + 3200;
+    setHud("👻 YOUR DARK TWIN IS LOOSE! DEPOSIT OR GET TO THE HOLE");
+    showFormBanner("DARK TWIN");
+    try { spawnSparks(T.tx, T.ty, 16, true); beep(90, 0.4, "sawtooth", 0.07); setTimeout(() => beep(60, 0.6, "sawtooth", 0.06), 200); } catch(_){}
+  }
+  function darkTwinPoof(line, why){
+    const T = darkTwin; if (!T) return;
+    T.state = "smoke"; T.smokeT = performance.now(); T.line = line; T.lineUntil = line ? performance.now() + 1800 : 0; T.why = why;
+    for (let i = 0; i < 26; i++){
+      const a = Math.random() * Math.PI * 2, sp = 0.25 + Math.random() * 0.9;
+      T.smoke.push({ x: 0, y: -6 + Math.random() * 8, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp * 0.6 - 0.45, r: 4 + Math.random() * 6, a: 0.55 + Math.random() * 0.3 });
+    }
+    try { spawnSparks(T.tx, T.ty, 14, true); } catch(_){}
+    beep(why === "banish" ? 700 : 220, 0.12, why === "banish" ? "triangle" : "sawtooth", 0.25);
+    setTimeout(() => beep(why === "banish" ? 990 : 140, 0.18, why === "banish" ? "triangle" : "sawtooth", 0.2), 120);
+  }
+  function updateDarkTwin(){
+    const T = darkTwin; if (!T) return;
+    if (T.state === "smoke"){ if (performance.now() - T.smokeT > 2000) darkTwin = null; return; }
+    T.frames++;
+    if (T.state === "cut" || T.state === "caught") return;
+    if (T.state === "emerge"){
+      if (performance.now() - T.t0 >= 3200){ T.state = "hunt"; T.frames = 0; T.step = 0; setHud("👻 DARK TWIN IS HUNTING YOU!"); }
+      return;
+    }
+    // hunt (v6.23 slower): one square every 1.5 s at first (a spirit's pace), speeding up to 1 s over half a minute
+    const every = Math.max(60, 90 - Math.floor(T.frames / 60));
+    if (++T.step >= every){
+      T.step = 0;
+      const dx = game.playerX - T.tx, dy = game.playerY - T.ty;
+      const goX = Math.abs(dx) > Math.abs(dy) || (Math.abs(dx) === Math.abs(dy) && Math.random() < 0.5);
+      if (dx || dy){
+        const ox = T.tx, oy = T.ty;
+        if (goX && dx) T.tx = clamp(T.tx + Math.sign(dx), 0, GRID_W - 1);
+        else if (dy) T.ty = clamp(T.ty + Math.sign(dy), 0, GRID_H - 1);
+        else T.tx = clamp(T.tx + Math.sign(dx), 0, GRID_W - 1);
+        if (T.tx === game.holeX && T.ty === game.holeY){ T.tx = ox; T.ty = oy; }   // v6.40: it can't follow you into the hole
+        T.fx = T.tx - ox; T.fy = T.ty - oy; if (T.fx) T.hx = T.fx;   // v6.35: remember which way it's heading (and its last left/right)
+      }
+    }
+    if (T.tx === game.playerX && T.ty === game.playerY && !inSanctuary()){
+      const stole = game.carry.length > 0, n = game.carry.length, line = pickOne(stole ? DARK_TWIN_STOLE : DARK_TWIN_GOTCHA);
+      if (stole){
+        game.carry = [];
+        logEvent("cursed", `👻 Your dark twin caught you and stole ${n} stick${n > 1 ? "s" : ""}!`);
+        setHud("STICKS STOLEN!");
+      } else {
+        game.lives--;
+        logEvent("death", "👻 Your dark twin caught you! A life for a life. (-1 life)");
+        setHud("☠️ A LIFE FOR A LIFE ☠️");
+        game.holeFlash = 1.2;
+      }
+      updateUI();
+      if (game.lives <= 0){ darkTwinPoof(line, "life"); gameOver(); return; }
+      const why = stole ? "stole" : "life";
+      const reply = () => { try { talkSay(stole ? "robbed" : "hurt", { dur: 2400 }); } catch(_){} };
+      if (!talk.cut && !talkOverlayOpen()){   // v6.23: a close-up of it gloating, so you see what got you
+        T.state = "caught";
+        talk.cut = { kind: "twin", twin: { mode: "catch" }, text: line,
+                     label: stole ? "DARK TWIN STOLE " + n + " STICK" + (n === 1 ? "" : "S") + "!" : "DARK TWIN GOT YOU!  \u00b7  -1 LIFE",
+                     t0: performance.now(), skipAt: 0, noSkipMs: 1200,
+                     then: () => { darkTwinPoof("", why); setTimeout(reply, 400); } };
+        talk.bubble = null;
+      } else { darkTwinPoof(line, why); reply(); }
+    }
+  }
+  // your own stick (lips, tank, crown and all), drawn off to the side, then shaded a deep evil purple.
+  // (x, y) is the middle of its square in the current drawing space; k scales it, Q is the sharpness.
+  const darkTwinCvs = {};
+  let darkTwinDrawing = false;
+  // v6.36: where each stick's eyes are (in the stick's own drawing units), so the dark twin can have glowing red ones
+  const DARK_TWIN_EYES = {
+    classic: [[-2, -6.3], [2, -6.3]], angel: [[-2, -6.3], [2, -6.3]], alien: [[-2.5, -7], [2.5, -7]], robot: [[-1.8, -8.7], [1.8, -8.7]],
+    rex: [[-2, -9.2], [2, -9.2]], rick: [[-2, -7.6], [2, -7.6]], sally: [[-1.8, -9], [1.8, -9]], sick: [[-2, -7.8], [2, -7.8]],
+    super: [[-2, -7.4], [2, -7.4]], dip: [[-1.8, -7.8], [2, -7.8]], law: [[-2.2, -6.2], [2.2, -6.2]], jogger: [[0.4, -8], [3.6, -8]],
+    mystic: [[-1.2, -8], [1.6, -8]], rock: [[-2, -6.3], [2, -6.3]], brick: [[-2, -8], [2, -8]], lip: [[-3, -9.2], [3, -9.2]],
+    twin: [[-6.2, -10], [-3.2, -10], [6.4, -10], [9.4, -10]], stinky: [[-0.8, -1.6], [2.8, -1.6]], sarge: [[0, -18.6], [3.8, -18.6]], fish: [[-2, -8], [2, -8]]
+  };
+  let DARK_TWIN_LOOK = "aura";   // v6.35: "aura" (your own stick, darkened, inside the old possession aura) | "possessed" (the old look) | "shade"
+  function darkTwinDrawAt(x, y, k, Q, glow, now, fx2, fy2){
+    const S = TILE * 5;
+    let cv = darkTwinCvs[Q]; if (!cv){ cv = darkTwinCvs[Q] = document.createElement("canvas"); }
+    if (cv.width !== Math.round(S * Q)){ cv.width = cv.height = Math.round(S * Q); }
+    const oc = cv.getContext("2d"), main = ctx;
+    oc.setTransform(1, 0, 0, 1, 0, 0); oc.globalCompositeOperation = "source-over"; oc.clearRect(0, 0, cv.width, cv.height);
+    oc.setTransform(Q, 0, 0, Q, Q * (S / 2 - TILE / 2), Q * (S / 2 - TILE / 2));
+    const mpx = game.playerX, mpy = game.playerY, mc = game.carry, mp = isPumpkinMode, mn = fxNoSmooth, mz = talkZooming, mfx = playerFaceX, mfy = playerFaceY;
+    const poss = DARK_TWIN_LOOK === "possessed", aura = DARK_TWIN_LOOK === "aura";
+    try { ctx = oc; fxNoSmooth = true; darkTwinDrawing = true; talkZooming = false; isPumpkinMode = poss; game.playerX = 0; game.playerY = 0; game.carry = [];
+          if (fx2 !== undefined){ playerFaceX = fx2; playerFaceY = fy2; }   // v6.35: it faces the way IT is going (Sarge's tank points where it drives)
+          drawPlayer(); }
+    catch(_){}
+    finally { ctx = main; fxNoSmooth = mn; darkTwinDrawing = false; talkZooming = mz; isPumpkinMode = mp; game.playerX = mpx; game.playerY = mpy; game.carry = mc; playerFaceX = mfx; playerFaceY = mfy; }
+    if (!poss){
+      oc.setTransform(1, 0, 0, 1, 0, 0); oc.globalCompositeOperation = "source-atop";
+      oc.fillStyle = aura ? "rgba(26,6,34,0.66)" : "rgba(34,0,52,0.5)"; oc.fillRect(0, 0, cv.width, cv.height);
+      oc.globalCompositeOperation = "source-over";
+    }
+    if (aura){   // the old possession aura and crackling energy, wrapped around your own (darkened) stick
+      const tt = now * 0.001, ap = Math.sin(tt * 2) * 0.2 + 0.8;
+      ctx.save(); ctx.translate(x, y - 2 * k); ctx.scale(k, k);
+      const wide = (game.playerSkin === "sarge") ? 1.75 : 1;   // the tank needs a wider cloud
+      ctx.save(); ctx.scale(wide, 1);
+      const ag = ctx.createRadialGradient(0, 0, 2, 0, 0, 21);
+      ag.addColorStop(0, `rgba(150,0,190,${0.85 * ap})`); ag.addColorStop(0.55, `rgba(110,0,160,${0.6 * ap})`); ag.addColorStop(0.85, `rgba(80,0,130,${0.3 * ap})`); ag.addColorStop(1, "rgba(60,0,100,0)");
+      ctx.fillStyle = ag; ctx.beginPath(); ctx.ellipse(0, 0, 17, 21, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+      ctx.scale(wide, 1);
+      ctx.strokeStyle = "rgba(170,70,230,0.65)"; ctx.lineWidth = 0.8;
+      for (let i = 0; i < 7; i++){
+        const an = (tt * 3 + i * 0.9) % (Math.PI * 2), d = 13 + Math.sin(tt * 8 + i) * 3;
+        const x1 = Math.cos(an) * d, y1 = Math.sin(an) * d * 1.15, x2 = Math.cos(an + 0.3) * (d + 5 + Math.random() * 3), y2 = Math.sin(an + 0.3) * (d + 5 + Math.random() * 3) * 1.15;
+        ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo((x1 + x2) / 2 + (Math.random() - 0.5) * 3, (y1 + y2) / 2 + (Math.random() - 0.5) * 3); ctx.lineTo(x2, y2); ctx.stroke();
+      }
+      ctx.restore();
+    }
+    const fl = 0.75 + Math.sin(now * 0.006) * 0.25;
+    ctx.save();
+    ctx.shadowColor = `rgba(255,0,40,${(0.9 * fl).toFixed(2)})`; ctx.shadowBlur = glow;
+    const bob = Math.sin(now * 0.004) * 1.5 * k;
+    ctx.drawImage(cv, x - S * k / 2, y - S * k / 2 - bob, S * k, S * k);
+    ctx.restore();
+    // v6.36: glowing red eyes
+    if (!poss){
+      const eyes = DARK_TWIN_EYES[game.playerSkin || "classic"] || DARK_TWIN_EYES.classic, flipX = (game.playerSkin === "sarge" && fx2 < 0) ? -1 : 1;
+      const pulse = 0.75 + 0.25 * Math.sin(now * 0.005), P = 1.45 * k;
+      ctx.save(); ctx.globalCompositeOperation = "lighter";
+      eyes.forEach(([ex, ey]) => {
+        const exx = x + ex * flipX * P, eyy = y + ey * P - bob;
+        const gg = ctx.createRadialGradient(exx, eyy, 0, exx, eyy, 3.2 * P);
+        gg.addColorStop(0, `rgba(255,40,40,${0.55 * pulse})`); gg.addColorStop(1, "rgba(180,0,0,0)");
+        ctx.fillStyle = gg; ctx.beginPath(); ctx.arc(exx, eyy, 3.2 * P, 0, Math.PI * 2); ctx.fill();
+      });
+      ctx.restore();
+      ctx.save(); ctx.shadowColor = "#ff1020"; ctx.shadowBlur = 6 * k;
+      eyes.forEach(([ex, ey]) => {
+        const exx = x + ex * flipX * P, eyy = y + ey * P - bob;
+        ctx.fillStyle = `rgba(255,30,30,${0.95 * pulse + 0.05})`; ctx.beginPath(); ctx.ellipse(exx, eyy, 0.95 * P, 0.75 * P, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "rgba(255,210,190,0.9)"; ctx.beginPath(); ctx.arc(exx, eyy, 0.3 * P, 0, Math.PI * 2); ctx.fill();
+      });
+      ctx.restore();
+    }
+  }
+  // a little spirit for the close-up: round head, wavy tail, hollow eyes
+  function darkTwinSpirit(x, y, r, a, t){
+    ctx.save(); ctx.globalAlpha = a; ctx.translate(x, y);
+    ctx.shadowColor = "rgba(190,120,255,0.9)"; ctx.shadowBlur = r * 0.9;
+    ctx.fillStyle = "rgba(225,205,255,0.85)"; ctx.beginPath(); ctx.arc(0, 0, r, Math.PI, 0);
+    for (let i = 0; i <= 6; i++){ const u = i / 6; ctx.lineTo(r - u * 2 * r, r * 1.1 + Math.sin(t * 9 + i * 1.6) * r * 0.22 + (i % 2 ? -r * 0.25 : 0)); }
+    ctx.closePath(); ctx.fill(); ctx.shadowBlur = 0;
+    ctx.fillStyle = "#1a0526"; ctx.beginPath(); ctx.ellipse(-r * 0.36, -r * 0.1, r * 0.17, r * 0.25, 0, 0, Math.PI * 2); ctx.ellipse(r * 0.36, -r * 0.1, r * 0.17, r * 0.25, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+  function drawDarkTwin(){
+    const T = darkTwin; if (!T) return;
+    const now = performance.now();
+    T.rx += (T.tx - T.rx) * 0.2; T.ry += (T.ty - T.ry) * 0.2;
+    const cx = T.rx * TILE + TILE / 2, cy = T.ry * TILE + TILE / 2;
+    if (T.state === "cut") return;   // it's in the close-up right now
+    if (T.burst && now - T.burst < 1600){   // v6.30: the fog it arrives in
+      const e = (now - T.burst) / 1600;
+      ctx.save();
+      for (let i = 0; i < 16; i++){
+        const ang = _gh(i, 95) * 6.28, d = (6 + _gh(i, 96) * 16) * (0.3 + e * 1.2), x = cx + Math.cos(ang) * d, y = cy + 2 + Math.sin(ang) * d * 0.65 - e * 6;
+        const r = (5 + _gh(i, 97) * 7) * (0.6 + e), a = 0.55 * (1 - e) * (0.6 + _gh(i, 98) * 0.4);
+        const fg = ctx.createRadialGradient(x, y, 0, x, y, r); fg.addColorStop(0, `rgba(110,60,150,${a.toFixed(3)})`); fg.addColorStop(1, "rgba(70,20,110,0)");
+        ctx.fillStyle = fg; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.restore();
+    }
+    if (T.state !== "smoke"){
+      // steps out of you: fades in and rises out of the floor over the first 0.8 s
+      const k = Math.min(1, (now - T.t0) / 800);
+      ctx.save();
+      const g = ctx.createRadialGradient(cx, cy, 2, cx, cy, TILE * 0.9);
+      g.addColorStop(0, `rgba(120,0,160,${0.35 * k})`); g.addColorStop(1, "rgba(60,0,90,0)");
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, TILE * 0.9, 0, Math.PI * 2); ctx.fill();
+      ctx.globalAlpha = k;
+      ctx.translate(0, (1 - k) * 10);
+      darkTwinDrawAt(cx, cy, 1, 2, 14, now, T.hx || Math.sign(game.playerX - T.tx) || 1, 0);
+      ctx.restore();
+    } else {
+      const e = (now - T.smokeT) / 1000;
+      ctx.save();
+      T.smoke.forEach(p => {
+        const x = cx + p.x + p.vx * e * 30, y = cy + p.y + p.vy * e * 30 - e * 8, r = p.r * (1 + e * 1.4), a = p.a * Math.max(0, 1 - e / 1.6);
+        if (a <= 0) return;
+        ctx.fillStyle = `rgba(70,40,90,${a.toFixed(3)})`; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = `rgba(160,110,190,${(a * 0.35).toFixed(3)})`; ctx.beginPath(); ctx.arc(x - r * 0.3, y - r * 0.3, r * 0.5, 0, Math.PI * 2); ctx.fill();
+      });
+      ctx.restore();
+    }
+    if (now < T.lineUntil){
+      const a = Math.min(1, (T.lineUntil - now) / 300) * Math.min(1, (now - (T.state === "smoke" ? T.smokeT : T.t0)) / 250);
+      if (String(T.line).indexOf("||") >= 0) twinSpread = 5.8 * 1.45;
+      try { talkBubble(cx, cy - 30, T.line, 11, a, 190, cy + 26); } catch(_){}
+      twinSpread = 0;
+    }
+  }
+
   // ======= CURSED STICK FUNCTIONS =======
   function initCursedStick(){
+    darkTwin = null; darkTwinSmacked = false;   // v6.22
     ghosts = [];
     skulls = [];
     isPumpkinMode = false;
@@ -2974,8 +3259,8 @@
     const numGhosts = randInt(2, 3);
     for(let i = 0; i < numGhosts; i++){
       ghosts.push({
-        x: randInt(0, GRID_W - 1),
-        y: randInt(0, GRID_H - 1),
+        x: randInt(1, GRID_W - 2),
+        y: randInt(1, GRID_H - 2),
         moveTimer: randInt(0, 90),
         float: Math.random() * Math.PI * 2
       });
@@ -2983,13 +3268,13 @@
     
     // Create ONE moving skull that appears/disappears
     skulls.push({
-      x: randInt(0, GRID_W - 1),
-      y: randInt(0, GRID_H - 1),
+      x: randInt(2, GRID_W - 3),
+      y: randInt(2, GRID_H - 3),
       moveTimer: 0,
       rotation: 0,
       visible: true,
-      visibleTime: randInt(240, 360), // Start visible for 4-6 seconds
-      invisibleTime: randInt(60, 120)
+      visibleTime: randInt(480, 720), // v6.38: 8-12 s
+      invisibleTime: randInt(150, 240)
     });
     
     // Create smoke particles
@@ -3004,6 +3289,27 @@
     }
   }
   
+  const GHOST_STEAL_LINES = ["Your sticks belong to the afterlife now.", "Rest in pieces, little sticks.", "These sticks have crossed over.",
+                             "Six feet under. Every last one.", "The grave keeps what it takes.", "They're with the dead now. Let them go."];
+  const SKULL_LINES = ["Bone-jour!", "No skin off my teeth.", "You've been skulled.", "Should've watched the cracks."];
+  // v6.26: a close-up so it's clear what just happened (the game waits while it plays). who: "ghost" | "skull"
+  function curseCloseUp(who, label, line, cols, reply){
+    const then = () => setTimeout(() => { try { talkSay(reply, { dur: 2400 }); } catch(_){} }, 250);
+    if (talk.cut || talkOverlayOpen()){ then(); return; }
+    talk.cut = { kind: "curse", curse: { who, cols: (cols || []).slice(0, 8) }, text: line, label, t0: performance.now(), skipAt: 0, noSkipMs: 1200, then };
+    talk.bubble = null;
+  }
+  const SKULL_WARN = 60;   // v6.24: frames of warning (about 1 s) before the skull appears
+  function skullPickSpot(skull){
+    for (let k = 0; k < 20; k++){ skullPickSpot1(skull); if (!(skull.x === game.holeX && skull.y === game.holeY)) return; }   // v6.40: never in the hole
+  }
+  function skullPickSpot1(skull){
+    if (Math.random() < 0.4){   // 40%: within 2 squares of you
+      skull.x = clamp(game.playerX + randInt(-2, 2), 2, GRID_W - 3);
+      skull.y = clamp(game.playerY + randInt(-2, 2), 2, GRID_H - 3);
+      if (skull.x === game.playerX && skull.y === game.playerY) skull.x = clamp(skull.x + (skull.x < GRID_W - 3 ? 1 : -1), 2, GRID_W - 3);
+    } else { skull.x = randInt(2, GRID_W - 3); skull.y = randInt(2, GRID_H - 3); }   // v6.43: two squares in from the edges
+  }
   function updateCursedStick(){
     const theme = currentLevelTheme().name;
     if(theme !== "Cursed Stick" && theme !== "Victory Stick") return;
@@ -3047,30 +3353,25 @@
         if(ghost.attackTimer >= 180){ // 3 seconds
           if(game.carry.length > 0){
             // Has sticks - STEAL them, then spirit disappears
-            const stolen = game.carry.length;
+            const stolen = game.carry.length, cols = game.carry.map(st => st && st.color || "#ffffff");
             game.carry = [];
-            logEvent("cursed", `👻 Spirit stole ${stolen} sticks!`);
+            logEvent("cursed", `👻 A ghost grabbed you and stole ${stolen} stick${stolen === 1 ? "" : "s"}!`);
             setHud("STICKS STOLEN!");
             beep(200, 0.15, "sawtooth", 0.4);
             spawnSparks(game.playerX, game.playerY, 18, true);
             updateUI();
+            curseCloseUp("ghost", "A GHOST STOLE " + stolen + " STICK" + (stolen === 1 ? "" : "S") + "!", pickOne(GHOST_STEAL_LINES), cols, "robbed");
             
             // Spirit disappears after stealing
             const idx = ghosts.indexOf(ghost);
             if(idx > -1) ghosts.splice(idx, 1);
           } else {
-            // No sticks - become POSSESSED, then spirit disappears
-            if(!isPumpkinMode){
-              isPumpkinMode = true;
-              logEvent("cursed", "👻 Spirit possessed you!");
-              logEvent("cursed", "⚠️ All sticks worth 0 until you deposit!");
-              setHud("👻 POSSESSED! 👻");
-              showFormBanner("POSSESSED");
-              beep(150, 0.15, "sawtooth", 0.5);
-              setTimeout(() => beep(100, 0.2, "sawtooth", 0.6), 150);
+            // No sticks - v6.22: the spirit pulls your DARK TWIN out of you, and it hunts you
+            if(!darkTwin){
+              darkTwinSpawn();
             } else {
               logEvent("cursed", "👻 Spirit passed through you...");
-              setHud("ALREADY POSSESSED");
+              setHud("YOUR TWIN IS STILL OUT THERE");
             }
             
             // Spirit disappears after transforming
@@ -3097,28 +3398,32 @@
           // Normal movement - but move TOWARD player when close
           if(ghost.moveTimer >= 90){
             ghost.moveTimer = 0;
+            const gox = ghost.x, goy = ghost.y;   // v6.40: the hole is holy ground: ghosts can't go in it
             
             if(dist <= 4){
               // Close to player - chase them!
               const dx = game.playerX - ghost.x;
               const dy = game.playerY - ghost.y;
               if(Math.abs(dx) > Math.abs(dy)){
-                ghost.x = clamp(ghost.x + (dx > 0 ? 1 : -1), 0, GRID_W - 1);
+                ghost.x = clamp(ghost.x + (dx > 0 ? 1 : -1), 1, GRID_W - 2);
               } else {
-                ghost.y = clamp(ghost.y + (dy > 0 ? 1 : -1), 0, GRID_H - 1);
+                ghost.y = clamp(ghost.y + (dy > 0 ? 1 : -1), 1, GRID_H - 2);
               }
             } else {
               // Far from player - random movement
               const dirs = [{dx:1,dy:0},{dx:-1,dy:0},{dx:0,dy:1},{dx:0,dy:-1}];
               const dir = dirs[randInt(0, 3)];
-              ghost.x = clamp(ghost.x + dir.dx, 0, GRID_W - 1);
-              ghost.y = clamp(ghost.y + dir.dy, 0, GRID_H - 1);
+              ghost.x = clamp(ghost.x + dir.dx, 1, GRID_W - 2);
+              ghost.y = clamp(ghost.y + dir.dy, 1, GRID_H - 2);
             }
+            if (ghost.x === game.holeX && ghost.y === game.holeY){ ghost.x = gox; ghost.y = goy; }
           }
         }
       }
     });
     
+    updateDarkTwin();   // v6.22
+
     // Update THE skull - appears and disappears, targets player more
     skulls.forEach(skull => {
       skull.moveTimer++;
@@ -3130,39 +3435,31 @@
         if(skull.moveTimer >= skull.visibleTime){
           skull.visible = false;
           skull.moveTimer = 0;
-          skull.invisibleTime = randInt(60, 120); // 1-2 seconds invisible
+          skull.invisibleTime = randInt(150, 240); // v6.38: 2.5-4 s away (room for the fog warning)
         }
       } else {
         // Invisible, waiting to reappear
+        // v6.24: about a second before it appears, its square cracks and smokes (skull.warn), so you can step away
+        if (!skull.warn && skull.moveTimer >= skull.invisibleTime - SKULL_WARN){
+          const ox = skull.x, oy = skull.y;
+          skullPickSpot(skull);
+          skull.warn = { x: skull.x, y: skull.y, t0: performance.now() };   // v6.33: silent; just fog gathering
+        }
         if(skull.moveTimer >= skull.invisibleTime){
           skull.visible = true;
           skull.moveTimer = 0;
-          skull.visibleTime = randInt(240, 360); // 4-6 seconds visible
-          
-          // 40% chance to spawn near player (increased odds)
-          if(Math.random() < 0.4){
-            // Spawn within 2 squares of player
-            const offsetX = randInt(-2, 2);
-            const offsetY = randInt(-2, 2);
-            skull.x = clamp(game.playerX + offsetX, 0, GRID_W - 1);
-            skull.y = clamp(game.playerY + offsetY, 0, GRID_H - 1);
-            // Don't spawn directly on player
-            if(skull.x === game.playerX && skull.y === game.playerY){
-              skull.x = clamp(skull.x + 1, 0, GRID_W - 1);
-            }
-          } else {
-            // Random location
-            skull.x = randInt(0, GRID_W - 1);
-            skull.y = randInt(0, GRID_H - 1);
-          }
+          skull.visibleTime = randInt(480, 720); // v6.38: 8-12 s in one spot (it was moving around too much)
+          if (skull.warn){ skull.x = skull.warn.x; skull.y = skull.warn.y; skull.warn = null; }
+          else skullPickSpot(skull);
+          skull.born = performance.now();
         }
       }
-      
       // Check collision with player - DRAMATIC DEATH!
       if(skull.visible && skull.x === game.playerX && skull.y === game.playerY && !inSanctuary()){
         game.lives--;
-        logEvent("death", "💀💀💀 SKULL KILLED YOU! 💀💀💀");
+        logEvent("death", "💀 The skull got you! (-1 life)");
         setHud("☠️ DEATH! ☠️");
+        if (game.lives > 0) curseCloseUp("skull", "THE SKULL GOT YOU!  \u00b7  -1 LIFE", pickOne(SKULL_LINES), [], "hurt");
         
         // DRAMATIC sound sequence - death scream
         beep(400, 0.2, "sawtooth", 0.7);
@@ -3177,7 +3474,7 @@
         // Skull disappears after killing
         skull.visible = false;
         skull.moveTimer = 0;
-        skull.invisibleTime = randInt(180, 300); // 3-5 seconds before reappearing
+        skull.invisibleTime = randInt(300, 420); // 5-7 seconds before reappearing
         
         if(game.lives <= 0){
           gameOver();
@@ -3200,6 +3497,7 @@
   function drawCursedStick(){
     const theme = currentLevelTheme().name;
     if(theme !== "Cursed Stick" && theme !== "Victory Stick") return;
+    try { drawDarkTwin(); } catch(e){ console.warn(e); }   // v6.22
     
     ctx.save();
     
@@ -3226,103 +3524,342 @@
       ctx.fill();
     });
     
-    // Draw THE skull - WHITE, spinning, highly visible (only when visible!)
+    // v6.24 GLOW-UP. The skull warns you first (cracks + smoke on its square), then rises in purple flame
+    // with red-lit eye sockets and a chattering jaw.
+    const now = performance.now(), tt = now / 1000;
     skulls.forEach(skull => {
-      if(!skull.visible) return; // Don't draw if invisible
-      
-      const sx = skull.x * TILE + TILE/2;
-      const sy = skull.y * TILE + TILE/2;
-      
-      // Pulsing and rotating
-      const pulse = Math.sin(Date.now() * 0.005) * 0.15 + 1.1;
-      ctx.save();
-      ctx.translate(sx, sy);
-      ctx.rotate(skull.rotation); // SPINNING!
-      ctx.scale(pulse, pulse);
-      
-      // White glow for visibility
-      ctx.shadowColor = "#ffffff";
-      ctx.shadowBlur = 15;
-      
-      ctx.font = "34px Arial";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      
-      // White skull with red outline for danger
-      ctx.fillStyle = "#f3efe6";
-      ctx.strokeStyle = "#ff0000";
-      ctx.lineWidth = 2;
-      ctx.fillText("💀", 0, 0);
-      ctx.strokeText("💀", 0, 0);
-      
-      ctx.shadowBlur = 0;
-      ctx.restore();
+      if (skull.warn) drawSkullWarning(skull.warn.x * TILE + TILE / 2, skull.warn.y * TILE + TILE / 2, Math.min(1, (now - skull.warn.t0) / (SKULL_WARN * 16.7)), tt);
+      if (!skull.visible) return;
+      const rise = Math.min(1, (now - (skull.born || 0)) / 700);   // v6.33: it fades up out of the fog
+      if (rise < 1) drawSkullWarning(skull.x * TILE + TILE / 2, skull.y * TILE + TILE / 2, 1 - rise * 0.6, tt);
+      drawCursedSkull(skull.x * TILE + TILE / 2, skull.y * TILE + TILE / 2, tt, rise);
     });
-    
-    // Draw ghosts - PAC-MAN style classic sheet ghosts
+    // ghosts: see-through spirits with wispy tails; they glide between squares, their eyes light up and they lean in when they've seen you
     ghosts.forEach(ghost => {
-      const gx = ghost.x * TILE + TILE/2;
-      const gy = ghost.y * TILE + TILE/2 + Math.sin(ghost.float) * 3;
-      
-      ctx.save();
-      ctx.translate(gx, gy);
-      
-      // White glow
-      ctx.shadowColor = "#ffffff";
-      ctx.shadowBlur = 12;
-      ctx.globalAlpha = 0.9;
-      
-      // Single continuous ghost body (NOT head + sheet)
-      ctx.fillStyle = "#f0f0f0"; // Off-white
-      ctx.strokeStyle = "#d0d0d0"; // Light gray outline
-      ctx.lineWidth = 1.5;
-      
-      ctx.beginPath();
-      
-      // Start at bottom left
-      ctx.moveTo(-12, 12);
-      
-      // Wavy bottom (classic ghost bottom with 4 waves)
-      ctx.lineTo(-12, 12);
-      ctx.quadraticCurveTo(-9, 8, -6, 12);
-      ctx.quadraticCurveTo(-3, 16, 0, 12);
-      ctx.quadraticCurveTo(3, 8, 6, 12);
-      ctx.quadraticCurveTo(9, 16, 12, 12);
-      
-      // Right side going up
-      ctx.lineTo(12, 0);
-      
-      // Rounded dome top (like Pac-Man ghost)
-      ctx.arc(0, 0, 12, 0, Math.PI, true);
-      
-      // Left side back down
-      ctx.lineTo(-12, 12);
-      
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      
-      // Eyes INSIDE the ghost body (not separate)
-      ctx.shadowBlur = 0;
-      ctx.fillStyle = "#000000";
-      
-      // Left eye - simple circle
-      ctx.beginPath();
-      ctx.arc(-4, -3, 2.5, 0, Math.PI * 2);
-      ctx.fill();
-      
-      // Right eye - simple circle
-      ctx.beginPath();
-      ctx.arc(4, -3, 2.5, 0, Math.PI * 2);
-      ctx.fill();
-      
-      ctx.globalAlpha = 1;
-      ctx.restore();
+      if (ghost.rx === undefined){ ghost.rx = ghost.x; ghost.ry = ghost.y; }
+      ghost.rx += (ghost.x - ghost.rx) * 0.08; ghost.ry += (ghost.y - ghost.ry) * 0.08;
+      const dist = Math.abs(ghost.x - game.playerX) + Math.abs(ghost.y - game.playerY);
+      const gx = ghost.rx * TILE + TILE / 2, gy = ghost.ry * TILE + TILE / 2 + Math.sin(ghost.float) * 3;
+      if (ghost.attacking) drawGhostGrip(gx, gy, game.playerX * TILE + TILE / 2, game.playerY * TILE + TILE / 2, Math.min(1, (ghost.attackTimer || 0) / 180), tt);
+      drawCursedGhost(gx, gy, tt + ghost.float, dist <= 4, ghost.attacking ? 1 : 0, Math.sign(game.playerX - ghost.x));
     });
-    
     ctx.restore();
   }
   
+  // ===== v6.24 CURSED STICK GLOW-UP art =====
+  const GHOST_SC = 1.4, SKULL_SC = 2.0;   // v6.34: the skull a size up from the ghosts   // v6.26: back up to (a bit past) their old size
+  function drawCursedGhost(x, y, t, alert, grip, face, sc){
+    ctx.save(); ctx.translate(x, y); ctx.scale(sc || GHOST_SC, sc || GHOST_SC);
+    ctx.rotate(alert ? face * 0.18 : Math.sin(t * 1.3) * 0.05);   // leans toward you once it's seen you
+    // soft aura
+    const au = ctx.createRadialGradient(0, 0, 2, 0, 0, 22);
+    au.addColorStop(0, alert ? "rgba(200,90,255,0.32)" : "rgba(190,170,255,0.22)"); au.addColorStop(1, "rgba(120,60,200,0)");
+    ctx.fillStyle = au; ctx.beginPath(); ctx.arc(0, 0, 22, 0, Math.PI * 2); ctx.fill();
+    // body: bright head fading to nothing down a long wavy tail
+    const bg = ctx.createLinearGradient(0, -12, 0, 18);
+    bg.addColorStop(0, "rgba(246,240,255,0.92)"); bg.addColorStop(0.45, "rgba(214,196,255,0.7)"); bg.addColorStop(1, "rgba(150,100,230,0)");
+    // three soft, swaying wisps for a tail (the middle one longest), curving away from where it's heading
+    const sw = (k) => Math.sin(t * 4.5 + k) * 2.4 - face * 2.5;
+    const body = () => { ctx.beginPath();
+      ctx.arc(0, -1, 11, Math.PI, 0);
+      ctx.bezierCurveTo(11, 6, 9 + sw(0) * 0.4, 9, 7.5 + sw(0), 14);
+      ctx.quadraticCurveTo(5.5, 9.5, 3.5 + sw(1) * 0.5, 10.5);
+      ctx.quadraticCurveTo(1.5 + sw(1) * 0.7, 15, sw(1) * 1.2, 19);
+      ctx.quadraticCurveTo(-1.5 + sw(2) * 0.6, 13, -3.5 + sw(2) * 0.5, 10.5);
+      ctx.quadraticCurveTo(-5.5, 9.5, -7.5 + sw(2), 14);
+      ctx.bezierCurveTo(-9 + sw(2) * 0.4, 9, -11, 6, -11, -1);
+      ctx.closePath(); };
+    ctx.shadowColor = alert ? "rgba(200,90,255,0.8)" : "rgba(200,180,255,0.6)"; ctx.shadowBlur = 10;
+    ctx.fillStyle = bg; body(); ctx.fill(); ctx.shadowBlur = 0;
+    // v6.26: churning fog inside the sheet, so it reads as smoke, not a flat shape
+    ctx.save(); body(); ctx.clip();
+    for (let i = 0; i < 9; i++){
+      const fx3 = Math.sin(t * (0.7 + _gh(i, 80) * 0.8) + i * 2.3) * 7, fy3 = -4 + _gh(i, 81) * 18 + Math.cos(t * 0.9 + i) * 3, r = 3 + _gh(i, 82) * 5;
+      const dark = i % 3 === 0, fg = ctx.createRadialGradient(fx3, fy3, 0, fx3, fy3, r);
+      fg.addColorStop(0, dark ? "rgba(110,70,170,0.28)" : "rgba(255,255,255,0.32)"); fg.addColorStop(1, dark ? "rgba(110,70,170,0)" : "rgba(255,255,255,0)");
+      ctx.fillStyle = fg; ctx.beginPath(); ctx.arc(fx3, fy3, r, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+    // a thin bright rim along the top
+    ctx.strokeStyle = "rgba(255,255,255,0.55)"; ctx.lineWidth = 0.7; ctx.beginPath(); ctx.arc(0, -1, 10.6, Math.PI * 1.08, Math.PI * 1.92); ctx.stroke();
+    // v6.25: uneven fog dripping off its tail and drifting behind it
+    for (let i = 0; i < 7; i++){
+      const ph = (t * 0.5 + i / 7) % 1, fx2 = (_gh(i, 70) - 0.5) * 14 - face * ph * 8 + Math.sin(t * 2 + i) * 2, fy = 8 + ph * 12;
+      const r = (3 + _gh(i, 71) * 4) * (0.7 + ph * 0.9), a = 0.28 * (1 - ph) * (0.6 + _gh(i, 72) * 0.4);
+      const fg = ctx.createRadialGradient(fx2, fy, 0, fx2, fy, r); fg.addColorStop(0, `rgba(200,180,235,${a.toFixed(3)})`); fg.addColorStop(1, "rgba(160,120,220,0)");
+      ctx.fillStyle = fg; ctx.beginPath(); ctx.arc(fx2, fy, r, 0, Math.PI * 2); ctx.fill();
+    }
+    // v6.31 CREEPY FACE: long drooping eye holes that sag and drip, lopsided, and a stretched, gaping mouth
+    // that hangs open like it's moaning (wider and longer when it has hold of you). No cute shine.
+    const ex = alert ? face * 1.0 : 0, moan = 0.5 + 0.5 * Math.sin(t * 1.7);
+    const hole = (cx2, cy2, w, h, tilt) => {
+      ctx.save(); ctx.translate(cx2, cy2); ctx.rotate(tilt);
+      const hg = ctx.createLinearGradient(0, -h, 0, h * 1.2); hg.addColorStop(0, "#05010a"); hg.addColorStop(1, "rgba(40,10,60,0.95)");
+      ctx.fillStyle = hg; ctx.beginPath();
+      ctx.moveTo(-w, -h * 0.35); ctx.quadraticCurveTo(-w * 0.9, -h, 0, -h); ctx.quadraticCurveTo(w * 1.05, -h * 0.9, w * 0.95, -h * 0.1);
+      ctx.quadraticCurveTo(w * 0.7, h * 0.9, w * 0.1, h * 1.25); ctx.quadraticCurveTo(-w * 0.6, h * 0.9, -w, -h * 0.35); ctx.closePath(); ctx.fill();
+      ctx.restore(); };
+    hole(-4.2 + ex, -2.2, 2.3, 3.0, 0.32);    // the eyes slant down toward the outside: sad and wrong
+    hole(4.3 + ex, -1.6, 2.0, 3.4, -0.38);    // ... and the right one sags lower and longer
+    // dark streaks dripping down from each eye
+    ctx.strokeStyle = "rgba(45,15,70,0.55)"; ctx.lineCap = "round";
+    [[-4.6 + ex, 1.0, 3.2 + Math.sin(t * 0.8) * 0.6, 0.9], [4.0 + ex, 2.0, 4.4 + Math.sin(t * 0.6 + 2) * 0.8, 0.7]].forEach(([dx, dy, len, w]) => {
+      ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(dx, dy); ctx.quadraticCurveTo(dx + 0.3, dy + len * 0.6, dx - 0.1, dy + len); ctx.stroke(); });
+    if (alert){   // pinpoints of light, deep in the holes, that find you
+      const gl = 0.55 + 0.45 * Math.sin(t * 9) * Math.sin(t * 3.1);
+      ctx.shadowColor = grip ? "#ff2a4a" : "#c56bff"; ctx.shadowBlur = 5;
+      ctx.fillStyle = grip ? `rgba(255,90,90,${gl})` : `rgba(235,210,255,${gl})`;
+      ctx.beginPath(); ctx.arc(-4.0 + ex * 1.5, -2.0, 0.55, 0, Math.PI * 2); ctx.arc(4.4 + ex * 1.5, -1.2, 0.45, 0, Math.PI * 2); ctx.fill();
+      ctx.shadowBlur = 0;
+    }
+    // the mouth: a long, crooked, gaping hole
+    { const mw = 1.5 + (grip ? 0.6 : 0) + moan * 0.3, mh = 3.4 + (grip ? 2.2 + Math.sin(t * 12) * 0.5 : moan * 1.0), my = 5.6 + mh * 0.35;
+      ctx.save(); ctx.translate(ex * 0.6 + 0.4, my); ctx.rotate(0.12);
+      const mg = ctx.createLinearGradient(0, -mh, 0, mh); mg.addColorStop(0, "#05010a"); mg.addColorStop(1, "rgba(50,15,75,0.9)");
+      ctx.fillStyle = mg; ctx.beginPath();
+      ctx.moveTo(0, -mh); ctx.bezierCurveTo(mw * 1.3, -mh * 0.8, mw * 1.1, mh * 0.6, mw * 0.2, mh);
+      ctx.bezierCurveTo(-mw * 0.9, mh * 0.8, -mw * 1.4, -mh * 0.4, 0, -mh); ctx.closePath(); ctx.fill();
+      ctx.restore(); }
+    ctx.restore();
+  }
+  // while a spirit has hold of you (v6.25): no ring. Cold fog swirls in around you and gets thicker over the
+  // 3 seconds (that's the countdown), and purple lightning crackles from the ghost into you, faster near the end.
+  const _gh = (a, b) => { const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return v - Math.floor(v); };
+  function ghostBolt(x1, y1, x2, y2, seed, jag, w, a){
+    const n = 7, pts = [[x1, y1]], dx = x2 - x1, dy = y2 - y1, L = Math.hypot(dx, dy) || 1, nx = -dy / L, ny = dx / L;
+    for (let i = 1; i < n; i++){ const u = i / n, off = (_gh(seed, i) - 0.5) * 2 * jag * Math.sin(u * Math.PI); pts.push([x1 + dx * u + nx * off, y1 + dy * u + ny * off]); }
+    pts.push([x2, y2]);
+    const path = () => { ctx.beginPath(); pts.forEach((q, i) => i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])); };
+    ctx.lineJoin = "round"; ctx.lineCap = "round";
+    path(); ctx.strokeStyle = `rgba(150,60,255,${0.35 * a})`; ctx.lineWidth = w * 4; ctx.stroke();
+    path(); ctx.strokeStyle = `rgba(200,140,255,${0.7 * a})`; ctx.lineWidth = w * 1.8; ctx.stroke();
+    path(); ctx.strokeStyle = `rgba(255,245,255,${0.95 * a})`; ctx.lineWidth = w * 0.7; ctx.stroke();
+    // a little side fork now and then
+    if (_gh(seed, 40) > 0.45){ const k = 2 + Math.floor(_gh(seed, 41) * 4), q = pts[k], fa = Math.atan2(dy, dx) + (_gh(seed, 42) > 0.5 ? 1 : -1) * (0.6 + _gh(seed, 43) * 0.6), fl = 4 + _gh(seed, 44) * 6;
+      ctx.beginPath(); ctx.moveTo(q[0], q[1]); ctx.lineTo(q[0] + Math.cos(fa) * fl * 0.5 + 1.5, q[1] + Math.sin(fa) * fl * 0.5); ctx.lineTo(q[0] + Math.cos(fa) * fl, q[1] + Math.sin(fa) * fl);
+      ctx.strokeStyle = `rgba(230,190,255,${0.8 * a})`; ctx.lineWidth = w * 0.6; ctx.stroke(); }
+  }
+  function drawGhostGrip(gx, gy, px, py, k, t){
+    ctx.save();
+    // fog, uneven puffs swirling around you, thicker as time runs out (reddening in the last second)
+    const late = Math.max(0, (k - 0.66) / 0.34);
+    for (let i = 0; i < 18; i++){
+      const ang = _gh(i, 1) * 6.28 + t * (0.6 + _gh(i, 2) * 0.9) * (i % 2 ? 1 : -1);
+      const rad = TILE * (0.35 + _gh(i, 3) * 0.55) * (1.15 - k * 0.35);
+      const x = px + Math.cos(ang) * rad, y = py + 2 + Math.sin(ang) * rad * 0.6 - _gh(i, 4) * 6;
+      const r = 5 + _gh(i, 5) * 9 + Math.sin(t * 2 + i) * 1.5;
+      const a = (0.16 + 0.46 * k) * (0.5 + _gh(i, 6) * 0.5);
+      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+      const c = late > 0 && i % 3 === 0 ? `${Math.round(150 + 90 * late)},${Math.round(80 - 40 * late)},${Math.round(170 - 60 * late)}` : "170,140,210";
+      g.addColorStop(0, `rgba(${c},${a.toFixed(3)})`); g.addColorStop(1, `rgba(${c},0)`);
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+    }
+    // lightning: re-strikes many times a second, more of it as the 3 seconds run out
+    ctx.globalCompositeOperation = "lighter";
+    const rate = 10 + 14 * k, beat = Math.floor(t * rate), flick = 0.55 + 0.45 * _gh(beat, 9);
+    const bolts = 1 + (k > 0.4 ? 1 : 0) + (k > 0.75 ? 1 : 0);
+    for (let j = 0; j < bolts; j++){
+      const sd = beat * 3.1 + j * 17.3, tx = px + (_gh(sd, 50) - 0.5) * 10, ty = py - 6 + _gh(sd, 51) * 14;
+      ghostBolt(gx + (_gh(sd, 52) - 0.5) * 6, gy + 2, tx, ty, sd, 5 + 3 * k, 1.1, flick * (0.7 + 0.3 * k));
+    }
+    // small sparks crawling over your stick
+    for (let j = 0; j < 2 + Math.floor(k * 3); j++){
+      const sd = beat * 7.7 + j * 5.1, ax = px + (_gh(sd, 60) - 0.5) * 14, ay = py - 8 + _gh(sd, 61) * 16;
+      ghostBolt(ax, ay, ax + (_gh(sd, 62) - 0.5) * 9, ay + (_gh(sd, 63) - 0.5) * 9, sd, 2.2, 0.7, flick * 0.8);
+    }
+    ctx.restore();
+  }
+  // the warning: the floor cracks with purple light and smoke curls up, getting stronger until the skull rises
+  // v6.31: the warning is purple fog gathering on the square, swirling in and thickening, with the skull's
+  // shape starting to form inside it at the end (same smoky look as the ghosts; no lightning)
+  function drawSkullWarning(x, y, k, t){
+    ctx.save(); ctx.translate(x, y); ctx.scale(1.3, 1.3);
+    const a = 0.2 + 0.8 * k;
+    const g = ctx.createRadialGradient(0, 0, 1, 0, 0, TILE * 0.7);
+    g.addColorStop(0, `rgba(150,70,220,${0.35 * a})`); g.addColorStop(1, "rgba(80,20,130,0)");
+    ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(0, 1, TILE * 0.7, TILE * 0.5, 0, 0, Math.PI * 2); ctx.fill();
+    for (let i = 0; i < 14; i++){   // wisps spiralling in
+      const ang = _gh(i, 110) * 6.28 + t * (0.9 + _gh(i, 111) * 0.8) * (i % 2 ? 1 : -1);
+      const rad = (5 + _gh(i, 112) * 12) * (1.25 - k * 0.75);
+      const fx = Math.cos(ang) * rad, fy = 1 + Math.sin(ang) * rad * 0.6 - _gh(i, 113) * 4 * k;
+      const r = (3 + _gh(i, 114) * 4) * (0.7 + k * 0.6), al = a * 0.5 * (0.55 + _gh(i, 115) * 0.45);
+      const fg = ctx.createRadialGradient(fx, fy, 0, fx, fy, r); fg.addColorStop(0, `rgba(170,110,220,${al.toFixed(3)})`); fg.addColorStop(1, "rgba(110,50,170,0)");
+      ctx.fillStyle = fg; ctx.beginPath(); ctx.arc(fx, fy, r, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+  }
+  // v6.32: the skull's breath. Filtered noise: "gasp" is a short, rising intake; "hiss" is a long exhale that fades.
+  const skullVoice = {};
+  let skullNoise = null;
+  function skullBreath(kind){
+    try {
+      ensureAudio(); const A = audioCtx, now = A.currentTime;
+      if (!skullNoise){ const n = Math.floor(A.sampleRate * 4); skullNoise = A.createBuffer(1, n, A.sampleRate); const d = skullNoise.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1; }
+      const src = A.createBufferSource(), f = A.createBiquadFilter(), g = A.createGain();
+      src.buffer = skullNoise;
+      if (kind === "gasp"){
+        f.type = "bandpass"; f.Q.value = 1.4; f.frequency.setValueAtTime(700, now); f.frequency.linearRampToValueAtTime(1500, now + 0.55);
+        g.gain.setValueAtTime(0, now); g.gain.linearRampToValueAtTime(0.05, now + 0.4); g.gain.linearRampToValueAtTime(0, now + 0.6);
+        src.connect(f); f.connect(g); g.connect(A.destination); src.start(now, Math.random()); src.stop(now + 0.65);
+      } else {
+        f.type = "highpass"; f.frequency.setValueAtTime(2600, now); f.frequency.linearRampToValueAtTime(1800, now + 1.5);
+        const f2 = A.createBiquadFilter(); f2.type = "peaking"; f2.frequency.value = 5200; f2.gain.value = 6;
+        // v6.33: a long exhale that swells as the jaw opens, holds while the fog pours, then trails off (~3 s)
+        g.gain.setValueAtTime(0, now); g.gain.linearRampToValueAtTime(0.015, now + 0.8); g.gain.linearRampToValueAtTime(0.023, now + 1.6); g.gain.setValueAtTime(0.023, now + 2.0);   // v6.38: quieter again g.gain.exponentialRampToValueAtTime(0.0008, now + 3.1);
+        f.frequency.setValueAtTime(3000, now); f.frequency.linearRampToValueAtTime(2200, now + 1.6); f.frequency.linearRampToValueAtTime(1700, now + 3.1);
+        src.connect(f); f.connect(f2); f2.connect(g); g.connect(A.destination); src.start(now, Math.random() * 0.5); src.stop(now + 3.15);
+      }
+    } catch(_){}
+  }
+  function drawCursedSkull(x, y, t, rise, sc){
+    ctx.save(); ctx.translate(x, y + (1 - rise) * 8); ctx.scale(sc || SKULL_SC, sc || SKULL_SC);
+    ctx.globalAlpha = rise;
+    const pulse = 1 + Math.sin(t * 5) * 0.05;
+    ctx.rotate(Math.sin(t * 1.1) * 0.1);   // v6.38: a slow, small sway (it was wobbling around too much)
+    ctx.scale(pulse * 1.05, pulse * 1.05);
+    // cranium
+    // v6.42: old, yellowed bone with a faint blood-red glow (purple is the ghosts' color; red means this one kills)
+    { const ap = 0.75 + 0.25 * Math.sin(t * 2);   // v6.43: a stronger, clearly red aura behind the skull
+      const rg = ctx.createRadialGradient(0, -2, 6, 0, -2, 19); rg.addColorStop(0, `rgba(255,30,20,${(0.42 * ap).toFixed(3)})`); rg.addColorStop(1, "rgba(160,0,0,0)");
+      ctx.fillStyle = rg; ctx.beginPath(); ctx.arc(0, -2, 19, 0, Math.PI * 2); ctx.fill(); }
+    ctx.shadowColor = `rgba(255,40,30,${(0.85 + 0.15 * Math.sin(t * 2)).toFixed(2)})`; ctx.shadowBlur = 16;
+    const cg = ctx.createRadialGradient(-3, -7, 1, 0, -3, 13);
+    cg.addColorStop(0, "#fbf0d4"); cg.addColorStop(0.65, "#e2cc9c"); cg.addColorStop(1, "#a88a5a");
+    const skullPath = () => { ctx.beginPath(); ctx.arc(0, -4, 10, Math.PI * 0.82, Math.PI * 2.18); ctx.quadraticCurveTo(7.6, 2.4, 4.4, 5); ctx.lineTo(-4.4, 5); ctx.quadraticCurveTo(-7.6, 2.4, -8.3, 1.2); ctx.closePath(); };   // v6.31: narrower, more human jaw line
+    ctx.fillStyle = cg; skullPath(); ctx.fill();
+    ctx.shadowBlur = 0;
+    // v6.26: shading: hollow temples, cheekbones, and age stains
+    ctx.save(); skullPath(); ctx.clip();
+    [[-9.5, -2], [9.5, -2]].forEach(q => { const tg = ctx.createRadialGradient(q[0], q[1], 0, q[0], q[1], 5.5); tg.addColorStop(0, "rgba(90,70,60,0.5)"); tg.addColorStop(1, "rgba(90,70,60,0)"); ctx.fillStyle = tg; ctx.fillRect(-12, -14, 24, 22); });
+    [[-5.5, 2.2], [5.5, 2.2]].forEach(q => { ctx.fillStyle = "rgba(120,100,85,0.35)"; ctx.beginPath(); ctx.ellipse(q[0], q[1], 2.6, 1.1, q[0] < 0 ? 0.4 : -0.4, 0, Math.PI * 2); ctx.fill(); });
+    ctx.fillStyle = "rgba(150,130,100,0.18)"; ctx.beginPath(); ctx.ellipse(-3, -11, 3, 1.6, 0.3, 0, Math.PI * 2); ctx.ellipse(5, -8.5, 1.8, 1.2, -0.5, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+    ctx.strokeStyle = "rgba(255,255,255,0.6)"; ctx.lineWidth = 0.6; ctx.beginPath(); ctx.arc(0, -4, 9.6, Math.PI * 1.1, Math.PI * 1.55); ctx.stroke();
+    // v6.27 SNAPPING JAW: it drops open (purple light glowing inside), hangs a moment, then snaps shut with a little bounce
+    // v6.30: a slow ~5.5 s cycle: the jaw creeps open (fog starts pouring out), hangs wide, then SNAPS shut
+    // v6.39: the jaw stays shut most of the time. Every so often (8-13 s apart) it creeps open, hisses out its fog,
+    // hangs open, then snaps shut. The hiss plays EVERY time it opens (and only then).
+    const nowMs = performance.now(), key = sc ? "cut" : (x | 0) + "," + (y | 0);
+    const st = skullVoice[key] || (skullVoice[key] = { next: nowMs + (sc ? 300 : 2500 + Math.random() * 3000), start: -1e9 });
+    const frozen = !sc && typeof introFreezesGame === "function" && introFreezesGame();
+    if (nowMs >= st.next && rise >= 1 && !frozen){
+      st.start = nowMs; st.next = nowMs + 3300 + (sc ? 1500 : 8000 + Math.random() * 5000);
+      skullBreath("hiss");
+    }
+    const el = (nowMs - st.start) / 1000;
+    let open;
+    if (el < 1.4) { const u = el / 1.4; open = u * u * (3 - 2 * u); }            // creeping open, slowly (the hiss starts with it)
+    else if (el < 2.9) open = 1 + Math.sin(t * 22) * 0.03;                        // hanging open, trembling, fog pouring out
+    else if (el < 3.0) open = 1 - (el - 2.9) / 0.1;                               // SNAP
+    else if (el < 3.25) open = Math.sin((el - 3.0) / 0.25 * Math.PI) * 0.12;      // bounce
+    else open = 0;
+    const drop = open * 4.2;
+    // the mouth: dark, with the eyes' purple glow welling up inside
+    if (drop > 0.3){
+      const mouth = () => { ctx.beginPath(); ctx.moveTo(-4.2, 4.4); ctx.lineTo(4.2, 4.4); ctx.quadraticCurveTo(4.5, 5.2 + drop, 3.5, 5.6 + drop); ctx.lineTo(-3.5, 5.6 + drop); ctx.quadraticCurveTo(-4.5, 5.2 + drop, -4.2, 4.4); ctx.closePath(); };
+      ctx.fillStyle = "#12040f"; mouth(); ctx.fill();
+      const mg = ctx.createRadialGradient(0, 5 + drop * 0.6, 0, 0, 5 + drop * 0.6, 4 + drop * 0.5);
+      mg.addColorStop(0, `rgba(205,120,255,${0.8 * open})`); mg.addColorStop(1, "rgba(120,30,200,0)");
+      ctx.fillStyle = mg; mouth(); ctx.fill();
+    }
+    // hinge bones from the cheeks down to the jaw, so it stays attached as it drops
+    ctx.strokeStyle = "#d6c49e"; ctx.lineWidth = 1.5; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(-6.4, 2.0); ctx.lineTo(-5.4, 5.6 + drop); ctx.moveTo(6.4, 2.0); ctx.lineTo(5.4, 5.6 + drop); ctx.stroke();
+    // upper teeth (fixed to the skull)
+    for (let i = 0; i < 6; i++){ const tx2 = -3.9 + i * 1.32, edge = (i === 0 || i === 5);
+      ctx.fillStyle = edge ? "#e2cfa6" : "#f0e4c8"; ctx.beginPath(); ctx.roundRect(tx2 + 0.1, 3.6, 1.15, 2.5 - (edge ? 0.6 : 0) + (i === 2 || i === 3 ? 0.2 : 0), [0, 0, 0.55, 0.55]); ctx.fill(); }
+    // lower jaw: a mandible that swings down, with its own row of teeth
+    ctx.save(); ctx.translate(0, drop);
+    const jg = ctx.createLinearGradient(0, 5, 0, 11); jg.addColorStop(0, "#e6d6b4"); jg.addColorStop(1, "#ad9670");
+    ctx.fillStyle = jg; ctx.beginPath();
+    ctx.moveTo(-5.6, 4.8); ctx.quadraticCurveTo(-5.4, 9.0, -2.2, 10.6); ctx.quadraticCurveTo(0, 11.3, 2.2, 10.6); ctx.quadraticCurveTo(5.4, 9.0, 5.6, 4.8);
+    ctx.lineTo(4.1, 4.8); ctx.lineTo(4.1, 7.2); ctx.lineTo(-4.1, 7.2); ctx.lineTo(-4.1, 4.8); ctx.closePath(); ctx.fill();   // v6.31: tapers to a chin
+    for (let i = 0; i < 6; i++){ const tx2 = -3.9 + i * 1.32, edge = (i === 0 || i === 5);
+      ctx.fillStyle = edge ? "#dfcba2" : "#ede0c2"; ctx.beginPath(); ctx.roundRect(tx2 + 0.1, 5.0 + (edge ? 0.5 : 0), 1.15, 2.4 - (edge ? 0.5 : 0), [0.55, 0.55, 0, 0]); ctx.fill(); }
+    ctx.fillStyle = "rgba(100,80,70,0.35)"; ctx.beginPath(); ctx.ellipse(0, 9.7, 2.4, 0.7, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+    // v6.29 CREEPY EYES: deep, ragged sockets (angled brow, sagging bottom) with darkness fading to a dull red glow,
+    // and far inside, a small burning ember with a black slit pupil that flickers, twitches, and watches you.
+    const look = sc ? 0 : Math.max(-1, Math.min(1, ((game.playerX * TILE + TILE / 2) - x) / (TILE * 3)));
+    const lookY = sc ? 0 : Math.max(-1, Math.min(1, ((game.playerY * TILE + TILE / 2) - y) / (TILE * 3)));
+    const socket = (ex2, m) => { ctx.beginPath();
+      ctx.moveTo(ex2 - 3.4 * m, -4.6); ctx.lineTo(ex2 - 1.2 * m, -6.9); ctx.quadraticCurveTo(ex2 + 1.8 * m, -7.6, ex2 + 3.3 * m, -5.4);
+      ctx.quadraticCurveTo(ex2 + 3.9 * m, -2.6, ex2 + 2.4 * m, -0.4); ctx.quadraticCurveTo(ex2 + 0.2 * m, 0.9, ex2 - 2.1 * m, -0.3);
+      ctx.quadraticCurveTo(ex2 - 3.8 * m, -1.8, ex2 - 3.4 * m, -4.6); ctx.closePath(); };
+    [[-4, -1], [4, 1]].forEach(([ex2, m]) => {
+      // the shadowed bone around the hole (a deep brow)
+      const rim = ctx.createRadialGradient(ex2, -3.6, 2.5, ex2, -3.6, 5.6); rim.addColorStop(0, "rgba(60,40,40,0.55)"); rim.addColorStop(1, "rgba(60,40,40,0)");
+      ctx.fillStyle = rim; ctx.beginPath(); ctx.arc(ex2, -3.6, 5.6, 0, Math.PI * 2); ctx.fill();
+      const sg = ctx.createRadialGradient(ex2, -3.2, 0.3, ex2, -3.0, 4.2);
+      sg.addColorStop(0, "#2a0408"); sg.addColorStop(0.55, "#0b0205"); sg.addColorStop(1, "#000000");
+      ctx.fillStyle = sg; socket(ex2, m); ctx.fill();
+    });
+    const fl = 0.75 + 0.25 * Math.sin(t * 17) * Math.sin(t * 5.3), twitch = Math.sin(t * 1.3) > 0.96 ? Math.sin(t * 60) * 0.4 : 0;
+    const blink = ((t * 0.23) % 1) > 0.97 ? 0.15 : 1;   // now and then the light gutters out for an instant
+    [[-4, -1, 1.0], [4, 1, 0.82]].forEach(([ex2, m, sz]) => {   // one eye a little smaller: lopsided, wrong
+      const ix = ex2 + look * 0.9 + twitch, iy = -3.0 + lookY * 0.6;
+      ctx.save(); socket(ex2, m); ctx.clip();
+      // dull red light pooling at the bottom of the socket
+      const pool = ctx.createRadialGradient(ix, iy + 0.6, 0, ix, iy + 0.6, 3.6 * sz);
+      pool.addColorStop(0, `rgba(200,20,30,${0.55 * fl * blink})`); pool.addColorStop(1, "rgba(80,0,10,0)");
+      ctx.fillStyle = pool; ctx.fillRect(ex2 - 5, -8, 10, 9);
+      // thin burning veins reaching out from the ember
+      ctx.strokeStyle = `rgba(255,70,40,${0.55 * fl * blink})`; ctx.lineWidth = 0.28; ctx.lineCap = "round";
+      for (let v = 0; v < 5; v++){ const va = v * 1.26 + 0.4 + Math.sin(t * 0.7 + v) * 0.15, vl = 2.2 + (v % 2) * 0.9;
+        ctx.beginPath(); ctx.moveTo(ix + Math.cos(va) * 0.9 * sz, iy + Math.sin(va) * 0.9 * sz);
+        ctx.lineTo(ix + Math.cos(va + 0.35) * vl * 0.55, iy + Math.sin(va + 0.35) * vl * 0.55);
+        ctx.lineTo(ix + Math.cos(va) * vl, iy + Math.sin(va) * vl); ctx.stroke(); }
+      ctx.restore();
+      // the ember: hot orange-red iris with a black slit pupil
+      ctx.save(); ctx.shadowColor = "#ff1a1a"; ctx.shadowBlur = 7 * fl * blink;
+      const ir = 1.15 * sz;
+      const ig = ctx.createRadialGradient(ix, iy, 0, ix, iy, ir); ig.addColorStop(0, `rgba(255,210,120,${blink})`); ig.addColorStop(0.45, `rgba(255,70,30,${blink})`); ig.addColorStop(1, `rgba(150,0,10,${0.9 * blink})`);
+      ctx.fillStyle = ig; ctx.beginPath(); ctx.arc(ix, iy, ir, 0, Math.PI * 2); ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = `rgba(0,0,0,${0.9 * blink})`; ctx.beginPath(); ctx.ellipse(ix, iy, 0.22 * sz, 0.95 * sz, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    });
+    // v6.30: purple fog spills out of the open mouth, heavy: it rolls over the jaw, sinks, and drifts away
+    if (open > 0.15){
+      const fa = Math.min(1, (open - 0.15) / 0.6);
+      for (let i = 0; i < 12; i++){
+        const ph = (t * 0.32 + i / 12) % 1, side = (i % 2 ? 1 : -1) * (0.4 + _gh(i, 90) * 0.8);
+        const fx = side * ph * 11 + Math.sin(t * 1.6 + i * 2.1) * 1.8 * ph, fy = 6.5 + drop * 0.7 + ph * 9 - ph * ph * 6;
+        const r = 1.6 + ph * 6.5, a2 = fa * 0.62 * Math.sin(Math.min(1, ph * 3) * Math.PI / 2) * (1 - ph);
+        const fg = ctx.createRadialGradient(fx, fy, 0, fx, fy, r);
+        fg.addColorStop(0, `rgba(170,80,255,${a2.toFixed(3)})`); fg.addColorStop(0.55, `rgba(140,60,220,${(a2 * 0.5).toFixed(3)})`); fg.addColorStop(1, "rgba(100,30,180,0)");
+        ctx.fillStyle = fg; ctx.beginPath(); ctx.arc(fx, fy, r, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    // nose
+    ctx.fillStyle = "#14060f"; ctx.beginPath();   // v6.28: a real nasal cavity, not a triangle
+    ctx.moveTo(0, -0.4);
+    ctx.bezierCurveTo(-0.6, 0.3, -2.2, 1.2, -2.0, 2.4);
+    ctx.quadraticCurveTo(-1.8, 3.4, -0.9, 3.2);
+    ctx.lineTo(-0.35, 2.7); ctx.lineTo(0, 3.1); ctx.lineTo(0.35, 2.7);
+    ctx.lineTo(0.9, 3.2);
+    ctx.quadraticCurveTo(1.9, 3.3, 2.0, 2.3);
+    ctx.bezierCurveTo(2.1, 1.1, 0.6, 0.3, 0, -0.4);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = "#cfc4b0"; ctx.lineWidth = 0.35; ctx.beginPath(); ctx.moveTo(0, 0.6); ctx.lineTo(0.1, 2.9); ctx.stroke();   // septum
+    ctx.strokeStyle = "rgba(110,90,80,0.45)"; ctx.lineWidth = 0.5; ctx.beginPath(); ctx.moveTo(-2.3, 2.6); ctx.quadraticCurveTo(-2.6, 1.2, -0.6, -0.6); ctx.stroke();
+    // a crack across the brow
+    { // v6.31: a fine, branching hairline crack that tapers as it runs down from the crown, with a lit edge
+      const main = [[3.4, -13.9], [2.6, -12.4], [3.1, -11.5], [1.9, -10.2], [2.3, -9.1], [1.3, -8.0], [1.6, -7.2]];
+      ctx.lineCap = "round"; ctx.lineJoin = "round";
+      for (let i = 0; i < main.length - 1; i++){
+        const w = 0.55 * (1 - i / main.length) + 0.12;
+        ctx.strokeStyle = "rgba(60,35,40,0.85)"; ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(main[i][0], main[i][1]); ctx.lineTo(main[i + 1][0], main[i + 1][1]); ctx.stroke();
+        ctx.strokeStyle = "rgba(255,255,255,0.55)"; ctx.lineWidth = w * 0.45; ctx.beginPath(); ctx.moveTo(main[i][0] + 0.28, main[i][1] + 0.1); ctx.lineTo(main[i + 1][0] + 0.28, main[i + 1][1] + 0.1); ctx.stroke();
+      }
+      ctx.strokeStyle = "rgba(60,35,40,0.7)"; ctx.lineWidth = 0.22;
+      ctx.beginPath(); ctx.moveTo(3.1, -11.5); ctx.lineTo(4.3, -10.8); ctx.lineTo(4.6, -9.6); ctx.stroke();      // branch right
+      ctx.beginPath(); ctx.moveTo(1.9, -10.2); ctx.lineTo(0.7, -10.6); ctx.lineTo(-0.2, -10.1); ctx.stroke();   // branch left
+      ctx.beginPath(); ctx.moveTo(2.3, -9.1); ctx.lineTo(3.2, -8.3); ctx.stroke();                              // a hairline
+    }
+    ctx.restore();
+  }
+
   // ===== v4.81 FIRE STICK GLOW-UP: volcanic floor, real fire (smokes, catches, burns, burns out), lava-cracked demon, molten hole =====
   const _fh = (a, b) => { const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return v - Math.floor(v); };
 
@@ -20578,7 +21115,7 @@ function sfxMonsterVictoryStreak(){
     "Sky Stick":     "Birds snatch sticks and gusts shove you; planes give lifts.",
     "Fire Stick":    "Don't linger in the fire — and a demon is hunting you.",
     "Mountain Stick":"Mountains are solid rock. Take the TRAIL to the summit for a big peak stick, then slide back down! If the eagle lands on a peak, climb up for its golden stick bundle (x25 or more)!",
-    "Cursed Stick":  "A spirit wants your sticks — keep moving or get possessed.",
+    "Cursed Stick":  "A spirit wants your sticks. Get caught empty-handed and your dark twin comes after you.",
     "Banana Stick":  "Peels send you sliding and monkeys grab your stash.",
     "Ice Stick":     "Ice freezes you, wind pushes you, and a snowman gives chase. Lead him into a reindeer!",
     "Glow Stick":    "80s blacklight party! Your beam reveals hidden sticks, the boombox beat flashes the board, and shadow monsters lurk. Find the golden cassette for a Throwback Stick!",
@@ -22676,13 +23213,14 @@ function sfxMonsterVictoryStreak(){
         const mc = ctx, ms = game.playerSkin, mx = game.playerX, my = game.playerY, ml = game.level, mn = fxNoSmooth;
         try {
           ctx = X; fxNoSmooth = true; game.level = 1; game.playerX = 0; game.playerY = 0;   // plain look: no level hats
+          const BT = X.getTransform();   // v6.21: keep the canvas's own scale (phones draw at 2-3x); resetting it put the sticks in the wrong boxes
           L.forEach((w, i) => {
             const lastRow = Math.floor(i / 7) === Math.floor((L.length - 1) / 7), rowN = lastRow ? ((L.length - 1) % 7) + 1 : 7;
             const cx = 62 + (i % 7) * 86 + (7 - rowN) * 43, cy = 140 + Math.floor(i / 7) * 145, hop = Math.max(0, Math.sin(t * 3.2 - i * 0.42)) * 8;   // v4.89: 6 across for 17
             glow(cx, cy - 6, 52, '#4dd0ff', 0.12 + hop / 60);
             game.playerSkin = w[0];
             const fit = skinPickFit(w[0]), k = fit.k * 0.33;
-            X.save(); X.setTransform(1, 0, 0, 1, 0, 0); X.translate(cx - k * fit.cx, cy - 8 - hop - k * fit.cy); X.scale(k, k);
+            X.save(); X.setTransform(BT); X.translate(cx - k * fit.cx, cy - 8 - hop - k * fit.cy); X.scale(k, k);
             drawPlayer(); X.restore();
             text(w[1], cx, cy + 50, 13, '#cdd9e5', { spacing:1 });
           });
@@ -24765,6 +25303,19 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       if(isPumpkinMode){
         isPumpkinMode = false;
         logEvent("info", "✨ Spirit released! You're back to normal!");
+      }
+      // v6.22: a deposit banishes your dark twin
+      if (darkTwin && darkTwin.state !== "smoke"){
+        darkTwinPoof(pickOne(DARK_TWIN_BANISHED), "banish");
+        logEvent("info", "✨ Your dark twin went up in smoke!");
+        // v6.37: the first time on the level, a close-up of your stick talking smack
+        if (!darkTwinSmacked && !talk.cut && !talkOverlayOpen()){
+          darkTwinSmacked = true;
+          const sk = game.playerSkin || "classic";
+          setTimeout(() => { if (talk.cut || talkOverlayOpen()) return;
+            talk.cut = { kind: "twinwin", text: pickOne(DARK_TWIN_SMACK[sk] || DARK_TWIN_SMACK.classic), label: "DARK TWIN BANISHED!", t0: performance.now(), skipAt: 0, then: null };
+            talk.bubble = null; try { talkSound(); } catch(_){} }, 650);   // let the smoke puff show first
+        }
       }
 
       // Deactivate banana mode on deposit
@@ -27539,7 +28090,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       ctx.save(); camScreen(); twinSpread = 5.8 * cam.z; talkBubble(p.x, p.y - off, c.text, 14, a, 200, p.y + off); twinSpread = 0; ctx.restore();
       return;
     }
-    const c = talk.cut, IN = 380, HOLD = c.battle ? 2600 : c.goddess ? GODDESS_BEAT1 + GODDESS_OPEN + GODDESS_BEAT2 : c.wizard ? 5200 : c.demon ? 2700 : 2300, OUT = 320;
+    const c = talk.cut, IN = 380, HOLD = c.curse ? 2600 : c.twin ? (c.twin.mode === "spawn" ? 6000 : 2600) : c.battle ? 2600 : c.goddess ? GODDESS_BEAT1 + GODDESS_OPEN + GODDESS_BEAT2 : c.wizard ? 5200 : c.demon ? 2700 : 2300, OUT = 320;
     let el = now - c.t0;
     if (c.skipAt) el = Math.max(el, IN + HOLD + (now - c.skipAt));
     let e;
@@ -27557,7 +28108,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       if (gk > 0.3 && !c.warned){ c.warned = true;
         try { beep(330, 0.5, "sine", 0.07); setTimeout(() => beep(247, 0.8, "sine", 0.07), 260); setTimeout(() => beep(196, 1.0, "sine", 0.06), 560); } catch(_){} }
     }
-    const theme = currentLevelTheme(), col = c.demon ? "#ff5a1f" : c.wizard ? "#ff69ff" : c.goddess ? (gk > 0.5 ? "#9fd4ff" : "#ffe7a8") : c.monster ? "#ff3a55" : c.snow ? "#bfe6ff" : (theme.accent || "#3aa7ff");
+    const theme = currentLevelTheme(), col = c.curse ? (c.curse.who === "ghost" ? "#c77dff" : "#ff3355") : c.twin ? (c.twin.mode === "spawn" && el < IN + 1500 ? "#c77dff" : "#ff3355") : c.demon ? "#ff5a1f" : c.wizard ? "#ff69ff" : c.goddess ? (gk > 0.5 ? "#9fd4ff" : "#ffe7a8") : c.monster ? "#ff3a55" : c.snow ? "#bfe6ff" : (theme.accent || "#3aa7ff");
     const sg = ctx.createRadialGradient(cx, cy, 4, cx, cy, 150 * ease + 1);
     sg.addColorStop(0, "rgba(255,255,255," + (0.16 * ease) + ")"); sg.addColorStop(1, "rgba(255,255,255,0)");
     ctx.fillStyle = sg; ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
@@ -27582,6 +28133,82 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
         ctx.fillText(win ? "YOU WIN!" : "MONKEY WINS!", dx, dy + ds * 0.85); ctx.restore(); }
       else if (ease > 0.6){ ctx.save(); ctx.textAlign = "center"; ctx.font = "700 13px ui-monospace, Menlo, Consolas, monospace"; ctx.fillStyle = "#cbd5e1";
         ctx.fillText("roll 2 or more to win", dx, dy + ds * 0.85); ctx.restore(); }
+    }
+    else if (c.curse){   // v6.26: the ghost that robbed you (your sticks swirl into it) or the skull that got you
+      const dt = Math.max(0, el - IN), sc = s * (c.curse.who === "ghost" ? 1.25 : 1.35);
+      { const dg = ctx.createRadialGradient(cx, cy, 10, cx, cy, 200); dg.addColorStop(0, "rgba(20,0,30," + 0.85 * ease + ")"); dg.addColorStop(1, "rgba(20,0,30,0)"); ctx.fillStyle = dg; ctx.beginPath(); ctx.arc(cx, cy, 200, 0, Math.PI * 2); ctx.fill(); }
+      if (c.curse.who === "ghost"){
+        drawCursedGhost(cx, cy, now / 1000, true, 1, 0, sc);
+        const cols = c.curse.cols, k = Math.min(1, dt / 1400);
+        cols.forEach((cc, i) => {   // your sticks spin into it and vanish
+          const a0 = i / Math.max(1, cols.length) * Math.PI * 2 + dt * 0.004, rr = (110 + i * 6) * (1 - k) * ease, kk = Math.max(0, 1 - k * 1.15);
+          if (kk <= 0) return;
+          const sx = cx + Math.cos(a0) * rr, sy = cy + Math.sin(a0) * rr * 0.6;
+          ctx.save(); ctx.globalAlpha = kk; ctx.translate(sx, sy); ctx.rotate(a0 * 2); ctx.strokeStyle = cc; ctx.lineWidth = 6; ctx.lineCap = "round"; ctx.shadowColor = cc; ctx.shadowBlur = 10;
+          ctx.beginPath(); ctx.moveTo(-16 * kk, 0); ctx.lineTo(16 * kk, 0); ctx.stroke(); ctx.restore();
+        });
+        c.tipX = cx; c.tipY = cy - 15 * sc;
+      } else {
+        drawCursedSkull(cx, cy, now / 1000, 1, sc);
+        c.tipX = cx; c.tipY = cy - 18 * sc;
+      }
+      if (!c.boom){ c.boom = true; try { beep(c.curse.who === "ghost" ? 520 : 160, 0.3, "sawtooth", 0.06); setTimeout(() => beep(c.curse.who === "ghost" ? 260 : 90, 0.5, "sawtooth", 0.06), 160); } catch(_){} }
+    }
+    else if (c.twin){   // v6.23: DARK TWIN. spawn: a spirit swirls into you, you shake, and your evil copy splits out and speaks.
+                        //        catch: it gloats, big, over what it took from you.
+      const dt = Math.max(0, el - IN), Q = Math.min(12, Math.ceil(s * renderScale));
+      { const dg = ctx.createRadialGradient(cx, cy, 10, cx, cy, 200); dg.addColorStop(0, "rgba(20,0,30," + 0.85 * ease + ")"); dg.addColorStop(1, "rgba(20,0,30,0)"); ctx.fillStyle = dg; ctx.beginPath(); ctx.arc(cx, cy, 200, 0, Math.PI * 2); ctx.fill(); }
+      if (c.twin.mode === "spawn"){
+        const POSS = 1500, SPLIT = 700, FLY = 700, dir = c.twin.dir || 1;
+        const pk = Math.min(1, dt / POSS), sk = Math.max(0, Math.min(1, (dt - POSS) / SPLIT)), se = sk * sk * (3 - 2 * sk);
+        const shake = (dt > 500 && dt < POSS + 200) ? (Math.random() - 0.5) * 2.4 * Math.min(1, (dt - 500) / 600) : 0;
+        const gap = 34 * se;   // world units each side once split
+        // your stick (slides left as the twin tears out of it)
+        ctx.save(); ctx.translate(cx, cy); ctx.scale(s, s); ctx.translate(-p.x - gap * 0.75 + shake, -p.y);
+        talkZooming = true; try { drawPlayer(); } catch(_){} talkZooming = false;
+        // a purple haze over you while the spirit is inside
+        if (dt > POSS * 0.6){ const hz = Math.min(1, (dt - POSS * 0.6) / 500) * (1 - se * 0.8);
+          const hg = ctx.createRadialGradient(p.x, p.y - 2, 1, p.x, p.y - 2, 18); hg.addColorStop(0, "rgba(160,60,255," + 0.45 * hz + ")"); hg.addColorStop(1, "rgba(120,0,200,0)");
+          ctx.fillStyle = hg; ctx.beginPath(); ctx.arc(p.x, p.y - 2, 18, 0, Math.PI * 2); ctx.fill(); }
+        ctx.restore();
+        // the twin tears out of you... then streaks away across the board
+        const fk = Math.max(0, Math.min(1, (dt - POSS - SPLIT) / FLY)), fly = fk * fk * 260;
+        if (sk > 0 && fk < 1){
+          ctx.save(); ctx.translate(cx, cy); ctx.scale(s, s); ctx.translate(-p.x, -p.y);
+          ctx.globalAlpha = Math.min(1, sk * 1.6) * (1 - fk);
+          for (let g2 = 3; g2 >= 1 && fk > 0; g2--){ ctx.save(); ctx.globalAlpha = (1 - fk) * 0.18 * g2; darkTwinDrawAt(p.x + (gap * 0.75 + fly * (1 - g2 * 0.12)) * dir, p.y, 1, Math.max(2, Q >> 1), 6, now); ctx.restore(); }   // a smeared trail
+          darkTwinDrawAt(p.x + (gap * 0.75 + fly) * dir, p.y, 1, Q, 10, now);
+          ctx.restore();
+          if (!c.split){ c.split = true; try { beep(110, 0.4, "sawtooth", 0.07); setTimeout(() => beep(55, 0.6, "sawtooth", 0.06), 180); } catch(_){} }
+          // smoke tearing between them
+          for (let i = 0; i < 10; i++){ const a2 = (1 - sk) * 0.5, rr = (6 + i * 2.2) * (0.6 + sk);
+            ctx.fillStyle = "rgba(90,40,120," + a2.toFixed(3) + ")"; ctx.beginPath(); ctx.arc(cx + Math.cos(i * 2.4) * rr * 2, cy - 30 + Math.sin(i * 1.7) * rr, rr, 0, Math.PI * 2); ctx.fill(); }
+        }
+        // the spirit spirals in and vanishes into you
+        if (pk < 1){ const R0 = 220 * (1 - pk) + 8, ang = dt * 0.006;
+          darkTwinSpirit(cx + Math.cos(ang) * R0 + shake * s, cy - 40 + Math.sin(ang) * R0 * 0.55, 26 * (1 - pk * 0.6), Math.min(1, ease * 1.5) * (1 - Math.max(0, pk - 0.85) / 0.15), now / 1000);
+          if (!c.whoosh){ c.whoosh = true; try { beep(420, 0.5, "sine", 0.05); setTimeout(() => beep(300, 0.6, "sine", 0.05), 250); } catch(_){} } }
+        if (dt > POSS + SPLIT * 0.6) c.label = "YOUR DARK TWIN IS LOOSE!";
+        c.tipX = cx; c.tipY = cy - 24 * s; c.sub = dt > POSS + SPLIT ? "It's out there somewhere... and it's coming for you." : "";
+        // v6.40: then the board stays dimmed on clear instructions for a few seconds, so you know what to do
+        const ik = Math.max(0, Math.min(1, (dt - POSS - SPLIT - FLY * 0.6) / 450));
+        if (ik > 0){
+          ctx.save(); ctx.globalAlpha = ik * ease; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+          const bx = CANVAS_W / 2, by = CANVAS_H * 0.3, bw = Math.min(CANVAS_W * 0.9, 560), bh = 70;   // v6.41: one simple line
+          ctx.fillStyle = "rgba(14,4,22,0.92)"; ctx.strokeStyle = "rgba(199,125,255,0.85)"; ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.roundRect(bx - bw / 2, by - bh / 2, bw, bh, 14); ctx.fill(); ctx.stroke();
+          ctx.font = "900 22px ui-monospace, Menlo, Consolas, monospace"; ctx.fillStyle = "#ffd54a"; ctx.shadowColor = "#ffb300"; ctx.shadowBlur = 10;
+          ctx.fillText("DEPOSIT A STICK TO BANISH IT", bx, by + 1);
+          ctx.shadowBlur = 0;
+          ctx.restore();
+          c.sub = ""; c.tipY = -999;
+        }
+      } else {
+        ctx.save(); ctx.translate(cx, cy); ctx.scale(s, s); ctx.translate(-p.x, -p.y);
+        darkTwinDrawAt(p.x, p.y, 1.12, Q, 12, now);
+        ctx.restore();
+        c.tipX = cx; c.tipY = cy - 27 * s; c.sub = "";
+      }
     }
     else if (c.monster){ ctx.save(); ctx.translate(cx, cy + 22 * ease); ctx.scale(s * 0.8, s * 0.8); try { drawMonsterGloat(now / 1000); } catch(_){} ctx.restore(); }
     else if (c.demon){   // v4.84: the Fire Demon gloats; any sticks you had burn up in his claws
@@ -27619,8 +28246,10 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       ctx.shadowColor = col; ctx.shadowBlur = 16; ctx.fillStyle = col;
       ctx.fillText(c.label, CANVAS_W / 2, CANVAS_H * 0.13); ctx.shadowBlur = 0;
       ctx.globalAlpha = 1;
-      if (c.text && !(c.goddess || c.wizard || c.demon || c.monster || c.snow)) twinSpread = 5.8 * s;   // v4.95
-      if (c.text) talkBubble((c.goddess || c.wizard || c.demon) ? c.tipX : cx, (c.goddess || c.wizard || c.demon) ? c.tipY : c.monster ? cy + 22 - 56 * s * 0.8 : c.snow ? cy + 10 - 19 * s * 1.05 : cy - 26 * s, c.text, (c.goddess || c.wizard) ? 18 : 22, a, (c.goddess || c.wizard) ? 470 : 380);
+      if (c.text && !(c.goddess || c.wizard || c.demon || c.monster || c.snow || c.twin || c.curse)) twinSpread = 5.8 * s;   // v4.95
+      if (c.twin && c.sub){ ctx.font = "800 14px ui-monospace, Menlo, Consolas, monospace"; ctx.fillStyle = "#e9d5ff"; ctx.fillText(c.sub, CANVAS_W / 2, CANVAS_H * 0.13 + 28); }
+      if (c.text && String(c.text).indexOf("||") >= 0 && c.twin) twinSpread = 5.8 * s;
+      if (c.text) talkBubble((c.goddess || c.wizard || c.demon || c.twin || c.curse) ? c.tipX : cx, (c.goddess || c.wizard || c.demon || c.twin || c.curse) ? c.tipY : c.monster ? cy + 22 - 56 * s * 0.8 : c.snow ? cy + 10 - 19 * s * 1.05 : cy - 26 * s, c.text, (c.goddess || c.wizard) ? 18 : 22, a, (c.goddess || c.wizard) ? 470 : 380);
       ctx.globalAlpha = a * 0.7; ctx.font = "700 12px ui-monospace, Menlo, Consolas, monospace"; ctx.fillStyle = "#cbd5e1";
       if (!(c.goddess && el < GODDESS_NOSKIP) && !(c.noSkipMs && el < c.noSkipMs)) ctx.fillText("press any key", CANVAS_W / 2, CANVAS_H * 0.94);   // v4.68
     }
@@ -28954,6 +29583,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     }
     if (fxNoSmooth){   // the picker: side view, fires every 8 s
       const c = t % 20; if (!meas && c > 5 && c < 6.4) o.blast = (c - 5) / 1.4;
+      if (darkTwinDrawing) o.flip = playerFaceX < 0;   // v6.35: his dark twin's tank points the way it's driving
       return o;
     }
     o.flagScale = 2.1;   // on the board the flag is bigger and bolder so STICKS reads
@@ -32197,7 +32827,7 @@ ctx.restore();
     try{ cupcakeHearts = []; }catch(_){}
 
     // Cursed stick possession
-    try{ isPumpkinMode = false; }catch(_){}
+    try{ isPumpkinMode = false; darkTwin = null; }catch(_){}
     // Also clear any lingering ghost attack state
     try{ ghosts = []; }catch(_){}
   }
