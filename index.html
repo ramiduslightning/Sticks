@@ -1018,7 +1018,7 @@
 
       <div class="headerBlock">
         <div class="title">
-          <div>STICKS <span class="badge">v6.47</span></div>
+          <div>STICKS <span class="badge">v6.48</span></div>
           <div class="titleBtns">
             <button id="btnSkipLevel" class="btn-mini" aria-label="Skip to Level" title="Skip to Level" style="background:linear-gradient(180deg,#3aa7ff,#2d8ccc); color:#fff;">Level</button>
             <button class="btn-info btn-mini" id="btnInfo" title="How to Play">Info</button>
@@ -18571,7 +18571,11 @@ function updateSpiderWebs(){
     }
     return randomEmptyTile();
   }
-  function nsSay(){
+  function nsSay(cow){
+    // v6.48: only comment when the cow was close enough to actually see it go (within 4 squares), and never while the
+    // Moon Goddess is visiting or with her moon stick floating over you (that moment belongs to her)
+    if (cow && Math.max(Math.abs(cow.x - game.playerX), Math.abs(cow.y - game.playerY)) > 4) return;
+    if (goddessVisit || moonStick || talk.cut) return;
     const robot = game.playerSkin === "robot", pool = robot ? NS_ROBOT_LINES : NS_LINES;
     if (!ns.lineBag.length || ns.lineBag.pool !== pool){ ns.lineBag = pool.slice().sort(() => Math.random() - 0.5); ns.lineBag.pool = pool; }
     const text = ns.lineBag.pop();
@@ -18690,7 +18694,7 @@ function updateSpiderWebs(){
             spawnSparks(game.playerX, game.playerY, 25, false);
           }
         }
-        if (ufo.cow){ ufo.liftCow = ufo.cow; ufo.cow = null; ufo.lift = 0; nsMoo(); setTimeout(nsSay, 250);
+        if (ufo.cow){ ufo.liftCow = ufo.cow; ufo.cow = null; ufo.lift = 0; nsMoo(); { const lc = ufo.liftCow; setTimeout(() => nsSay(lc), 250); }
           logEvent("bonus", "🐄 The UFO beamed up a cow! It left something behind..."); }
       }
     } else if (ufo.mode === "beam"){
@@ -29304,6 +29308,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     }
   }
   function sargeTankAssist(){
+    if (game.playerSkin === "mystic"){ mysticAssist(); return; }
     if (game.playerSkin !== "sarge" || sargeOnFoot() || fxNoSmooth || talkZooming) return;
     if (typeof snRideLift === "function" && snRideLift() > 0) return;
     const p = fxPlayerPx(), tt = performance.now() / 1000;
@@ -29316,6 +29321,21 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     g.addColorStop(0, `rgba(255,236,170,${(0.04 + 0.08 * pulse).toFixed(3)})`); g.addColorStop(1, `rgba(255,236,170,${(0.12 + 0.16 * pulse).toFixed(3)})`);
     ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(p.x, cy, r, r * 0.55, 0, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = `rgba(255,238,180,${(0.28 + 0.32 * pulse).toFixed(3)})`; ctx.lineWidth = 1; ctx.stroke();
+    ctx.restore();
+  }
+  // v6.48: Mystic's long robe hides what's under her, so like Sarge she gets a faint ring on her own square (it gently
+  // pulses when there's a stick right under her), and a stick on her square is drawn on top of the robe with a soft glow
+  function mysticAssist(){
+    if (fxNoSmooth || talkZooming) return;
+    const p = fxPlayerPx(), tt = performance.now() / 1000;
+    const st0 = game.sticks.find(st => st.x === game.playerX && st.y === game.playerY);
+    if (st0){ ctx.save(); ctx.shadowColor = "rgba(255,240,200,0.85)"; ctx.shadowBlur = 7; try { drawStick(st0); } catch(_){} ctx.restore(); }
+    const pulse = st0 ? 0.5 + 0.5 * Math.sin(tt * 4.2) : 0, r = TILE * (0.42 + 0.04 * pulse), cy = p.y + 7;
+    ctx.save();
+    const g = ctx.createRadialGradient(p.x, cy, r * 0.2, p.x, cy, r);
+    g.addColorStop(0, `rgba(255,214,140,${(0.03 + 0.08 * pulse).toFixed(3)})`); g.addColorStop(1, `rgba(255,214,140,${(0.10 + 0.16 * pulse).toFixed(3)})`);
+    ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(p.x, cy, r, r * 0.5, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = `rgba(255,220,150,${(0.24 + 0.32 * pulse).toFixed(3)})`; ctx.lineWidth = 1; ctx.stroke();
     ctx.restore();
   }
   // v6.09 MOON GODDESS FIGURE (approved mockup v5): a glowing stick figure in a sheer sequined gown of light, silver
