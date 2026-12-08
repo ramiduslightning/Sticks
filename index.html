@@ -1018,7 +1018,7 @@
 
       <div class="headerBlock">
         <div class="title">
-          <div>STICKS <span class="badge">v6.65</span></div>
+          <div>STICKS <span class="badge">v6.66</span></div>
           <div class="titleBtns">
             <button id="btnSkipLevel" class="btn-mini" aria-label="Skip to Level" title="Skip to Level" style="background:linear-gradient(180deg,#3aa7ff,#2d8ccc); color:#fff;">Level</button>
             <button class="btn-info btn-mini" id="btnInfo" title="How to Play">Info</button>
@@ -19924,7 +19924,17 @@ function updateSpiderWebs(){
     const nsRegularLeft = game.sticks.filter(s => s.nsLife === undefined).length;
     const nsStarsOk = (ns.stars || 0) < NS_STAR_MAX && nsRegularLeft > 2;
     if (!ns.shoot && nsStarsOk && --ns.nextShoot <= 0){
-      const land = randomEmptyTile(), lx = land.x * TILE + TILE / 2, ly = land.y * TILE + TILE / 2, dir = Math.random() < 0.5 ? -1 : 1;
+      // v6.66: land where the star stick is easy to see: fully on the board (not the edge squares), and not under
+      // the Mystery Tree, a glowing star, a cow, the UFO or right next to the hole
+      const nsClear = (q) => q.x >= 1 && q.x <= GRID_W - 2 && q.y >= 1 && q.y <= GRID_H - 2 &&
+        !(game.treeActive && Math.abs(q.x - game.treeX) <= 1 && Math.abs(q.y - game.treeY) <= 1) &&
+        !starGridTiles.some(st => st.x === q.x && st.y === q.y) &&
+        !(ns.cows || []).some(c => Math.abs(c.x - q.x) <= 1 && Math.abs(c.y - q.y) <= 1) &&
+        !(Math.abs(q.x - ufo.x) <= 1 && Math.abs(q.y - ufo.y) <= 1) &&
+        Math.max(Math.abs(q.x - game.holeX), Math.abs(q.y - game.holeY)) > 1;
+      let land = randomEmptyTile();
+      for (let k = 0; k < 120 && !nsClear(land); k++) land = randomEmptyTile();
+      const lx = land.x * TILE + TILE / 2, ly = land.y * TILE + TILE / 2, dir = Math.random() < 0.5 ? -1 : 1;
       ns.shoot = { land, t: 0, x0: lx - dir * (120 + Math.random() * 80), y0: ly - 170 - Math.random() * 60, x1: lx, y1: ly };
       ns.nextShoot = randInt(18, 30) * 60;
       try { beep(1600, 0.25, "sine", 0.025); } catch(_){}
@@ -28708,7 +28718,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       robbed: ["Oh cool, he's helping me carry them!", "Bye, sticks! Have fun!"],   // v4.62: a monkey ran off with your sticks (quick bubble)
       taunt:  ["Huh? HUH? Yeah, you lost.", "Duh. Monster wins."],   // v4.20: the Stick Monster gloating after it beats you
       life:   ["Wait, I have MORE lives? Cool!", "Huh. Neat. Extra me."],   // v4.29: picking up an extra life (the tree or the secret tile)
-      start:  ["Wait, which way is up?", "I'm ready! For what?", "Is this the bathroom?", "Hi! I'm Dip!"],
+      start:  ["Wait, which way is up?", "I'm ready! For what?", "Is this the bathroom?", "Hi! I'm Dip!", "2 + 2 = 5. Here we go!"],
       win:    ["We won? I won!", "I meant to do that!", "Duh-winning!", "Did I do the thing?"],
       hurt:   ["Ow! Why'd I do that?", "Who put that there?", "Duh..."],
       feed:   ["Is the hole hungry?", "Bye bye, stick!"],
