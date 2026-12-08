@@ -1018,7 +1018,7 @@
 
       <div class="headerBlock">
         <div class="title">
-          <div>STICKS <span class="badge">v6.55</span></div>
+          <div>STICKS <span class="badge">v6.59</span></div>
           <div class="titleBtns">
             <button id="btnSkipLevel" class="btn-mini" aria-label="Skip to Level" title="Skip to Level" style="background:linear-gradient(180deg,#3aa7ff,#2d8ccc); color:#fff;">Level</button>
             <button class="btn-info btn-mini" id="btnInfo" title="How to Play">Info</button>
@@ -2395,6 +2395,672 @@
     X.restore();
   }
 
+  function drawUnicornV3(X, x, y, s, t, wingOpen){   // v6.50 glow-up mockup: smooth legs, flowing locks, expressive eye, horn halo   // v3.39 Starlight Unicorn; v3.44: feathered wings (wingOpen 0 = folded, 1 = spread)
+    const g = t * 7.5;                       // gallop phase
+    const lift = Math.max(0, Math.sin(g * 2)) * 3;  // body rises in the suspension phase
+    X.save(); X.translate(x, y); X.scale(s, s);
+    X.lineJoin = 'round'; X.lineCap = 'round';
+  
+    // ground shadow
+    const sh = X.createRadialGradient(0, 0, 4, 0, 0, 62);
+    sh.addColorStop(0, 'rgba(60,30,90,0.32)'); sh.addColorStop(1, 'rgba(60,30,90,0)');
+    X.save(); X.scale(1, 0.18); X.fillStyle = sh; X.beginPath(); X.arc(0, 0, 62, 0, Math.PI * 2); X.fill(); X.restore();
+  
+    X.translate(0, -70 - lift);              // body origin (centre of barrel); v6.54: higher, for the longer legs
+    const COAT_HI = '#ffffff', COAT_MID = '#f4eefb', COAT_SH = '#d9cbe9', LINE = 'rgba(150,120,185,0.55)';
+    const coat = (y0, y1) => { const gr = X.createLinearGradient(0, y0, 0, y1);
+      gr.addColorStop(0, COAT_HI); gr.addColorStop(0.55, COAT_MID); gr.addColorStop(1, COAT_SH); return gr; };
+  
+    const bodyPath = () => { X.beginPath(); X.moveTo(-52, -24); X.bezierCurveTo(-46, -31, -30, -31, -14, -25); X.bezierCurveTo(0, -22, 12, -30, 22, -31);
+      X.bezierCurveTo(34, -28, 46, -14, 45, 2); X.bezierCurveTo(44, 10, 38, 16, 30, 17); X.bezierCurveTo(14, 21, -12, 22, -30, 13);
+      X.bezierCurveTo(-44, 16, -58, 8, -58, -6); X.bezierCurveTo(-58, -16, -56, -22, -52, -24); X.closePath(); };
+    // ---- leg: joint (jx,jy), phase, front/hind, far/near ----
+    const leg = (jx, jy, ph, front, far) => {
+      const a = Math.sin(g + ph), k = Math.max(0, Math.sin(g + ph + 1.1));
+      const up = front ? 0.55 * a : 0.42 * a - 0.38;             // v6.50: hind gaskin slopes back from the stifle, like a real horse
+      const L1 = front ? 25 : 27, L2 = front ? 24 : 24, L3 = 9;   // v6.54: longer, more horse-like legs
+      const kx = jx + Math.sin(up) * L1, ky = jy + Math.cos(up) * L1;                 // knee / hock
+      const low = front ? up - k * 1.35 : up + 0.5 + k * 0.7;                              // v6.50: hind cannon comes forward from the hock, near vertical
+      const fx = kx + Math.sin(low) * L2, fy = ky + Math.cos(low) * L2;               // fetlock
+      const pa = low + (front ? -0.35 : -0.25) - k * 0.4;                              // pastern
+      const hx = fx + Math.sin(pa) * L3, hy = fy + Math.cos(pa) * L3;                 // hoof
+      const tint = far ? 'rgba(170,150,200,0.55)' : null;
+      // upper leg (thick, tapering)
+      const segPath = (x0, y0, x1, y1, w0, w1, grow) => {
+        w0 += grow; w1 += grow;
+        const ang = Math.atan2(y1 - y0, x1 - x0), nx = -Math.sin(ang), ny = Math.cos(ang);
+        X.beginPath(); X.moveTo(x0 + nx * w0, y0 + ny * w0); X.lineTo(x1 + nx * w1, y1 + ny * w1);
+        X.arc(x1, y1, w1, ang + Math.PI / 2, ang - Math.PI / 2, true);
+        X.lineTo(x0 - nx * w0, y0 - ny * w0); X.arc(x0, y0, w0, ang - Math.PI / 2, ang + Math.PI / 2, true);
+        X.closePath(); X.fill(); };
+      const segs = [[jx, jy - 10, jx + Math.sin(up) * 4, jy - 2, front ? 9 : 13, front ? 8 : 11],   // muscle mass inside the body
+                    [jx, jy, kx, ky, front ? 7.5 : 10, 4.2], [kx, ky, fx, fy, 3.4, 2.6], [fx, fy, hx, hy, 2.9, 2.5]];
+      // one smooth silhouette: a muscled forearm/gaskin tapering through a slim knee to a fine cannon and pastern
+      const P = [[jx, jy - 16], [jx + Math.sin(up) * 2, jy], [(jx + kx) / 2, (jy + ky) / 2], [kx, ky], [(kx + fx) / 2, (ky + fy) / 2], [fx, fy], [hx, hy]];
+      const Wd = front ? [10, 8.2, 5.6, 3.6, 2.7, 2.9, 2.5] : [13, 10.5, 7.0, 4.0, 2.8, 3.0, 2.6];
+      const Lp = [], Rp = [];
+      for (let i = 0; i < P.length; i++){
+        const a0 = P[Math.max(0, i - 1)], a1 = P[Math.min(P.length - 1, i + 1)], ang = Math.atan2(a1[1] - a0[1], a1[0] - a0[0]);
+        const nx = -Math.sin(ang), ny = Math.cos(ang);
+        Lp.push([P[i][0] + nx * Wd[i], P[i][1] + ny * Wd[i]]); Rp.push([P[i][0] - nx * Wd[i], P[i][1] - ny * Wd[i]]);
+      }
+      const smooth = (pts) => { for (let i = 1; i < pts.length - 1; i++){ const m = [(pts[i][0] + pts[i + 1][0]) / 2, (pts[i][1] + pts[i + 1][1]) / 2]; X.quadraticCurveTo(pts[i][0], pts[i][1], m[0], m[1]); } X.lineTo(pts[pts.length - 1][0], pts[pts.length - 1][1]); };
+      const legPath = () => { X.beginPath(); X.moveTo(Lp[0][0], Lp[0][1]); smooth(Lp); const rv = Rp.slice().reverse(); X.lineTo(rv[0][0], rv[0][1]); smooth(rv); X.closePath(); };
+      // near legs are only painted OUTSIDE the body (plus a sliver over its edge), so the body's own shading stays untouched: no seam
+      X.save();
+      if (false){ X.beginPath(); X.rect(-200, -200, 400, 400); X.moveTo(-54, -6); X.bezierCurveTo(-58, -28, -30, -35, -12, -26); X.bezierCurveTo(4, -22, 16, -24, 24, -28);
+        X.bezierCurveTo(40, -24, 46, -6, 42, 6); X.bezierCurveTo(38, 15, 24, 17, 12, 15); X.bezierCurveTo(-6, 17, -22, 15, -34, 13); X.bezierCurveTo(-46, 11, -54, 8, -54, -6); X.closePath(); X.clip('evenodd'); }
+      X.fillStyle = far ? '#e0d4ee' : coat(-34, 46); legPath(); X.fill();
+      X.restore();
+      // outline only from the elbow/stifle down, so the top melts into the body
+      X.strokeStyle = far ? 'rgba(140,115,180,0.4)' : 'rgba(150,120,185,0.5)'; X.lineWidth = 0.8;
+      X.beginPath(); X.moveTo(Lp[2][0], Lp[2][1]); smooth(Lp.slice(2)); X.stroke();
+      X.beginPath(); X.moveTo(Rp[2][0], Rp[2][1]); smooth(Rp.slice(2)); X.stroke();
+      // v6.55: no fetlock tufts (they read as white blobs at board size)
+      // hoof: lavender-gold with a shine
+      X.save(); X.translate(hx, hy); X.rotate(-pa);
+      // crystal hoof: faceted, see-through ice-lilac with a bright edge and an inner glint
+      X.shadowColor = '#bfe9ff'; X.shadowBlur = far ? 0 : 6;
+      const hg = X.createLinearGradient(-3, -1, 3, 4); hg.addColorStop(0, far ? 'rgba(190,210,240,0.8)' : 'rgba(225,245,255,0.95)');
+      hg.addColorStop(0.5, far ? 'rgba(170,150,220,0.8)' : 'rgba(190,170,255,0.9)'); hg.addColorStop(1, far ? 'rgba(140,170,220,0.8)' : 'rgba(150,215,255,0.95)');
+      X.fillStyle = hg; X.beginPath(); X.moveTo(-3, -1); X.lineTo(3, -1); X.lineTo(3.9, 4.2); X.lineTo(-3.5, 4.2); X.closePath(); X.fill();
+      X.shadowBlur = 0; X.strokeStyle = 'rgba(255,255,255,0.85)'; X.lineWidth = 0.5;
+      X.beginPath(); X.moveTo(-3, -1); X.lineTo(3, -1); X.moveTo(0.2, -1); X.lineTo(-0.6, 4.2); X.moveTo(0.2, -1); X.lineTo(2.2, 4.2); X.stroke();   // facets
+      X.fillStyle = 'rgba(255,255,255,0.9)'; X.beginPath(); X.arc(-1.6, 0.6, 0.6, 0, Math.PI * 2); X.fill(); X.restore();
+      if (tint){ /* far legs are already tinted */ }
+    };
+  
+    const tinyStar = (sx, sy, r, a) => { X.save(); X.translate(sx, sy); X.globalAlpha = a; X.fillStyle = '#fffbe6';
+      X.shadowColor = '#fff3b0'; X.shadowBlur = 6; X.beginPath();
+      for (let i = 0; i < 10; i++){ const rr = i % 2 ? r * 0.42 : r, an = -Math.PI / 2 + i * Math.PI / 5; X.lineTo(Math.cos(an) * rr, Math.sin(an) * rr); }
+      X.closePath(); X.fill(); X.restore(); };
+    const MANE = ['#ff8fc4', '#ffb27a', '#ffe48a', '#9df0b2', '#86d4ff', '#b9a0ff', '#f3a6ff'];
+    const strandCol = (i, n) => MANE[Math.floor(i / n * MANE.length) % MANE.length];
+    // ---- v3.46 wings: majestic, built like the eagle's: a broad wing with a forward-bulging leading edge, rows of
+    // covert feathers, scalloped secondaries on the trailing edge, and long separate "finger" primaries at the tip.
+    // Pearl white with a soft iridescent rainbow sheen on the feather tips. Always spread; wingOpen = flap strength.
+    const flapAmt = Math.max(0, Math.min(1, wingOpen === undefined ? 1 : wingOpen));
+    const IRI = ['255,160,205', '255,196,150', '255,232,140', '160,236,190', '150,210,255', '200,170,255'];
+    const jit = (k) => { const v = Math.sin(k * 12.9898) * 43758.5453; return v - Math.floor(v); };
+    const wing = (rx, ry, far) => {
+      const beat = Math.sin(t * (flapAmt > 0.5 ? 7.5 : 2.2));
+      const rot = -0.38 + beat * 0.3 * flapAmt + (1 - flapAmt) * 0.06 * beat;   // swept back over the body
+      const fs = 1 - flapAmt * 0.14 * (1 - Math.cos(t * 7.5)) / 2;           // slightly foreshortened on the stroke
+      const WS = far ? 1.6 : 1.78;                                            // v3.46b: big, majestic span
+      X.save(); X.translate(rx, ry); X.rotate(rot); X.scale(WS, WS * fs);
+      const pale = far ? ['#e4dbef', '#cfc2e2', '#b9aad3'] : ['#ffffff', '#f1ebfa', '#d8cbee'];
+      const feather = (bx, by, ang, len, w, k, tipCol, tipA, soft) => {
+        X.save(); X.translate(bx, by); X.rotate(ang);
+        const fg = X.createLinearGradient(0, 0, len, 0);
+        fg.addColorStop(0, pale[0]); fg.addColorStop(0.55, pale[1]); fg.addColorStop(1, `rgba(${tipCol},${tipA})`);
+        X.beginPath(); X.moveTo(0, -w * 0.45);
+        X.quadraticCurveTo(len * 0.55, -w * 0.8, len, -w * 0.12);
+        X.quadraticCurveTo(len * 1.01, w * 0.35, len * 0.82, w * 0.7);
+        X.quadraticCurveTo(len * 0.45, w * 1.05, 0, w * 0.5); X.closePath();
+        X.fillStyle = fg; X.fill();
+        X.strokeStyle = far ? 'rgba(125,105,160,0.4)' : (soft ? 'rgba(150,130,190,0.35)' : 'rgba(135,115,175,0.6)'); X.lineWidth = soft ? 0.35 : 0.45; X.stroke();
+        if (soft){ X.restore(); return; }
+        X.strokeStyle = far ? 'rgba(140,120,170,0.2)' : 'rgba(150,130,190,0.28)'; X.lineWidth = 0.3; X.beginPath();
+        for (let q = len * 0.15; q < len * 0.88; q += 2.2){ X.moveTo(q, 0); X.lineTo(q + 2, -w * 0.55); X.moveTo(q, 0); X.lineTo(q + 2.4, w * 0.85); } X.stroke();
+        X.strokeStyle = far ? 'rgba(150,130,180,0.5)' : 'rgba(165,145,200,0.75)'; X.lineWidth = 0.6;
+        X.beginPath(); X.moveTo(0, 0); X.quadraticCurveTo(len * 0.5, -w * 0.12, len * 0.97, -w * 0.08); X.stroke();
+        X.restore(); };
+      // 1) long "finger" primaries fanning from the hand (behind the wing body), middle ones longest
+      const spread = 0.75 + flapAmt * 0.25 * (1 - beat) * 0.5;
+      for (let f = 6; f >= 0; f--){ const u = f / 6;
+        const bx = 3 - u * 12, by = -58 + u * 13;
+        const len = 30 + Math.sin((f + 0.6) / 7 * Math.PI) * 9 + (jit(f + (far ? 50 : 0)) - 0.5) * 4;
+        const ang = -1.62 - u * 0.95 * spread + (jit(f + 20) - 0.5) * 0.08;
+        feather(bx, by, ang, len, 5.2, f, IRI[f % 6], far ? 0.6 : 0.85);
+        if (!far && f % 2 === 0){ const tw = 0.5 + 0.5 * Math.sin(t * 6 + f);
+          spDrawStarX(X, bx + Math.cos(ang) * len * 0.98, by + Math.sin(ang) * len * 0.98, 1 + tw * 1.4, 0.4 + tw * 0.6); }
+      }
+      // 2) secondaries along the trailing edge, sweeping back and down to the body
+      for (let k = 0; k < 10; k++){ const u = k / 9;
+        const bx = -6 - u * 8, by = -44 + u * 40;
+        feather(bx, by, Math.PI - 0.55 + u * 0.75, 24 - u * 6 + (jit(k + 70) - 0.5) * 3, 5.6, k, IRI[(k + 3) % 6], far ? 0.45 : 0.65);
+      }
+      // 3) the wing body: broad at the shoulder, bulging forward at the wrist, narrowing into the hand
+      const wg = X.createLinearGradient(8, 0, -16, 0); wg.addColorStop(0, pale[0]); wg.addColorStop(0.7, pale[1]); wg.addColorStop(1, pale[2]);
+      X.fillStyle = wg; X.strokeStyle = far ? 'rgba(125,105,160,0.55)' : 'rgba(135,115,175,0.7)'; X.lineWidth = 0.7;
+      X.beginPath(); X.moveTo(4, 2);
+      X.quadraticCurveTo(13, -18, 9, -36);          // leading edge out to the wrist
+      X.quadraticCurveTo(7, -50, 3, -60);            // into the hand
+      X.lineTo(-10, -45);
+      X.quadraticCurveTo(-20, -28, -16, -6);         // trailing edge back down
+      X.quadraticCurveTo(-8, 2, 4, 2); X.closePath(); X.fill(); X.stroke();
+      // 4) two rows of covert feathers: short, rounded and overlapping like scales, flowing toward the trailing edge
+      for (let r = 1; r >= 0; r--){
+        const n = 8;
+        for (let k = 0; k < n; k++){ const u = k / (n - 1);
+          const bx = 5 - r * 6 - u * 3, by = -3 - u * 40 - r * 1.5;
+          feather(bx, by, Math.PI - 0.5 + u * 0.5, 10 + r * 5, 6.5, k + r * 3, IRI[(k + r * 2) % 6], far ? 0.2 : 0.3 + r * 0.1, true);
+        }
+      }
+      // 5) bright leading edge
+      X.strokeStyle = far ? '#ece5f5' : '#ffffff'; X.lineWidth = 3.2; X.lineCap = 'round';
+      X.beginPath(); X.moveTo(4, 1); X.quadraticCurveTo(13, -18, 9, -36); X.quadraticCurveTo(7, -50, 3, -59); X.stroke();
+      X.restore();
+    };
+  
+    // far legs
+    leg(30, 6, Math.PI + 0.5, true, true);
+    leg(-34, 4, 0.9, false, true);
+    // v6.53: near legs go BEHIND the body too, so they come out from under the belly with no seam
+    leg(26, 8, 0.5, true, false);
+    leg(-30, 6, Math.PI + 0.9, false, false);
+  
+    // ---- tail: v3.50 a real horse tail: about hock length, lifted and streaming back while it gallops,
+    // swinging with each stride, with a travelling wave through the hair ----
+    {
+      const sw = Math.sin(g), lift = 4 + Math.max(0, Math.sin(g + 0.6)) * 6;
+      // the dock: a short tapered base coming off the rump
+
+      // v6.50: full, flowing locks (filled ribbons with soft colour blends) instead of loose single strands
+      const lock = (x0, y0, len, spread, wph, wid, c1, c2, a) => {
+        const wv = (k) => Math.sin(g * 1.6 - k * 3.2 + wph) * (2 + k * 4.5);
+        const pts = [[x0, y0], [x0 - len * 0.33, y0 - lift * 0.6 + spread * 0.4 + wv(0.33) + sw * 1.5], [x0 - len * 0.66, y0 + 6 - lift * 0.3 + spread * 0.9 + wv(0.66) + sw * 3], [x0 - len, y0 + 17 + spread * 1.3 + wv(1) + sw * 4]];
+        const gr = X.createLinearGradient(pts[0][0], pts[0][1], pts[3][0], pts[3][1]); gr.addColorStop(0, c1); gr.addColorStop(1, c2);
+        X.globalAlpha = a; X.fillStyle = gr; X.beginPath();
+        X.moveTo(pts[0][0], pts[0][1] - wid * 0.5);
+        X.bezierCurveTo(pts[1][0], pts[1][1] - wid, pts[2][0], pts[2][1] - wid * 0.7, pts[3][0], pts[3][1]);
+        X.bezierCurveTo(pts[2][0] + 1, pts[2][1] + wid * 0.5, pts[1][0], pts[1][1] + wid * 0.8, pts[0][0], pts[0][1] + wid * 0.5);
+        X.closePath(); X.fill();
+        // a couple of fine hairs on top for texture
+        X.strokeStyle = 'rgba(255,255,255,0.45)'; X.lineWidth = 0.5; X.beginPath(); X.moveTo(pts[0][0], pts[0][1]); X.bezierCurveTo(pts[1][0], pts[1][1] - wid * 0.4, pts[2][0], pts[2][1] - wid * 0.3, pts[3][0] + 2, pts[3][1] - 1); X.stroke();
+        return pts[3]; };
+      for (let i = 0; i < 12; i++){
+        const f = i / 11, c1 = MANE[i % MANE.length], c2 = MANE[(i + 2) % MANE.length];
+        const tip = lock(-51, -22 - lift * 0.4 + (f - 0.5) * 4, 44 + Math.sin(f * Math.PI) * 8, (f - 0.5) * 16, i * 0.55, 7 - Math.abs(f - 0.5) * 4, c1, c2, 0.9);
+        if (i % 3 === 1){ const tw = 0.55 + 0.45 * Math.sin(t * 5 + i); X.globalAlpha = 1; tinyStar(tip[0] - 1, tip[1] + 1, 1.6 + tw, tw); }
+      }
+
+    }
+    X.globalAlpha = 1;
+    // v3.47: wings removed (Casey); the unicorn rides down on starlight instead
+  
+    // ---- body: hindquarters, barrel, chest as one silhouette ----
+    X.beginPath();
+    // v6.54: a real horse's outline: a high round rump with the tail set on top, a gentle dip in the back,
+    // high withers, a deep chest that bulges forward, and a belly that curves down then tucks up to the flank
+    X.moveTo(-52, -24); X.bezierCurveTo(-46, -31, -30, -31, -14, -25); X.bezierCurveTo(0, -22, 12, -30, 22, -31);
+      X.bezierCurveTo(34, -28, 46, -14, 45, 2); X.bezierCurveTo(44, 10, 38, 16, 30, 17); X.bezierCurveTo(14, 21, -12, 22, -30, 13);
+      X.bezierCurveTo(-44, 16, -58, 8, -58, -6); X.bezierCurveTo(-58, -16, -56, -22, -52, -24); X.closePath();
+    X.save(); X.shadowColor = 'rgba(210,170,255,0.75)'; X.shadowBlur = 18; X.fillStyle = coat(-34, 20); X.fill(); X.restore();   // v6.50: soft magical aura
+    X.strokeStyle = LINE; X.lineWidth = 1; X.stroke();
+    { X.save(); X.clip(); X.globalCompositeOperation = 'soft-light';   // v6.50: a pearly rainbow sheen that drifts across the coat
+      const sx0 = Math.sin(t * 0.8) * 20, ir = X.createLinearGradient(-60 + sx0, -30, 50 + sx0, 20);
+      ir.addColorStop(0, 'rgba(255,170,220,0.9)'); ir.addColorStop(0.35, 'rgba(180,220,255,0.9)'); ir.addColorStop(0.7, 'rgba(210,255,220,0.8)'); ir.addColorStop(1, 'rgba(255,220,170,0.9)');
+      X.fillStyle = ir; X.fillRect(-70, -40, 130, 70); X.restore(); }
+    // muscle shading: shoulder, ribs, hip, stifle
+    X.save(); X.clip();
+    const shade = (cx, cy, r, a) => { const rg = X.createRadialGradient(cx, cy, 0, cx, cy, r);
+      rg.addColorStop(0, 'rgba(160,130,200,' + a + ')'); rg.addColorStop(1, 'rgba(160,130,200,0)'); X.fillStyle = rg; X.beginPath(); X.arc(cx, cy, r, 0, Math.PI * 2); X.fill(); };
+    shade(-2, 16, 30, 0.35); shade(30, 12, 14, 0.25); shade(-44, 6, 14, 0.25);
+    const hl = X.createRadialGradient(-28, -18, 0, -28, -18, 22); hl.addColorStop(0, 'rgba(255,255,255,0.9)'); hl.addColorStop(1, 'rgba(255,255,255,0)');
+    X.fillStyle = hl; X.beginPath(); X.arc(-28, -18, 22, 0, Math.PI * 2); X.fill();
+    X.restore();
+    X.strokeStyle = 'rgba(150,120,185,0.35)'; X.lineWidth = 0.9;
+    X.strokeStyle = 'rgba(150,120,185,0.18)';   // v6.50: much softer muscle lines
+    X.beginPath(); X.moveTo(24, -24); X.quadraticCurveTo(34, -6, 30, 10);
+    X.moveTo(-36, -24); X.quadraticCurveTo(-26, -6, -32, 9); X.stroke();
+  
+    X.save(); X.translate(22, -24); X.rotate(0.12); X.scale(0.86, 0.86); X.translate(-22, 24);   // shorter, more arched neck and head
+    // ---- v6.57 neck: longer and thicker at the base, a strong arched crest, narrowing to a fine throatlatch ----
+    X.beginPath();
+    X.moveTo(15, -24);
+    X.bezierCurveTo(23, -47, 39, -67, 56, -77);           // crest
+    X.bezierCurveTo(59, -70, 60, -64, 62, -59);           // behind the jaw (throatlatch)
+    X.bezierCurveTo(56, -45, 51, -26, 47, 4);             // throat down to chest
+    X.bezierCurveTo(38, -4, 26, -14, 15, -24);
+    X.closePath();
+    { const ng = X.createLinearGradient(0, -77, 0, 4); ng.addColorStop(0, COAT_HI); ng.addColorStop(0.7, COAT_HI); ng.addColorStop(1, COAT_MID); X.fillStyle = ng; } X.fill();   // light like the top of the body, so there's no seam where they meet
+    X.save(); X.clip(); shade(50, -38, 12, 0.18); X.restore();
+    X.strokeStyle = LINE; X.lineWidth = 1;
+    X.beginPath(); X.moveTo(17, -27); X.bezierCurveTo(23, -47, 39, -67, 56, -77); X.stroke();
+    X.beginPath(); X.moveTo(62, -59); X.bezierCurveTo(56, -45, 51, -28, 47, -8); X.stroke();
+    // a faint jugular groove down the neck
+    X.strokeStyle = 'rgba(150,120,185,0.22)'; X.lineWidth = 0.9; X.beginPath(); X.moveTo(57, -56); X.bezierCurveTo(50, -44, 44, -30, 40, -14); X.stroke();
+
+    // ---- v6.57 head: modelled on a real horse: long and angled down, a broad round jowl, a straight profile
+    // tapering to a soft rounded muzzle with a proper nostril, mouth and chin ----
+    const headPath = () => { X.beginPath();
+      X.moveTo(55, -77);                                  // poll
+      X.bezierCurveTo(62, -81, 70, -75, 76, -65);         // brow
+      X.bezierCurveTo(82, -56, 89, -46, 93, -38);         // nasal bone
+      X.bezierCurveTo(96.5, -32, 95.5, -26, 90.5, -25);   // rounded nose end
+      X.bezierCurveTo(88.5, -24.8, 87, -25.8, 85.5, -27); // upper lip to the mouth corner
+      X.bezierCurveTo(83.5, -26.2, 80.5, -27, 77.5, -29.5); // v6.57: a small, soft chin that flows into the jaw (no bulge)
+      X.bezierCurveTo(74, -32, 70, -34, 66, -36);         // under the jaw
+      X.bezierCurveTo(58.5, -39, 56.5, -50, 61, -57);     // the big round jowl
+      X.bezierCurveTo(60, -63, 55, -70, 55, -77);         // back of the head to the poll
+      X.closePath(); };
+    headPath(); X.fillStyle = coat(-81, -24); X.fill(); X.strokeStyle = LINE; X.lineWidth = 1; X.stroke();
+    X.save(); headPath(); X.clip();
+    shade(66, -46, 12, 0.32);                             // jowl shadow
+    shade(80, -50, 7, 0.14);                              // under the cheekbone
+    const hlh = X.createRadialGradient(70, -68, 0, 70, -68, 12); hlh.addColorStop(0, 'rgba(255,255,255,0.85)'); hlh.addColorStop(1, 'rgba(255,255,255,0)');
+    X.fillStyle = hlh; X.beginPath(); X.arc(70, -68, 12, 0, Math.PI * 2); X.fill();   // light on the forehead
+    const mz = X.createRadialGradient(89, -31, 0, 89, -31, 10); mz.addColorStop(0, 'rgba(250,195,225,0.85)'); mz.addColorStop(0.6, 'rgba(240,190,225,0.4)'); mz.addColorStop(1, 'rgba(240,190,225,0)');
+    X.fillStyle = mz; X.beginPath(); X.arc(89, -31, 10, 0, Math.PI * 2); X.fill();   // soft pink muzzle
+    X.restore();
+    // the jowl's curve, the facial crest under the eye, nostril, mouth and chin
+    X.strokeStyle = 'rgba(140,110,175,0.55)'; X.lineWidth = 0.9;
+    X.beginPath(); X.moveTo(62, -55); X.bezierCurveTo(59, -47, 61, -39, 69, -35.5); X.stroke();
+    X.strokeStyle = 'rgba(140,110,175,0.3)'; X.beginPath(); X.moveTo(71, -59); X.quadraticCurveTo(76, -52, 79, -45); X.stroke();
+    X.fillStyle = '#8f5f8e'; X.beginPath();                 // a real comma-shaped nostril
+    X.moveTo(91.5, -37.5); X.quadraticCurveTo(93.5, -34, 91, -31.5); X.quadraticCurveTo(89, -31, 88.8, -32.8); X.quadraticCurveTo(90.5, -33.5, 91.5, -37.5); X.closePath(); X.fill();
+    X.strokeStyle = 'rgba(160,110,160,0.55)'; X.lineWidth = 0.6; X.beginPath(); X.moveTo(91.6, -37.4); X.quadraticCurveTo(89.5, -38.5, 88, -36.5); X.stroke();   // flare of the nostril
+    X.strokeStyle = 'rgba(140,90,140,0.7)'; X.lineWidth = 0.8; X.beginPath(); X.moveTo(90, -27.4); X.quadraticCurveTo(87.8, -27.8, 85.6, -27.4); X.stroke();   // mouth
+    // ear: taller and pointed, cupped forward
+    X.beginPath(); X.moveTo(57, -77); X.quadraticCurveTo(53.5, -91, 58.5, -96); X.quadraticCurveTo(64.5, -88, 63.5, -76.5); X.closePath();
+    X.fillStyle = coat(-96, -76); X.fill(); X.strokeStyle = LINE; X.stroke();
+    X.fillStyle = 'rgba(255,170,210,0.7)'; X.beginPath(); X.moveTo(58.5, -78); X.quadraticCurveTo(56.5, -89, 58.8, -92.5); X.quadraticCurveTo(62.2, -86, 61.8, -78); X.closePath(); X.fill();
+    // eye: set high on the side of the head, angled with it
+    X.save(); X.translate(69.5, -64.5); X.rotate(0.55); X.scale(0.88, 0.88);
+    X.fillStyle = 'rgba(150,110,190,0.35)'; X.beginPath(); X.ellipse(0, -0.6, 5.6, 4.2, 0, 0, Math.PI * 2); X.fill();   // lid shadow
+    X.fillStyle = '#ffffff'; X.beginPath(); X.ellipse(0, 0, 4.8, 3.4, 0, 0, Math.PI * 2); X.fill();
+    const ir = X.createRadialGradient(0.8, 0.2, 0.3, 0.8, 0.2, 3.4); ir.addColorStop(0, '#2a1440'); ir.addColorStop(0.45, '#6b3fb5'); ir.addColorStop(0.85, '#a77de6'); ir.addColorStop(1, '#3a1f5e');
+    X.fillStyle = ir; X.beginPath(); X.ellipse(0.8, 0.2, 3.3, 3.2, 0, 0, Math.PI * 2); X.fill();
+    X.fillStyle = '#120820'; X.beginPath(); X.ellipse(0.9, 0.3, 1.5, 1.7, 0, 0, Math.PI * 2); X.fill();
+    X.fillStyle = '#ffffff'; X.beginPath(); X.arc(2.0, -1.0, 1.1, 0, Math.PI * 2); X.fill();
+    X.fillStyle = 'rgba(255,255,255,0.75)'; X.beginPath(); X.arc(-0.4, 1.5, 0.5, 0, Math.PI * 2); X.fill();
+    X.strokeStyle = '#1d1230'; X.lineWidth = 0.9;
+    X.beginPath(); X.ellipse(0, 0, 4.9, 3.5, 0, Math.PI * 1.0, Math.PI * 2.0); X.stroke();
+    X.lineWidth = 0.75;
+    for (let i = 0; i < 5; i++){ const a2 = Math.PI * (1.12 + i * 0.17); X.beginPath();
+      X.moveTo(Math.cos(a2) * 4.9, Math.sin(a2) * 3.5); X.quadraticCurveTo(Math.cos(a2) * 6.4, Math.sin(a2) * 5.0, Math.cos(a2) * 7.2 + 0.8, Math.sin(a2) * 5.6 - 0.4); X.stroke(); }
+    X.restore();
+
+    // ---- horn: v3.49 a bigger, brighter golden spiral: pulsing glow, a shine sliding up it, a twinkle at the tip ----
+    X.save(); X.translate(66.5, -75.5); X.rotate(0.62);   // v6.57: on the new forehead   // v6.50: rooted IN the forehead, between the ear and the eye
+    const HL = 52, HW = 6.4, pulse = 0.5 + 0.5 * Math.sin(t * 3);   // v6.50: a bigger horn
+    // v6.52: no extra glow circle around the horn (the horn's own shine is enough)
+    X.shadowColor = '#ffe27a'; X.shadowBlur = 24 + pulse * 20;
+    const hg = X.createLinearGradient(-HW, 0, HW, 0);
+    hg.addColorStop(0, '#c98a0e'); hg.addColorStop(0.3, '#ffd34d'); hg.addColorStop(0.5, '#fff7c9'); hg.addColorStop(0.72, '#f5c23a'); hg.addColorStop(1, '#b37608');
+    X.fillStyle = hg; X.beginPath(); X.ellipse(0, 0, HW, 2.2, 0, 0, Math.PI); X.fill();   // rounded base
+    X.beginPath(); X.moveTo(-HW, 0); X.quadraticCurveTo(-HW * 0.42, -HL * 0.47, 0, -HL); X.quadraticCurveTo(HW * 0.42, -HL * 0.47, HW, 0); X.closePath(); X.fill();
+    X.shadowBlur = 0;
+    X.save(); X.clip();
+    // spiral grooves with a bright edge on each twist
+    for (let k = 0; k < 9; k++){ const yy = -2.5 - k * (HL / 9.2), ww = HW * (1 - k / 9.6);
+      X.strokeStyle = 'rgba(140,85,0,0.8)'; X.lineWidth = 1.1;
+      X.beginPath(); X.moveTo(-ww - 1, yy + 1.8); X.quadraticCurveTo(0, yy + 0.4, ww + 1, yy - 2); X.stroke();
+      X.strokeStyle = 'rgba(255,252,225,0.85)'; X.lineWidth = 0.7;
+      X.beginPath(); X.moveTo(-ww - 1, yy + 0.8); X.quadraticCurveTo(0, yy - 0.6, ww + 1, yy - 3); X.stroke(); }
+    // a shine that slides up the horn
+    const sy = -((t * 0.8) % 1.5) * HL;
+    const sg = X.createLinearGradient(0, sy + 6, 0, sy - 6); sg.addColorStop(0, 'rgba(255,255,255,0)'); sg.addColorStop(0.5, 'rgba(255,255,255,0.85)'); sg.addColorStop(1, 'rgba(255,255,255,0)');
+    X.fillStyle = sg; X.fillRect(-HW - 1, sy - 6, HW * 2 + 2, 12);
+    X.restore();
+    // twinkle at the tip
+    const tw = 0.5 + 0.5 * Math.sin(t * 6.5);
+    X.fillStyle = 'rgba(255,250,220,' + (0.55 + tw * 0.45) + ')'; X.shadowColor = '#fff3b0'; X.shadowBlur = 10;
+    X.beginPath(); const R = 3 + tw * 3.5;
+    for (let i = 0; i < 8; i++){ const rr = i % 2 ? R * 0.28 : R, an = -Math.PI / 2 + i * Math.PI / 4; X.lineTo(Math.cos(an) * rr, -HL - 1 + Math.sin(an) * rr); }
+    X.closePath(); X.fill(); X.shadowBlur = 0;
+    X.restore();
+  
+    // ---- v6.50 mane: thick, wavy locks rooted along the crest that stream back in layers, each a soft rainbow blend ----
+    const maneLock = (f, len, wid, c1, c2, a, ph) => {
+      const rx = 56 - f * 38, ry = -76 + f * 50 - Math.sin(f * Math.PI) * 5, w = Math.sin(g * 1.2 + f * 6 + ph) * 4;
+      const p1 = [rx - len * 0.3, ry - 8 + w * 0.3], p2 = [rx - len * 0.65, ry - 2 + w], p3 = [rx - len * 0.95, ry + 9 + w * 1.2];
+      const gr = X.createLinearGradient(rx, ry, p3[0], p3[1]); gr.addColorStop(0, c1); gr.addColorStop(1, c2);
+      X.globalAlpha = a; X.fillStyle = gr; X.beginPath();
+      X.moveTo(rx + 2, ry - wid * 0.4);
+      X.bezierCurveTo(p1[0], p1[1] - wid, p2[0], p2[1] - wid * 0.8, p3[0], p3[1]);
+      X.quadraticCurveTo(p3[0] - 2, p3[1] + 4, p3[0] + 2, p3[1] + 5);   // a soft curl at the tip
+      X.bezierCurveTo(p2[0] + 2, p2[1] + wid * 0.6, p1[0] + 2, p1[1] + wid * 0.7, rx - 1, ry + wid * 0.6);
+      X.closePath(); X.fill();
+      X.strokeStyle = 'rgba(255,255,255,0.5)'; X.lineWidth = 0.55; X.beginPath(); X.moveTo(rx, ry); X.bezierCurveTo(p1[0], p1[1] - wid * 0.5, p2[0], p2[1] - wid * 0.4, p3[0] + 1, p3[1] - 1); X.stroke();
+      return p3; };
+    // v6.57: a soft band of mane along the whole crest, so the locks grow out of it (no saw-tooth edge)
+    { const cg2 = X.createLinearGradient(56, -77, 17, -27); MANE.forEach((c, k) => cg2.addColorStop(k / (MANE.length - 1), c));
+      X.globalAlpha = 0.95; X.strokeStyle = cg2; X.lineWidth = 6; X.lineCap = 'round';
+      X.beginPath(); X.moveTo(55, -75); X.bezierCurveTo(39, -65.5, 24, -46, 19, -28); X.stroke(); X.globalAlpha = 1; }
+    // back layer (behind the neck edge), then the front layer
+    for (let layer = 0; layer < 2; layer++){
+      const N = layer ? 11 : 9;
+      for (let i = 0; i < N; i++){
+        const f = (i + (layer ? 0.5 : 0)) / N, c1 = MANE[(i + layer * 3) % MANE.length], c2 = MANE[(i + 2 + layer * 3) % MANE.length];
+        const tip = maneLock(f, 28 + Math.sin(f * Math.PI) * 16 + layer * 4, 7 - layer * 1.2, c1, c2, layer ? 0.95 : 0.8, i * 0.7 + layer);
+        if (layer && i % 3 === 0){ const tw = 0.55 + 0.45 * Math.sin(t * 5 + i * 1.7); X.globalAlpha = 1; tinyStar(tip[0] - 1.5, tip[1] + 4, 1.8 + tw, tw); }
+      }
+    }
+    // forelock: a soft lock falling over the brow
+    { X.globalAlpha = 0.95; const fg = X.createLinearGradient(59, -79, 70, -68); fg.addColorStop(0, MANE[5]); fg.addColorStop(1, MANE[0]);
+      X.fillStyle = fg; X.beginPath(); X.moveTo(57, -78); X.quadraticCurveTo(67, -81, 71, -69.5); X.quadraticCurveTo(67, -70.5, 63, -72); X.quadraticCurveTo(60, -75, 57, -78); X.closePath(); X.fill(); }   // v6.50: a little longer, so it tucks over the horn's base
+    X.globalAlpha = 1;
+  
+    X.restore();
+  
+    // glitter around the horn (v6.50: more of it, in a slow swirl)
+    for (let i = 0; i < 9; i++){ const a = t * 2 + i * 0.85, r = 10 + i * 2.6, sx = 78 + Math.cos(a) * r, sy = -96 + Math.sin(a) * r * 0.6, tw = 0.5 + 0.5 * Math.sin(t * 6 + i);
+      X.fillStyle = 'rgba(255,250,220,' + (0.4 + tw * 0.6) + ')'; X.beginPath();
+      X.moveTo(sx, sy - 3 * tw); X.lineTo(sx + 0.8, sy); X.lineTo(sx, sy + 3 * tw); X.lineTo(sx - 0.8, sy); X.closePath(); X.fill();
+      X.beginPath(); X.moveTo(sx - 3 * tw, sy); X.lineTo(sx, sy + 0.8); X.lineTo(sx + 3 * tw, sy); X.lineTo(sx, sy - 0.8); X.closePath(); X.fill(); }
+    X.restore();
+  }
+
+  function drawRealHorse(X, x, y, s, t, o){   // v6.59: the Snake Stick horses, rebuilt on the unicorn's realistic body (no magic)
+    o = o || {}; const wingOpen = 0, CT = o.coat || 'paint', PAINT = CT === 'paint', BLACK = CT === 'black';   // v6.50 glow-up mockup: smooth legs, flowing locks, expressive eye, horn halo   // v3.39 Starlight Unicorn; v3.44: feathered wings (wingOpen 0 = folded, 1 = spread)
+    const GA = o.gait || 'gallop', g = t * (GA === 'gallop' ? 7.5 : GA === 'trot' ? 5.2 : GA === 'walk' ? 3.2 : GA === 'rear' ? 2 : 0);   // stride phase
+    const lift = Math.max(0, Math.sin(g * 2)) * 3;  // body rises in the suspension phase
+    X.save(); X.translate(x, y); X.scale(s, s);
+    X.lineJoin = 'round'; X.lineCap = 'round';
+  
+    // ground shadow
+    const sh = X.createRadialGradient(0, 0, 4, 0, 0, 62);
+    sh.addColorStop(0, 'rgba(0,0,0,0.35)'); sh.addColorStop(1, 'rgba(0,0,0,0)');
+    X.save(); X.scale(1, 0.18); X.fillStyle = sh; X.beginPath(); X.arc(0, 0, 62, 0, Math.PI * 2); X.fill(); X.restore();
+  
+    X.translate(0, -70 - lift);              // body origin (centre of barrel); v6.54: higher, for the longer legs
+    const PAL = BLACK ? ['#4b4d58', '#2b2c34', '#15151a'] : CT === 'brown' ? ['#9c5c33', '#7b4123', '#4c2613'] : ['#c27341', '#a1582c', '#6d3518'];
+    const COAT_HI = PAL[0], COAT_MID = PAL[1], COAT_SH = PAL[2], LINE = BLACK ? 'rgba(0,0,0,0.6)' : 'rgba(60,28,10,0.55)';
+    const SOCK = BLACK ? '#e6e1d8' : '#f3eee4';
+    const coat = (y0, y1) => { const gr = X.createLinearGradient(0, y0, 0, y1);
+      gr.addColorStop(0, COAT_HI); gr.addColorStop(0.55, COAT_MID); gr.addColorStop(1, COAT_SH); return gr; };
+  
+    const bodyPath = () => { X.beginPath(); X.moveTo(-52, -24); X.bezierCurveTo(-46, -31, -30, -31, -14, -25); X.bezierCurveTo(0, -22, 12, -30, 22, -31);
+      X.bezierCurveTo(34, -28, 46, -14, 45, 2); X.bezierCurveTo(44, 10, 38, 16, 30, 17); X.bezierCurveTo(14, 21, -12, 22, -30, 13);
+      X.bezierCurveTo(-44, 16, -58, 8, -58, -6); X.bezierCurveTo(-58, -16, -56, -22, -52, -24); X.closePath(); };
+    // ---- leg: joint (jx,jy), phase, front/hind, far/near ----
+    const leg = (jx, jy, ph, front, far, sock) => {
+      const a = Math.sin(g + ph), k = Math.max(0, Math.sin(g + ph + 1.1));
+      let up = front ? 0.55 * a : 0.42 * a - 0.38;             // v6.50: hind gaskin slopes back from the stifle, like a real horse
+      if (GA === 'rear'){ if (front){ up = 1.05 + 0.15 * Math.sin(t * 6 + ph); low = up - 1.7; } else { up = -0.05; low = 0.3; } }
+      else if (!g){ up = front ? 0.05 : -0.3; low = front ? 0 : 0.25; }
+      const L1 = front ? 25 : 27, L2 = front ? 24 : 24, L3 = 9;   // v6.54: longer, more horse-like legs
+      const kx = jx + Math.sin(up) * L1, ky = jy + Math.cos(up) * L1;                 // knee / hock
+      let low = front ? up - k * 1.35 : up + 0.5 + k * 0.7;                              // v6.50: hind cannon comes forward from the hock, near vertical
+      const fx = kx + Math.sin(low) * L2, fy = ky + Math.cos(low) * L2;               // fetlock
+      const pa = low + (front ? -0.35 : -0.25) - k * 0.4;                              // pastern
+      const hx = fx + Math.sin(pa) * L3, hy = fy + Math.cos(pa) * L3;                 // hoof
+      const tint = far ? 'rgba(170,150,200,0.55)' : null;
+      // upper leg (thick, tapering)
+      const segPath = (x0, y0, x1, y1, w0, w1, grow) => {
+        w0 += grow; w1 += grow;
+        const ang = Math.atan2(y1 - y0, x1 - x0), nx = -Math.sin(ang), ny = Math.cos(ang);
+        X.beginPath(); X.moveTo(x0 + nx * w0, y0 + ny * w0); X.lineTo(x1 + nx * w1, y1 + ny * w1);
+        X.arc(x1, y1, w1, ang + Math.PI / 2, ang - Math.PI / 2, true);
+        X.lineTo(x0 - nx * w0, y0 - ny * w0); X.arc(x0, y0, w0, ang - Math.PI / 2, ang + Math.PI / 2, true);
+        X.closePath(); X.fill(); };
+      const segs = [[jx, jy - 10, jx + Math.sin(up) * 4, jy - 2, front ? 9 : 13, front ? 8 : 11],   // muscle mass inside the body
+                    [jx, jy, kx, ky, front ? 7.5 : 10, 4.2], [kx, ky, fx, fy, 3.4, 2.6], [fx, fy, hx, hy, 2.9, 2.5]];
+      // one smooth silhouette: a muscled forearm/gaskin tapering through a slim knee to a fine cannon and pastern
+      const P = [[jx, jy - 16], [jx + Math.sin(up) * 2, jy], [(jx + kx) / 2, (jy + ky) / 2], [kx, ky], [(kx + fx) / 2, (ky + fy) / 2], [fx, fy], [hx, hy]];
+      const Wd = front ? [10, 8.2, 5.6, 3.6, 2.7, 2.9, 2.5] : [13, 10.5, 7.0, 4.0, 2.8, 3.0, 2.6];
+      const Lp = [], Rp = [];
+      for (let i = 0; i < P.length; i++){
+        const a0 = P[Math.max(0, i - 1)], a1 = P[Math.min(P.length - 1, i + 1)], ang = Math.atan2(a1[1] - a0[1], a1[0] - a0[0]);
+        const nx = -Math.sin(ang), ny = Math.cos(ang);
+        Lp.push([P[i][0] + nx * Wd[i], P[i][1] + ny * Wd[i]]); Rp.push([P[i][0] - nx * Wd[i], P[i][1] - ny * Wd[i]]);
+      }
+      const smooth = (pts) => { for (let i = 1; i < pts.length - 1; i++){ const m = [(pts[i][0] + pts[i + 1][0]) / 2, (pts[i][1] + pts[i + 1][1]) / 2]; X.quadraticCurveTo(pts[i][0], pts[i][1], m[0], m[1]); } X.lineTo(pts[pts.length - 1][0], pts[pts.length - 1][1]); };
+      const legPath = () => { X.beginPath(); X.moveTo(Lp[0][0], Lp[0][1]); smooth(Lp); const rv = Rp.slice().reverse(); X.lineTo(rv[0][0], rv[0][1]); smooth(rv); X.closePath(); };
+      // near legs are only painted OUTSIDE the body (plus a sliver over its edge), so the body's own shading stays untouched: no seam
+      X.save();
+      if (false){ X.beginPath(); X.rect(-200, -200, 400, 400); X.moveTo(-54, -6); X.bezierCurveTo(-58, -28, -30, -35, -12, -26); X.bezierCurveTo(4, -22, 16, -24, 24, -28);
+        X.bezierCurveTo(40, -24, 46, -6, 42, 6); X.bezierCurveTo(38, 15, 24, 17, 12, 15); X.bezierCurveTo(-6, 17, -22, 15, -34, 13); X.bezierCurveTo(-46, 11, -54, 8, -54, -6); X.closePath(); X.clip('evenodd'); }
+      X.fillStyle = far ? COAT_SH : coat(-34, 46); legPath(); X.fill();
+      X.restore();
+      if (sock){ X.save(); legPath(); X.clip();   // a white sock that grows in softly from the coat
+        const sg = X.createLinearGradient(kx, ky, hx, hy); sg.addColorStop(0, 'rgba(243,238,228,0)'); sg.addColorStop(0.35, far ? 'rgba(205,198,188,0.9)' : SOCK); sg.addColorStop(1, far ? '#bdb6aa' : '#dcd5c8');
+        X.fillStyle = sg; legPath(); X.fill(); X.restore(); }
+      // outline only from the elbow/stifle down, so the top melts into the body
+      X.strokeStyle = LINE; X.lineWidth = 0.8;
+      X.beginPath(); X.moveTo(Lp[2][0], Lp[2][1]); smooth(Lp.slice(2)); X.stroke();
+      X.beginPath(); X.moveTo(Rp[2][0], Rp[2][1]); smooth(Rp.slice(2)); X.stroke();
+      // v6.55: no fetlock tufts (they read as white blobs at board size)
+      // a dark hoof with a soft shine
+      X.save(); X.translate(hx, hy); X.rotate(-pa);
+      X.fillStyle = far ? '#1a120d' : '#2a1d15'; X.beginPath(); X.moveTo(-2.9, -1); X.quadraticCurveTo(0, -1.6, 2.9, -1); X.lineTo(3.8, 4.2); X.quadraticCurveTo(0, 4.9, -3.4, 4.2); X.closePath(); X.fill();
+      X.fillStyle = 'rgba(255,235,210,0.14)'; X.beginPath(); X.ellipse(-1, 1.2, 0.9, 1.8, 0.2, 0, Math.PI * 2); X.fill(); X.restore();
+      if (tint){ /* far legs are already tinted */ }
+    };
+  
+    const tinyStar = () => {}, tinyStar0 = (sx, sy, r, a) => { X.save(); X.translate(sx, sy); X.globalAlpha = a; X.fillStyle = '#fffbe6';
+      X.shadowColor = '#fff3b0'; X.shadowBlur = 6; X.beginPath();
+      for (let i = 0; i < 10; i++){ const rr = i % 2 ? r * 0.42 : r, an = -Math.PI / 2 + i * Math.PI / 5; X.lineTo(Math.cos(an) * rr, Math.sin(an) * rr); }
+      X.closePath(); X.fill(); X.restore(); };
+    const MANE = BLACK ? ['#121216', '#1d1d24', '#0b0b0e', '#24242c', '#141419', '#1a1a20', '#0e0e12'] : ['#2b1a11', '#3b2417', '#1c110b', '#472b1b', '#24160e', '#33200f', '#20140c'];
+    const strandCol = (i, n) => MANE[Math.floor(i / n * MANE.length) % MANE.length];
+    // ---- v3.46 wings: majestic, built like the eagle's: a broad wing with a forward-bulging leading edge, rows of
+    // covert feathers, scalloped secondaries on the trailing edge, and long separate "finger" primaries at the tip.
+    // Pearl white with a soft iridescent rainbow sheen on the feather tips. Always spread; wingOpen = flap strength.
+    const flapAmt = Math.max(0, Math.min(1, wingOpen === undefined ? 1 : wingOpen));
+    const IRI = ['255,160,205', '255,196,150', '255,232,140', '160,236,190', '150,210,255', '200,170,255'];
+    const jit = (k) => { const v = Math.sin(k * 12.9898) * 43758.5453; return v - Math.floor(v); };
+    const wing = (rx, ry, far) => {
+      const beat = Math.sin(t * (flapAmt > 0.5 ? 7.5 : 2.2));
+      const rot = -0.38 + beat * 0.3 * flapAmt + (1 - flapAmt) * 0.06 * beat;   // swept back over the body
+      const fs = 1 - flapAmt * 0.14 * (1 - Math.cos(t * 7.5)) / 2;           // slightly foreshortened on the stroke
+      const WS = far ? 1.6 : 1.78;                                            // v3.46b: big, majestic span
+      X.save(); X.translate(rx, ry); X.rotate(rot); X.scale(WS, WS * fs);
+      const pale = far ? ['#e4dbef', '#cfc2e2', '#b9aad3'] : ['#ffffff', '#f1ebfa', '#d8cbee'];
+      const feather = (bx, by, ang, len, w, k, tipCol, tipA, soft) => {
+        X.save(); X.translate(bx, by); X.rotate(ang);
+        const fg = X.createLinearGradient(0, 0, len, 0);
+        fg.addColorStop(0, pale[0]); fg.addColorStop(0.55, pale[1]); fg.addColorStop(1, `rgba(${tipCol},${tipA})`);
+        X.beginPath(); X.moveTo(0, -w * 0.45);
+        X.quadraticCurveTo(len * 0.55, -w * 0.8, len, -w * 0.12);
+        X.quadraticCurveTo(len * 1.01, w * 0.35, len * 0.82, w * 0.7);
+        X.quadraticCurveTo(len * 0.45, w * 1.05, 0, w * 0.5); X.closePath();
+        X.fillStyle = fg; X.fill();
+        X.strokeStyle = far ? 'rgba(125,105,160,0.4)' : (soft ? 'rgba(150,130,190,0.35)' : 'rgba(135,115,175,0.6)'); X.lineWidth = soft ? 0.35 : 0.45; X.stroke();
+        if (soft){ X.restore(); return; }
+        X.strokeStyle = far ? 'rgba(140,120,170,0.2)' : 'rgba(150,130,190,0.28)'; X.lineWidth = 0.3; X.beginPath();
+        for (let q = len * 0.15; q < len * 0.88; q += 2.2){ X.moveTo(q, 0); X.lineTo(q + 2, -w * 0.55); X.moveTo(q, 0); X.lineTo(q + 2.4, w * 0.85); } X.stroke();
+        X.strokeStyle = far ? 'rgba(150,130,180,0.5)' : 'rgba(165,145,200,0.75)'; X.lineWidth = 0.6;
+        X.beginPath(); X.moveTo(0, 0); X.quadraticCurveTo(len * 0.5, -w * 0.12, len * 0.97, -w * 0.08); X.stroke();
+        X.restore(); };
+      // 1) long "finger" primaries fanning from the hand (behind the wing body), middle ones longest
+      const spread = 0.75 + flapAmt * 0.25 * (1 - beat) * 0.5;
+      for (let f = 6; f >= 0; f--){ const u = f / 6;
+        const bx = 3 - u * 12, by = -58 + u * 13;
+        const len = 30 + Math.sin((f + 0.6) / 7 * Math.PI) * 9 + (jit(f + (far ? 50 : 0)) - 0.5) * 4;
+        const ang = -1.62 - u * 0.95 * spread + (jit(f + 20) - 0.5) * 0.08;
+        feather(bx, by, ang, len, 5.2, f, IRI[f % 6], far ? 0.6 : 0.85);
+        if (!far && f % 2 === 0){ const tw = 0.5 + 0.5 * Math.sin(t * 6 + f);
+          spDrawStarX(X, bx + Math.cos(ang) * len * 0.98, by + Math.sin(ang) * len * 0.98, 1 + tw * 1.4, 0.4 + tw * 0.6); }
+      }
+      // 2) secondaries along the trailing edge, sweeping back and down to the body
+      for (let k = 0; k < 10; k++){ const u = k / 9;
+        const bx = -6 - u * 8, by = -44 + u * 40;
+        feather(bx, by, Math.PI - 0.55 + u * 0.75, 24 - u * 6 + (jit(k + 70) - 0.5) * 3, 5.6, k, IRI[(k + 3) % 6], far ? 0.45 : 0.65);
+      }
+      // 3) the wing body: broad at the shoulder, bulging forward at the wrist, narrowing into the hand
+      const wg = X.createLinearGradient(8, 0, -16, 0); wg.addColorStop(0, pale[0]); wg.addColorStop(0.7, pale[1]); wg.addColorStop(1, pale[2]);
+      X.fillStyle = wg; X.strokeStyle = far ? 'rgba(125,105,160,0.55)' : 'rgba(135,115,175,0.7)'; X.lineWidth = 0.7;
+      X.beginPath(); X.moveTo(4, 2);
+      X.quadraticCurveTo(13, -18, 9, -36);          // leading edge out to the wrist
+      X.quadraticCurveTo(7, -50, 3, -60);            // into the hand
+      X.lineTo(-10, -45);
+      X.quadraticCurveTo(-20, -28, -16, -6);         // trailing edge back down
+      X.quadraticCurveTo(-8, 2, 4, 2); X.closePath(); X.fill(); X.stroke();
+      // 4) two rows of covert feathers: short, rounded and overlapping like scales, flowing toward the trailing edge
+      for (let r = 1; r >= 0; r--){
+        const n = 8;
+        for (let k = 0; k < n; k++){ const u = k / (n - 1);
+          const bx = 5 - r * 6 - u * 3, by = -3 - u * 40 - r * 1.5;
+          feather(bx, by, Math.PI - 0.5 + u * 0.5, 10 + r * 5, 6.5, k + r * 3, IRI[(k + r * 2) % 6], far ? 0.2 : 0.3 + r * 0.1, true);
+        }
+      }
+      // 5) bright leading edge
+      X.strokeStyle = far ? '#ece5f5' : '#ffffff'; X.lineWidth = 3.2; X.lineCap = 'round';
+      X.beginPath(); X.moveTo(4, 1); X.quadraticCurveTo(13, -18, 9, -36); X.quadraticCurveTo(7, -50, 3, -59); X.stroke();
+      X.restore();
+    };
+  
+    // far legs
+    leg(30, 6, Math.PI + 0.5, true, true, PAINT);
+    leg(-34, 4, 0.9, false, true, PAINT || BLACK);
+    // v6.53: near legs go BEHIND the body too, so they come out from under the belly with no seam
+    leg(26, 8, 0.5, true, false, PAINT);
+    leg(-30, 6, Math.PI + 0.9, false, false, true);
+  
+    // ---- tail: v3.50 a real horse tail: about hock length, lifted and streaming back while it gallops,
+    // swinging with each stride, with a travelling wave through the hair ----
+    {
+      const sw = Math.sin(g), lift = 4 + Math.max(0, Math.sin(g + 0.6)) * 6;
+      // the dock: a short tapered base coming off the rump
+
+      // v6.50: full, flowing locks (filled ribbons with soft colour blends) instead of loose single strands
+      const lock = (x0, y0, len, spread, wph, wid, c1, c2, a) => {
+        const wv = (k) => Math.sin(g * 1.6 - k * 3.2 + wph) * (2 + k * 4.5);
+        const pts = [[x0, y0], [x0 - len * 0.33, y0 - lift * 0.6 + spread * 0.4 + wv(0.33) + sw * 1.5], [x0 - len * 0.66, y0 + 6 - lift * 0.3 + spread * 0.9 + wv(0.66) + sw * 3], [x0 - len, y0 + 17 + spread * 1.3 + wv(1) + sw * 4]];
+        const gr = X.createLinearGradient(pts[0][0], pts[0][1], pts[3][0], pts[3][1]); gr.addColorStop(0, c1); gr.addColorStop(1, c2);
+        X.globalAlpha = a; X.fillStyle = gr; X.beginPath();
+        X.moveTo(pts[0][0], pts[0][1] - wid * 0.5);
+        X.bezierCurveTo(pts[1][0], pts[1][1] - wid, pts[2][0], pts[2][1] - wid * 0.7, pts[3][0], pts[3][1]);
+        X.bezierCurveTo(pts[2][0] + 1, pts[2][1] + wid * 0.5, pts[1][0], pts[1][1] + wid * 0.8, pts[0][0], pts[0][1] + wid * 0.5);
+        X.closePath(); X.fill();
+        // a couple of fine hairs on top for texture
+        X.strokeStyle = 'rgba(255,235,210,0.12)'; X.lineWidth = 0.5; X.beginPath(); X.moveTo(pts[0][0], pts[0][1]); X.bezierCurveTo(pts[1][0], pts[1][1] - wid * 0.4, pts[2][0], pts[2][1] - wid * 0.3, pts[3][0] + 2, pts[3][1] - 1); X.stroke();
+        return pts[3]; };
+      for (let i = 0; i < 12; i++){
+        const f = i / 11, c1 = MANE[i % MANE.length], c2 = MANE[(i + 2) % MANE.length];
+        const tip = lock(-51, -22 - lift * 0.4 + (f - 0.5) * 4, 44 + Math.sin(f * Math.PI) * 8, (f - 0.5) * 16, i * 0.55, 7 - Math.abs(f - 0.5) * 4, c1, c2, 0.9);
+        if (i % 3 === 1){ const tw = 0.55 + 0.45 * Math.sin(t * 5 + i); X.globalAlpha = 1; tinyStar(tip[0] - 1, tip[1] + 1, 1.6 + tw, tw); }
+      }
+
+    }
+    X.globalAlpha = 1;
+    // v3.47: wings removed (Casey); the unicorn rides down on starlight instead
+  
+    // ---- body: hindquarters, barrel, chest as one silhouette ----
+    X.beginPath();
+    // v6.54: a real horse's outline: a high round rump with the tail set on top, a gentle dip in the back,
+    // high withers, a deep chest that bulges forward, and a belly that curves down then tucks up to the flank
+    X.moveTo(-52, -24); X.bezierCurveTo(-46, -31, -30, -31, -14, -25); X.bezierCurveTo(0, -22, 12, -30, 22, -31);
+      X.bezierCurveTo(34, -28, 46, -14, 45, 2); X.bezierCurveTo(44, 10, 38, 16, 30, 17); X.bezierCurveTo(14, 21, -12, 22, -30, 13);
+      X.bezierCurveTo(-44, 16, -58, 8, -58, -6); X.bezierCurveTo(-58, -16, -56, -22, -52, -24); X.closePath();
+    X.fillStyle = coat(-34, 20); X.fill();   // v6.50: soft magical aura
+    X.strokeStyle = LINE; X.lineWidth = 1; X.stroke();
+    if (PAINT){ X.save(); X.clip();   // paint markings: big organic white patches
+      const blob = (cx, cy, rx, ry, rot, sd) => { X.beginPath(); for (let i = 0; i <= 48; i++){ const an = i / 48 * Math.PI * 2, k = 1 + 0.2 * Math.sin(an * 2 + sd) + 0.12 * Math.sin(an * 4 + sd * 1.7) + 0.06 * Math.sin(an * 9 + sd * 2.3);
+        const px = Math.cos(an) * rx * k, py = Math.sin(an) * ry * k; X.lineTo(cx + px * Math.cos(rot) - py * Math.sin(rot), cy + px * Math.sin(rot) + py * Math.cos(rot)); } X.closePath(); X.fill(); };
+      X.shadowColor = '#f2ede3'; X.shadowBlur = 3; X.fillStyle = '#f2ede3';
+      blob(-6, 10, 24, 13, -0.15, 1.2);    // a big sweep across the belly and barrel, rising up the side
+      blob(14, -8, 9, 15, 0.4, 2.2);       // up behind the shoulder toward the withers
+      blob(36, 8, 9, 12, -0.2, 3.1);       // the chest
+      blob(-46, -14, 7, 9, 0.5, 4.4);      // a splash on the hip
+      X.shadowBlur = 0;
+      X.restore(); }
+    // muscle shading: shoulder, ribs, hip, stifle
+    X.save(); X.clip();
+    const shade = (cx, cy, r, a) => { const rg = X.createRadialGradient(cx, cy, 0, cx, cy, r);
+      rg.addColorStop(0, 'rgba(40,18,6,' + a + ')'); rg.addColorStop(1, 'rgba(40,18,6,0)'); X.fillStyle = rg; X.beginPath(); X.arc(cx, cy, r, 0, Math.PI * 2); X.fill(); };
+    shade(-2, 16, 30, 0.35); shade(30, 12, 14, 0.25); shade(-44, 6, 14, 0.25);
+    const hl = X.createRadialGradient(-28, -18, 0, -28, -18, 22); hl.addColorStop(0, BLACK ? 'rgba(255,255,255,0.18)' : 'rgba(255,230,200,0.28)'); hl.addColorStop(1, 'rgba(255,255,255,0)');
+    X.fillStyle = hl; X.beginPath(); X.arc(-28, -18, 22, 0, Math.PI * 2); X.fill();
+    X.restore();
+    X.strokeStyle = 'rgba(0,0,0,0.15)'; X.lineWidth = 0.9;
+    X.strokeStyle = 'rgba(0,0,0,0.12)';   // v6.50: much softer muscle lines
+    X.beginPath(); X.moveTo(24, -24); X.quadraticCurveTo(34, -6, 30, 10);
+    X.moveTo(-36, -24); X.quadraticCurveTo(-26, -6, -32, 9); X.stroke();
+  
+    X.save(); X.translate(22, -24); X.rotate(0.12); X.scale(0.86, 0.86); X.translate(-22, 24);   // shorter, more arched neck and head
+    // ---- v6.57 neck: longer and thicker at the base, a strong arched crest, narrowing to a fine throatlatch ----
+    X.beginPath();
+    X.moveTo(15, -24);
+    X.bezierCurveTo(23, -47, 39, -67, 56, -77);           // crest
+    X.bezierCurveTo(59, -70, 60, -64, 62, -59);           // behind the jaw (throatlatch)
+    X.bezierCurveTo(56, -45, 51, -26, 47, 4);             // throat down to chest
+    X.bezierCurveTo(38, -4, 26, -14, 15, -24);
+    X.closePath();
+    { const ng = X.createLinearGradient(0, -77, 0, 4); ng.addColorStop(0, COAT_HI); ng.addColorStop(0.7, COAT_HI); ng.addColorStop(1, COAT_MID); X.fillStyle = ng; } X.fill();   // light like the top of the body, so there's no seam where they meet
+    X.save(); X.clip(); shade(50, -38, 12, 0.18);
+    if (PAINT){ X.fillStyle = '#f2ede3'; X.beginPath(); X.ellipse(36, -18, 9, 13, -0.5, 0, Math.PI * 2); X.fill(); }
+    X.restore();
+    X.strokeStyle = LINE; X.lineWidth = 1;
+    X.beginPath(); X.moveTo(17, -27); X.bezierCurveTo(23, -47, 39, -67, 56, -77); X.stroke();
+    X.beginPath(); X.moveTo(62, -59); X.bezierCurveTo(56, -45, 51, -28, 47, -8); X.stroke();
+    // a faint jugular groove down the neck
+    X.strokeStyle = 'rgba(0,0,0,0.12)'; X.lineWidth = 0.9; X.beginPath(); X.moveTo(57, -56); X.bezierCurveTo(50, -44, 44, -30, 40, -14); X.stroke();
+
+    // ---- v6.57 head: modelled on a real horse: long and angled down, a broad round jowl, a straight profile
+    // tapering to a soft rounded muzzle with a proper nostril, mouth and chin ----
+    const headPath = () => { X.beginPath();
+      X.moveTo(55, -77);                                  // poll
+      X.bezierCurveTo(62, -81, 70, -75, 76, -65);         // brow
+      X.bezierCurveTo(82, -56, 89, -46, 93, -38);         // nasal bone
+      X.bezierCurveTo(96.5, -32, 95.5, -26, 90.5, -25);   // rounded nose end
+      X.bezierCurveTo(88.5, -24.8, 87, -25.8, 85.5, -27); // upper lip to the mouth corner
+      X.bezierCurveTo(83.5, -26.2, 80.5, -27, 77.5, -29.5); // v6.57: a small, soft chin that flows into the jaw (no bulge)
+      X.bezierCurveTo(74, -32, 70, -34, 66, -36);         // under the jaw
+      X.bezierCurveTo(58.5, -39, 56.5, -50, 61, -57);     // the big round jowl
+      X.bezierCurveTo(60, -63, 55, -70, 55, -77);         // back of the head to the poll
+      X.closePath(); };
+    headPath(); X.fillStyle = coat(-81, -24); X.fill(); X.strokeStyle = LINE; X.lineWidth = 1; X.stroke();
+    X.save(); headPath(); X.clip();
+    shade(66, -46, 12, 0.32);                             // jowl shadow
+    shade(80, -50, 7, 0.14);                              // under the cheekbone
+    const hlh = X.createRadialGradient(70, -68, 0, 70, -68, 12); hlh.addColorStop(0, 'rgba(255,255,255,0.85)'); hlh.addColorStop(1, 'rgba(255,255,255,0)');
+    X.fillStyle = hlh; X.beginPath(); X.arc(70, -68, 12, 0, Math.PI * 2); X.fill();   // light on the forehead
+    const mz = X.createRadialGradient(89, -31, 0, 89, -31, 10); mz.addColorStop(0, BLACK ? 'rgba(70,70,80,0.7)' : 'rgba(60,40,32,0.75)'); mz.addColorStop(0.6, BLACK ? 'rgba(60,60,70,0.3)' : 'rgba(60,40,32,0.3)'); mz.addColorStop(1, 'rgba(60,40,32,0)');
+    X.fillStyle = mz; X.beginPath(); X.arc(89, -31, 10, 0, Math.PI * 2); X.fill();   // darker muzzle
+    if (CT !== 'brown'){ X.fillStyle = BLACK ? 'rgba(236,232,224,0.92)' : '#f2ede3'; X.beginPath();   // a white blaze down the face
+      X.moveTo(63, -76); X.quadraticCurveTo(70, -76, 74, -68); X.quadraticCurveTo(84, -52, 92, -39); X.quadraticCurveTo(90, -35, 87, -37); X.quadraticCurveTo(79, -50, 69, -64); X.quadraticCurveTo(65, -70, 63, -76); X.closePath(); X.fill(); }
+    X.restore();
+    // the jowl's curve, the facial crest under the eye, nostril, mouth and chin
+    X.strokeStyle = LINE; X.lineWidth = 0.9;
+    X.beginPath(); X.moveTo(62, -55); X.bezierCurveTo(59, -47, 61, -39, 69, -35.5); X.stroke();
+    X.strokeStyle = 'rgba(0,0,0,0.18)'; X.beginPath(); X.moveTo(71, -59); X.quadraticCurveTo(76, -52, 79, -45); X.stroke();
+    X.fillStyle = '#140c08'; X.beginPath();                 // a real comma-shaped nostril
+    X.moveTo(91.5, -37.5); X.quadraticCurveTo(93.5, -34, 91, -31.5); X.quadraticCurveTo(89, -31, 88.8, -32.8); X.quadraticCurveTo(90.5, -33.5, 91.5, -37.5); X.closePath(); X.fill();
+    X.strokeStyle = 'rgba(0,0,0,0.35)'; X.lineWidth = 0.6; X.beginPath(); X.moveTo(91.6, -37.4); X.quadraticCurveTo(89.5, -38.5, 88, -36.5); X.stroke();   // flare of the nostril
+    X.strokeStyle = 'rgba(0,0,0,0.5)'; X.lineWidth = 0.8; X.beginPath(); X.moveTo(90, -27.4); X.quadraticCurveTo(87.8, -27.8, 85.6, -27.4); X.stroke();   // mouth
+    // ear: taller and pointed, cupped forward
+    X.beginPath(); X.moveTo(57, -77); X.quadraticCurveTo(53.5, -91, 58.5, -96); X.quadraticCurveTo(64.5, -88, 63.5, -76.5); X.closePath();
+    X.fillStyle = coat(-96, -76); X.fill(); X.strokeStyle = LINE; X.stroke();
+    X.fillStyle = 'rgba(0,0,0,0.35)'; X.beginPath(); X.moveTo(58.5, -78); X.quadraticCurveTo(56.5, -89, 58.8, -92.5); X.quadraticCurveTo(62.2, -86, 61.8, -78); X.closePath(); X.fill();
+    // eye: set high on the side of the head, angled with it
+    X.save(); X.translate(69.5, -64.5); X.rotate(0.55);   // a calm, dark horse eye
+    X.fillStyle = 'rgba(0,0,0,0.25)'; X.beginPath(); X.ellipse(0, -0.4, 4.4, 3.2, 0, 0, Math.PI * 2); X.fill();
+    X.fillStyle = '#120a06'; X.beginPath(); X.ellipse(0, 0, 3.4, 2.4, 0, 0, Math.PI * 2); X.fill();
+    X.fillStyle = 'rgba(110,70,40,0.6)'; X.beginPath(); X.ellipse(0.3, 0.5, 2.2, 1.4, 0, 0, Math.PI * 2); X.fill();
+    X.fillStyle = 'rgba(255,255,255,0.85)'; X.beginPath(); X.arc(1.2, -0.8, 0.75, 0, Math.PI * 2); X.fill();
+    X.strokeStyle = 'rgba(0,0,0,0.5)'; X.lineWidth = 0.7; X.beginPath(); X.ellipse(0, 0, 3.8, 2.8, 0, Math.PI * 1.05, Math.PI * 1.95); X.stroke();
+    X.restore();
+
+    // ---- v6.50 mane: thick, wavy locks rooted along the crest that stream back in layers, each a soft rainbow blend ----
+    const maneLock = (f, len, wid, c1, c2, a, ph) => {
+      const rx = 56 - f * 38, ry = -76 + f * 50 - Math.sin(f * Math.PI) * 5, w = Math.sin(g * 1.2 + f * 6 + ph) * 4;
+      const p1 = [rx - len * 0.3, ry - 8 + w * 0.3], p2 = [rx - len * 0.65, ry - 2 + w], p3 = [rx - len * 0.95, ry + 9 + w * 1.2];
+      const gr = X.createLinearGradient(rx, ry, p3[0], p3[1]); gr.addColorStop(0, c1); gr.addColorStop(1, c2);
+      X.globalAlpha = a; X.fillStyle = gr; X.beginPath();
+      X.moveTo(rx + 2, ry - wid * 0.4);
+      X.bezierCurveTo(p1[0], p1[1] - wid, p2[0], p2[1] - wid * 0.8, p3[0], p3[1]);
+      X.quadraticCurveTo(p3[0] - 2, p3[1] + 4, p3[0] + 2, p3[1] + 5);   // a soft curl at the tip
+      X.bezierCurveTo(p2[0] + 2, p2[1] + wid * 0.6, p1[0] + 2, p1[1] + wid * 0.7, rx - 1, ry + wid * 0.6);
+      X.closePath(); X.fill();
+      X.strokeStyle = 'rgba(255,235,210,0.13)'; X.lineWidth = 0.55; X.beginPath(); X.moveTo(rx, ry); X.bezierCurveTo(p1[0], p1[1] - wid * 0.5, p2[0], p2[1] - wid * 0.4, p3[0] + 1, p3[1] - 1); X.stroke();
+      return p3; };
+    // v6.57: a soft band of mane along the whole crest, so the locks grow out of it (no saw-tooth edge)
+    { const cg2 = X.createLinearGradient(56, -77, 17, -27); MANE.forEach((c, k) => cg2.addColorStop(k / (MANE.length - 1), c));
+      X.globalAlpha = 0.95; X.strokeStyle = cg2; X.lineWidth = 6; X.lineCap = 'round';
+      X.beginPath(); X.moveTo(55, -75); X.bezierCurveTo(39, -65.5, 24, -46, 19, -28); X.stroke(); X.globalAlpha = 1; }
+    // back layer (behind the neck edge), then the front layer
+    for (let layer = 0; layer < 2; layer++){
+      const N = layer ? 11 : 9;
+      for (let i = 0; i < N; i++){
+        const f = (i + (layer ? 0.5 : 0)) / N, c1 = MANE[(i + layer * 3) % MANE.length], c2 = MANE[(i + 2 + layer * 3) % MANE.length];
+        const tip = maneLock(f, 28 + Math.sin(f * Math.PI) * 16 + layer * 4, 7 - layer * 1.2, c1, c2, layer ? 0.95 : 0.8, i * 0.7 + layer);
+        if (layer && i % 3 === 0){ const tw = 0.55 + 0.45 * Math.sin(t * 5 + i * 1.7); X.globalAlpha = 1; tinyStar(tip[0] - 1.5, tip[1] + 4, 1.8 + tw, tw); }
+      }
+    }
+    // forelock: a soft lock falling over the brow
+    { X.globalAlpha = 0.95; const fg = X.createLinearGradient(59, -79, 70, -68); fg.addColorStop(0, MANE[5]); fg.addColorStop(1, MANE[0]);
+      X.fillStyle = fg; X.beginPath(); X.moveTo(57, -78); X.quadraticCurveTo(67, -81, 71, -69.5); X.quadraticCurveTo(67, -70.5, 63, -72); X.quadraticCurveTo(60, -75, 57, -78); X.closePath(); X.fill(); }   // v6.50: a little longer, so it tucks over the horn's base
+    X.globalAlpha = 1;
+  
+    X.restore();
+  
+    X.restore();
+  }
+
   const UNI_SCALE = 0.5;   // v6.50: was 0.68 (about 5 squares long); now about horse size
   const SP_HORN_VALUE = 30, SP_PRINT_POINTS = 2;   // v3.40: horn stick x30
   function hornProtected(){ return !!(game && game.carry && game.carry.some(s => s && s.horn)); }
@@ -2515,21 +3181,29 @@
         c.ty = Math.max(1, Math.min(GRID_H - 2, c.y + Math.sign(c.y - game.playerY || (Math.random() < 0.5 ? 1 : -1)) * 3));
         c.moveT = c.scared ? 22 : 60;
       }
-      else if (cupcakeMode > 0){ c.tx = game.playerX; c.ty = game.playerY; c.moveT = 42; }      // grumpy about your happiness
+      else if (cupcakeMode > 0 && !spNearHole(game.playerX, game.playerY)){ c.tx = game.playerX; c.ty = game.playerY; c.moveT = 42; }      // grumpy about your happiness (v6.56: not while you're at the hole)
       else {
         if (c.x === c.tx && c.y === c.ty){ c.tx = randInt(1, GRID_W - 2); c.ty = randInt(1, GRID_H - 2); }
         c.moveT = 80;
       }
       let nx = c.x + Math.sign(c.tx - c.x), ny = c.y + Math.sign(c.ty - c.y);
-      if (spNearHole(nx, ny)){   // steer around the hole's safe zone
-        if (!spNearHole(c.x + Math.sign(c.tx - c.x), c.y)) ny = c.y; else if (!spNearHole(c.x, c.y + Math.sign(c.ty - c.y))) nx = c.x; else { nx = c.x; ny = c.y; c.tx = randInt(1, GRID_W - 2); c.ty = randInt(1, GRID_H - 2); }
+      const nearH = (x, y) => Math.max(Math.abs(x - game.holeX), Math.abs(y - game.holeY)) <= 3;   // v6.56: it keeps 2 squares clear around the hole's safe zone (no camping by the hole)
+      if (nearH(nx, ny)){   // steer around it
+        if (!nearH(c.x + Math.sign(c.tx - c.x), c.y)) ny = c.y; else if (!nearH(c.x, c.y + Math.sign(c.ty - c.y))) nx = c.x; else { nx = c.x; ny = c.y; c.tx = randInt(1, GRID_W - 2); c.ty = randInt(1, GRID_H - 2); }
+      }
+      if (nearH(c.x, c.y) && nearH(nx, ny)){   // already too close: drift straight away from the hole
+        nx = Math.max(1, Math.min(GRID_W - 2, c.x + (Math.sign(c.x - game.holeX) || 1)));
+        ny = Math.max(1, Math.min(GRID_H - 2, c.y + (Math.sign(c.y - game.holeY) || 1)));
+        c.tx = randInt(1, GRID_W - 2); c.ty = randInt(1, GRID_H - 2);
       }
       c.x = nx; c.y = ny;
     }
     if (sp.cloudSay > 0) sp.cloudSay--;
     if (sp.cloudInv > 0) sp.cloudInv--;
     const underRain = game.playerY === c.y && Math.abs(game.playerX - c.x) <= 1;
-    const safeSpot = inSanctuary() || spNearHole(game.playerX, game.playerY);
+    const safeSpot0 = inSanctuary() || spNearHole(game.playerX, game.playerY);
+    if (safeSpot0) sp.leftSafeT = 2 * 60; else if (sp.leftSafeT > 0) sp.leftSafeT--;   // v6.56: 2 s of grace after you step away from the hole
+    const safeSpot = safeSpot0 || sp.leftSafeT > 0;
     if (underRain && cupcakeMode <= 0 && sp.cloudInv <= 0 && !safeSpot && !scared){
       // v3.39b: outside cupcake mode it washes a stick out of your hands, or costs a life if you have none
       sp.cloudInv = 4 * 60; sp.cloudSay = 150;
@@ -2593,11 +3267,11 @@
     for (const p of sp.prints){
       const a = Math.min(1, p.life / 60) * (p.got ? 0.4 : 1), cx = p.x * TILE + TILE / 2, cy = p.y * TILE + TILE / 2 + (p.off || 0);
       // a glowing horseshoe print: toe points the way the unicorn ran, heel open behind
-      ctx.save(); ctx.translate(cx, cy); if (p.dir < 0) ctx.scale(-1, 1);
+      ctx.save(); ctx.translate(cx, cy); if (p.dir < 0) ctx.scale(-1, 1); ctx.scale(0.75, 0.75);   // v6.57: a bit smaller
       ctx.globalAlpha = a * 0.35; ctx.fillStyle = "#bfe9ff"; ctx.beginPath(); ctx.ellipse(0, 0, 8, 6, 0, 0, Math.PI * 2); ctx.fill();   // soft glow pool
       ctx.globalAlpha = a; ctx.shadowColor = "#bfe9ff"; ctx.shadowBlur = 6; ctx.strokeStyle = "rgba(230,248,255,0.95)"; ctx.lineWidth = 2.2; ctx.lineCap = "round";
       ctx.beginPath(); ctx.ellipse(0, 0, 4.6, 4, 0, -Math.PI * 0.72, Math.PI * 0.72); ctx.stroke(); ctx.restore();
-      if (!p.got) spDrawStar(cx + (p.dir < 0 ? -7 : 7), cy - 6, 2.2 + Math.sin(time * 6 + p.x) * 0.8, a * 0.95);
+      if (!p.got) spDrawStar(cx + (p.dir < 0 ? -5.5 : 5.5), cy - 4.5, 1.8 + Math.sin(time * 6 + p.x) * 0.6, a * 0.95);
     }
     for (const s of game.sticks){ if (s.pull > 0){ s.pull--;
       spDrawStar(s.x * TILE + TILE / 2 + Math.cos(s.pull) * 6, s.y * TILE + TILE / 2 + Math.sin(s.pull) * 6, 2.5, s.pull / 12, "#ffd6f0"); } }
@@ -2692,7 +3366,7 @@
       ctx.translate(ux, uy); if (u.dir < 0) ctx.scale(-1, 1);
       if (u.landed && u.landT === undefined) u.landT = u.t;
       const wingOpen = !u.landed ? 1 : Math.max(0.15, 1 - (u.t - u.landT) / 30);   // v3.46: strong flaps in flight, a slow majestic sway once it lands
-      drawUnicornV2(ctx, 0, 0, UNI_SCALE, u.t / 60, wingOpen);   // v6.50: the glowed-up unicorn, closer to horse size
+      drawUnicornV3(ctx, 0, 0, UNI_SCALE, u.t / 60, wingOpen);   // v6.57: the new horse head and neck   // v6.50: the glowed-up unicorn, closer to horse size
       ctx.restore();
     }
     spDrawCloud();
@@ -7153,7 +7827,22 @@
  X.restore();
 }
 
+const SN_REAL_HORSE = true;   // v6.59: the Snake Stick horses use the new realistic horse (side view)
 function snHorse(x,y,s,t,o){
+ if (SN_REAL_HORSE){
+   const X = ctx; X.save(); X.translate(x, y); X.scale(s, s);
+   const rear = o.gait === 'rear' ? (o.rearK != null ? o.rearK : Math.min(1, 0.5 + 0.5 * Math.sin(t * 2.2))) : 0;
+   if (rear){ X.translate(-14, 0); X.rotate(-0.55 * rear); X.translate(14, 0); }
+   try { drawRealHorse(X, 0, 0, 0.38, t, { coat: o.coat, gait: o.gait }); } catch(_){}
+   if (o.rider){   // bridle and reins (the rider is drawn by the board, or here for the Preview)
+     X.lineCap = 'round'; X.strokeStyle = '#3a1f0c'; X.lineWidth = 0.7;
+     X.beginPath(); X.moveTo(28.5, -34); X.quadraticCurveTo(14, -44, 3, -41); X.stroke();
+     X.fillStyle = '#c9c9c9'; X.beginPath(); X.arc(28.6, -34, 0.9, 0, SN_TAU); X.fill();
+     if(o.rider!=='saddle'){X.save();X.translate(0,3);X.strokeStyle='#f6f6f6';X.lineWidth=2;X.beginPath();X.arc(-1,-60,5,0,SN_TAU);X.moveTo(-1,-55);X.lineTo(-2,-43);X.moveTo(-2,-43);X.lineTo(4,-37);X.lineTo(3,-30);X.moveTo(-1,-51);X.lineTo(4,-45);X.lineTo(3,-41);X.moveTo(-1,-51);X.lineTo(-7,-49);X.lineTo(-9,-55+Math.sin(t*8)*2);X.stroke();
+   X.save();X.translate(-1,-63.4);snDrawHat();X.restore();X.restore();}
+   }
+   X.restore(); return;
+ }
  const X = ctx;
  X.save();X.translate(x,y);X.scale(s,s);X.translate(0,-6);X.lineCap='round';X.lineJoin='round';
  const GY=6;
@@ -22380,7 +23069,9 @@ function sfxMonsterVictoryStreak(){
   }
 
   function spawnTreeNow(){
-    const p = randomEmptyTile();
+    // v6.58: the tree is taller and wider than a square, so keep it off the edges (fully on the board)
+    let p = randomEmptyTile();
+    for (let k = 0; k < 80 && (p.x < 1 || p.x > GRID_W - 2 || p.y < 2 || p.y > GRID_H - 2); k++) p = randomEmptyTile();
     game.treeX = p.x;
     game.treeY = p.y;
     game.treeActive = true;
@@ -22975,6 +23666,8 @@ function sfxMonsterVictoryStreak(){
         bands.forEach((c, i) => { X.save(); X.globalAlpha = 0.85; neon(() => { X.arc(320, 380, 230 - i * 16, Math.PI, 0); }, c, 7); X.restore(); });
         seed = 600; for (let i = 0; i < 26; i++){ const sx = R(40, 600), sy = R(40, 470), tw = Math.max(0, Math.sin(t * R(2, 5) + i));
           X.fillStyle = 'rgba(255,240,255,' + tw + ')'; X.save(); X.translate(sx, sy); X.rotate(t + i); X.fillRect(-1, -6, 2, 12); X.fillRect(-6, -1, 12, 2); X.restore(); }
+        // v6.59: the Starlight Unicorn gallops across the bottom of the slide
+        { const ux = -160 + (p / SLIDE) * 960; try { drawUnicornV3(X, ux, 505, 0.62, t, 0); } catch(_){} }
         const walk = Math.min(1, p / 3.2), px = 70 + walk * 250, st = walk < 1 ? Math.sin(p * 12) : 0;
         if (p < 3.4){
           figure(px, 230, 26, '#ffffff', { lLeg:[110 + st * 22, 100], rLeg:[70 - st * 22, 80], lArm:[-140 + st * 20, -170], rArm:[-40 - st * 20, -10] });
