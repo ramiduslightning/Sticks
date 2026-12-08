@@ -1018,7 +1018,7 @@
 
       <div class="headerBlock">
         <div class="title">
-          <div>STICKS <span class="badge">v6.59</span></div>
+          <div>STICKS <span class="badge">v6.61</span></div>
           <div class="titleBtns">
             <button id="btnSkipLevel" class="btn-mini" aria-label="Skip to Level" title="Skip to Level" style="background:linear-gradient(180deg,#3aa7ff,#2d8ccc); color:#fff;">Level</button>
             <button class="btn-info btn-mini" id="btnInfo" title="How to Play">Info</button>
@@ -2769,11 +2769,11 @@
     const leg = (jx, jy, ph, front, far, sock) => {
       const a = Math.sin(g + ph), k = Math.max(0, Math.sin(g + ph + 1.1));
       let up = front ? 0.55 * a : 0.42 * a - 0.38;             // v6.50: hind gaskin slopes back from the stifle, like a real horse
-      if (GA === 'rear'){ if (front){ up = 1.05 + 0.15 * Math.sin(t * 6 + ph); low = up - 1.7; } else { up = -0.05; low = 0.3; } }
-      else if (!g){ up = front ? 0.05 : -0.3; low = front ? 0 : 0.25; }
+      if (GA === 'rear') up = front ? 1.05 + 0.15 * Math.sin(t * 6 + ph) : -0.05; else if (!g) up = front ? 0.05 : -0.3;   // rearing / standing still
       const L1 = front ? 25 : 27, L2 = front ? 24 : 24, L3 = 9;   // v6.54: longer, more horse-like legs
       const kx = jx + Math.sin(up) * L1, ky = jy + Math.cos(up) * L1;                 // knee / hock
       let low = front ? up - k * 1.35 : up + 0.5 + k * 0.7;                              // v6.50: hind cannon comes forward from the hock, near vertical
+      if (GA === 'rear') low = front ? up - 1.7 : 0.3; else if (!g) low = front ? 0 : 0.25;
       const fx = kx + Math.sin(low) * L2, fy = ky + Math.cos(low) * L2;               // fetlock
       const pa = low + (front ? -0.35 : -0.25) - k * 0.4;                              // pastern
       const hx = fx + Math.sin(pa) * L3, hy = fy + Math.cos(pa) * L3;                 // hoof
@@ -23717,10 +23717,9 @@ function sfxMonsterVictoryStreak(){
         pine(520, 440, 290);
         // drifting fog (a stick hides inside it until you get close)
         const reveal = Math.max(0, Math.min(1, (p - 2.2) * 1.2));
-        stick(300, 330, 34, -0.6, '#ff9f43', 4); stick(395, 255, 30, 0.7, '#4dd0ff', 4);
+        // v6.60: only the stick in your hand (the two loose sticks are gone)
         for (let i = 0; i < 6; i++){ const fx = ((i * 160 + t * 16) % 900) - 130, fy = 250 + (i % 3) * 70, rr = 120 - (i % 2) * 30;
           glow(fx, fy, rr, '#d4ddd8', 0.34); }
-        glow(395, 255, 80, '#d4ddd8', 0.55 * (1 - reveal));      // the fog thins as you walk up to that stick
         // you, walking up to the stick and grabbing it
         const walk = Math.min(1, p / 2.8), px = 150 + walk * 150, st = walk < 1 ? Math.sin(p * 12) : 0;
         const arm = { lLeg:[110 + st * 22, 100], rLeg:[70 - st * 22, 80], lArm:[-140 + st * 18, -170], rArm:[-30, 20] };
@@ -24096,13 +24095,17 @@ function sfxMonsterVictoryStreak(){
         try { drawSpellAmbient(X, W, 520, t); } catch(_){}
         const RA = { x:150, y:430 }, RB = { x:330, y:340 }, jumped = p >= 5.2;
         const castP = p - 4.0, cast = castP < 0 ? 0 : castP < 0.3 ? castP / 0.3 : castP < 1.4 ? 1 : Math.max(0, 1 - (castP - 1.4) / 0.4);
-        { const rr = jumped ? RB : RA, warn = castP > 0 && !jumped ? Math.min(1, castP / 0.8) : 0, pop = jumped ? Math.min(1, (p - 5.2) / 0.3) : 1;
+        // v6.61: make it clear the wizard MOVES the hole (like the game): it crackles, shrinks away, a trail of dust
+        // carries it across, and it opens again in the new spot
+        { const rr = jumped ? RB : RA, warn = castP > 0 && !jumped ? Math.min(1, castP / 0.8) : 0, pop = jumped ? Math.min(1, (p - 5.2) / 0.3) : (castP > 0.9 ? Math.max(0, (1.2 - castP) / 0.3) : 1);
           hole(rr.x, rr.y, 60 * pop, '#ff69ff', 0.25);
           X.save(); X.translate(rr.x, rr.y); X.scale(2.4 * pop, 2.4 * 0.62 * pop); try { drawHoleElectric(X, 0, 0, t, jumped ? Math.max(0, 1 - (p - 5.2) / 1.0) : warn); } catch(_){} X.restore(); }
         [A, B].forEach((o, i) => { X.save(); X.translate(o.x, o.y); X.scale(3.2, 3.2 * 0.5); try { drawSpellPortal(X, 0, 0, 24, t + i * 0.5, [255,79,216], i * 0.4 + 0.13, 0.3, i ? 1.35 : 0.8); } catch(_){} X.restore(); });
         let wOrb = null;
         { const wy = 400 + Math.sin(t * 1.4) * 4, WS = 3.0; X.save(); X.translate(560, wy); X.scale(-WS, WS); try { const o = drawWizardStick(X, 0, 0, t, cast, 1); wOrb = { x: 560 - o.orbX * WS, y: wy + o.orbY * WS }; } catch(_){} X.restore(); }
         if (wOrb && castP > 0.3 && castP < 1.3){ try { drawPixieDust(X, wOrb.x, wOrb.y, RB.x, RB.y, Math.min(1, (castP - 0.3) / 0.5), t, castP > 1.0 ? Math.max(0, 1 - (castP - 1.0) / 0.3) : 1); } catch(_){} }
+        if (p > 5.0 && p < 5.6){ try { drawPixieDust(X, RA.x, RA.y, RB.x, RB.y, Math.min(1, (p - 5.0) / 0.3), t, Math.max(0, 1 - (p - 5.3) / 0.3)); } catch(_){} }
+        if (p > 5.2 && p < 6.6) text('THE HOLE MOVED!', 320, 120, 34, '#ff4fd8', { spacing:2, alpha: Math.min(1, (p - 5.2) * 4, (6.6 - p) * 3) });
         let fx, fy, sc = 1, rot = 0, vis = true;
         if (p < 1.6){ const w = p / 1.6; fx = 60 + w * (A.x - 60); fy = A.y; }
         else if (p < 2.3){ const k = (p - 1.6) / 0.7; fx = A.x; fy = A.y + k * 10; sc = 1 - k; rot = k * 6; }
@@ -24210,14 +24213,14 @@ function sfxMonsterVictoryStreak(){
         const drop = p < 2.2 ? p / 2.2 : (p < 3.2 ? 1 : Math.max(0, 1 - (p - 3.2) / 2)), sx = 380, sy = 40 + drop * 240;
         neon(() => { X.moveTo(sx, 0); X.lineTo(sx, sy - 40); }, 'rgba(230,230,255,0.7)', 1.2);
         // v4.34: the real black widow (game art). She drops head-first on her line, belly showing the hourglass,
-        // flips over to snatch the stick, then flips back as she climbs away. Two juvenile widows crawl the corner webs.
+        // snatches the stick and climbs away (v6.61: no flipping, like the game). Two juvenile widows crawl the corner webs.
         { const mc = ctx; ctx = X;
           try {
             [[60 + (p * 18) % 120, 70 + Math.sin(t) * 6, 0.9, 0.4], [600 - (p * 14) % 110, 80 + Math.cos(t * 0.8) * 8, 0.8, -0.5]].forEach((b, i) => {
               X.save(); X.translate(b[0], b[1]); X.rotate(Math.PI / 2 + b[3]); X.scale(2.6, 2.6); drawSpiderArt(t * 1.2 + i, "baby"); X.restore(); });
             const f0 = p < 1.4 ? 0 : p < 2.2 ? (p - 1.4) / 0.8 : p < 3.2 ? 1 : p < 4.0 ? 1 - (p - 3.2) / 0.8 : 0, f = f0 * f0 * (3 - 2 * f0);
-            X.save(); X.translate(sx, sy - 8 - Math.sin(f * Math.PI) * 8); X.rotate(Math.PI + Math.sin(f * Math.PI) * 0.3); X.scale(5.2, 5.2);
-            drawSpiderArt(t * 0.8, "momma", null, { roll: f, curl: Math.sin(f * Math.PI), walk: 0.35 }); X.restore();
+            X.save(); X.translate(sx, sy - 8); X.rotate(Math.PI); X.scale(5.2, 5.2);   // v6.61: no flip (she doesn't in the game): belly and hourglass toward you, like on the board
+            drawSpiderArt(t * 0.8, "momma", "belly", { walk: 0.35 }); X.restore();
           } catch(_){} finally { ctx = mc; } }
         const stolen = p >= 2.2;
         figure(240, 230, 26, '#ffffff', { lArm:[-140, -170], rArm: stolen ? [-60, -100] : [-10, 20], lLeg:[112, 100], rLeg:[68, 82] });
