@@ -1018,7 +1018,7 @@
 
       <div class="headerBlock">
         <div class="title">
-          <div>STICKS <span class="badge">v6.64</span></div>
+          <div>STICKS <span class="badge">v6.65</span></div>
           <div class="titleBtns">
             <button id="btnSkipLevel" class="btn-mini" aria-label="Skip to Level" title="Skip to Level" style="background:linear-gradient(180deg,#3aa7ff,#2d8ccc); color:#fff;">Level</button>
             <button class="btn-info btn-mini" id="btnInfo" title="How to Play">Info</button>
@@ -23240,7 +23240,8 @@ function sfxMonsterVictoryStreak(){
   function spawnTreeNow(){
     // v6.58: the tree is taller and wider than a square, so keep it off the edges (fully on the board)
     let p = randomEmptyTile();
-    for (let k = 0; k < 80 && (p.x < 1 || p.x > GRID_W - 2 || p.y < 2 || p.y > GRID_H - 2); k++) p = randomEmptyTile();
+    const onStar = (q) => (typeof starGridTiles !== "undefined") && starGridTiles.some(st => st.x === q.x && st.y === q.y);   // v6.65: the stars keep their own squares too
+    for (let k = 0; k < 120 && (p.x < 1 || p.x > GRID_W - 2 || p.y < 2 || p.y > GRID_H - 2 || onStar(p)); k++) p = randomEmptyTile();
     game.treeX = p.x;
     game.treeY = p.y;
     game.treeActive = true;
@@ -28817,7 +28818,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     "sally": "Let's not get abducted, okay?",
     "sick": "Is that a UFO or a fever dream?",
     "super": "Night patrol, engage!",
-    "dip": "Is that the moon? It's moving!",
+    "dip": "Do I need my sunglasses at night?",
     "law": "That UFO better have a license.",
     "jogger": "Night jog under the stars!",
     "mystic": "The stars told me you'd come.",
