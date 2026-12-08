@@ -1018,7 +1018,7 @@
 
       <div class="headerBlock">
         <div class="title">
-          <div>STICKS <span class="badge">v6.63</span></div>
+          <div>STICKS <span class="badge">v6.64</span></div>
           <div class="titleBtns">
             <button id="btnSkipLevel" class="btn-mini" aria-label="Skip to Level" title="Skip to Level" style="background:linear-gradient(180deg,#3aa7ff,#2d8ccc); color:#fff;">Level</button>
             <button class="btn-info btn-mini" id="btnInfo" title="How to Play">Info</button>
@@ -22356,6 +22356,11 @@ function sfxMonsterVictoryStreak(){
   }
   // v2.43: the world also stays frozen while the Quick tutorial or the how-to card is open. Before,
   // the level intro timed out behind the tutorial and hazards, the UFO and the Mystery Tree ran on.
+  // v6.64: a Stick Monster battle is its own moment. While the battle pop-up is open, and for 2 s after the
+  // roll, the world holds still: the grumpy cloud, ghosts, snakes, birds and every other threat wait.
+  function monsterFreezesGame(){
+    return !!game.pendingMonster || performance.now() < (game.monsterCalmUntil || 0);
+  }
   function tutorialFreezesGame(){
     return !!((ui.tutorialOverlay && ui.tutorialOverlay.classList.contains('show')) ||
               (ui.quickHowtoOverlay && ui.quickHowtoOverlay.classList.contains('show')));
@@ -25814,6 +25819,7 @@ Clear all sticks to advance — watch out for obstacles.`;
         const pending = game.pendingMonster;
         const index = pending.index;
         game.pendingMonster = null;
+        game.monsterCalmUntil = performance.now() + 2000;   // v6.64: threats stay still a moment after the battle
 
         const roll = randInt(0,5);
         ui.diceFace.textContent = String(roll);
@@ -29236,6 +29242,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
   function talkEndCut(){
     const c = talk.cut; talk.cut = null;
     if (c && !c.small) talk.lastCutEnd = performance.now();   // v4.63: for the zoom-in cooldown
+    if (c && (c.monster || c.kind === "beat" || c.kind === "taunt")) game.monsterCalmUntil = performance.now() + 2000;   // v6.64: a calm beat after the monster's close-up too
     if (c && c.then){ try { c.then(); } catch(e){ console.warn(e); } }
   }
   // Level cleared: on harder levels, zoom in for the win line first, then move on.
@@ -33697,7 +33704,7 @@ ctx.restore();
     // Always update level intro animation
     updateLevelIntro();
     
-    if (!isGameEnded && !introFreezesGame() && !tutorialFreezesGame()) {
+    if (!isGameEnded && !introFreezesGame() && !tutorialFreezesGame() && !monsterFreezesGame()) {
       // update
       updateTreeTimers();
       updateRollButton();
