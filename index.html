@@ -1018,7 +1018,7 @@
 
       <div class="headerBlock">
         <div class="title">
-          <div>STICKS <span class="badge">v6.66</span></div>
+          <div>STICKS <span class="badge">v6.67</span></div>
           <div class="titleBtns">
             <button id="btnSkipLevel" class="btn-mini" aria-label="Skip to Level" title="Skip to Level" style="background:linear-gradient(180deg,#3aa7ff,#2d8ccc); color:#fff;">Level</button>
             <button class="btn-info btn-mini" id="btnInfo" title="How to Play">Info</button>
@@ -1688,6 +1688,19 @@
     rainbows.forEach(rainbow => {
       const inRainbow = game.playerX >= rainbow.x && game.playerX < rainbow.x + rainbow.width &&
                         game.playerY >= rainbow.y && game.playerY < rainbow.y + rainbow.height;
+      // v6.67: hands full? Cupcake power only doubles sticks you pick up AS a cupcake, so with a full load you
+      // just get a little glittery and the rainbow stays put for later.
+      if (inRainbow && cupcakeMode === 0 && !rainbow.hidden && !(rainbow.fade > 0) && theme === "Sparkle Stick" && game.carry.length >= carryCap()){
+        if (!rainbow.fullIn){
+          rainbow.fullIn = true;
+          if (sp) sp.glitterT = 70;
+          logEvent("sparkle", "✨ Hands full! Drop your sticks off, then come back to the rainbow for cupcake power.");
+          setHud("✨ HANDS FULL! COME BACK FOR CUPCAKE POWER");
+          try { [1319, 1568, 1976].forEach((f, k) => setTimeout(() => beep(f, 0.06, "sine", 0.03), k * 70)); } catch(_){}
+        }
+        return;
+      }
+      if (!inRainbow) rainbow.fullIn = false;
       if(inRainbow && cupcakeMode === 0 && !rainbow.hidden && !(rainbow.fade > 0)){
         cupcakeMode = 600; // 10 seconds of CUPCAKE POWER!
         if (theme === "Sparkle Stick") spRainbowUsed(rainbow);   // v3.39: this rainbow fades; a new one appears elsewhere later
@@ -3168,6 +3181,7 @@
       }
     }
     sp.prints = sp.prints.filter(p => p.life > 0);
+    if (sp.glitterT > 0 && sp.glitterT-- % 7 === 0){ try { spawnSparks(game.playerX, game.playerY, 6, false); } catch(_){} }   // v6.67: the hands-full glitter
     // ---- grumpy rain cloud: drifts around, chases cupcakes, rains them out ----
     const c = sp.cloud;
     c.px += (c.x - c.px) * 0.06; c.py += (c.y - c.py) * 0.06;
@@ -3189,8 +3203,17 @@
       let nx = c.x + Math.sign(c.tx - c.x), ny = c.y + Math.sign(c.ty - c.y);
       const nearH = (x, y) => Math.max(Math.abs(x - game.holeX), Math.abs(y - game.holeY)) <= 3;   // v6.56: it keeps 2 squares clear around the hole's safe zone (no camping by the hole)
       if (nearH(nx, ny)){   // steer around it
-        if (!nearH(c.x + Math.sign(c.tx - c.x), c.y)) ny = c.y; else if (!nearH(c.x, c.y + Math.sign(c.ty - c.y))) nx = c.x; else { nx = c.x; ny = c.y; c.tx = randInt(1, GRID_W - 2); c.ty = randInt(1, GRID_H - 2); }
+        // v6.67: a real step around the hole's zone. Before, when the target was straight across the hole, the
+        // "sideways" option was its own square, so it stood still forever.
+        const sx = Math.sign(c.tx - c.x), sy = Math.sign(c.ty - c.y);
+        const side = Math.sign(c.x - game.holeX) || 1, sideY = Math.sign(c.y - game.holeY) || 1;
+        const opts = [[c.x + sx, c.y], [c.x, c.y + sy], sx === 0 ? [c.x + side, c.y] : [c.x, c.y + sideY], sx === 0 ? [c.x + side, c.y + sy] : [c.x + sx, c.y + sideY]];
+        const ok = opts.find(([ox, oy]) => (ox !== c.x || oy !== c.y) && ox >= 1 && oy >= 1 && ox <= GRID_W - 2 && oy <= GRID_H - 2 && !nearH(ox, oy));
+        if (ok){ nx = ok[0]; ny = ok[1]; }
+        else { nx = c.x; ny = c.y; c.tx = randInt(1, GRID_W - 2); c.ty = randInt(1, GRID_H - 2); }
       }
+      if (nx === c.x && ny === c.y && (c.x !== c.tx || c.y !== c.ty) && (c.stuck = (c.stuck | 0) + 1) > 2){ c.tx = randInt(1, GRID_W - 2); c.ty = randInt(1, GRID_H - 2); c.stuck = 0; }   // never parks: a new goal if it can't move
+      else if (nx !== c.x || ny !== c.y) c.stuck = 0;
       if (nearH(c.x, c.y) && nearH(nx, ny)){   // already too close: drift straight away from the hole
         nx = Math.max(1, Math.min(GRID_W - 2, c.x + (Math.sign(c.x - game.holeX) || 1)));
         ny = Math.max(1, Math.min(GRID_H - 2, c.y + (Math.sign(c.y - game.holeY) || 1)));
