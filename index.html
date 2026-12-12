@@ -1018,7 +1018,7 @@
 
       <div class="headerBlock">
         <div class="title">
-          <div>STICKS <span class="badge">v6.75</span></div>
+          <div>STICKS <span class="badge">v6.76</span></div>
           <div class="titleBtns">
             <button id="btnSkipLevel" class="btn-mini" aria-label="Skip to Level" title="Skip to Level" style="background:linear-gradient(180deg,#3aa7ff,#2d8ccc); color:#fff;">Level</button>
             <button class="btn-info btn-mini" id="btnInfo" title="How to Play">Info</button>
@@ -1705,6 +1705,7 @@
         cupcakeMode = 600; // 10 seconds of CUPCAKE POWER!
         if (theme === "Sparkle Stick") spRainbowUsed(rainbow);   // v3.39: this rainbow fades; a new one appears elsewhere later
         logEvent("sparkle", "🧁 CUPCAKE POWER! All sticks worth 2× for 10 seconds!");
+        cupcakeSay();   // v6.76: your stick reacts to being a cupcake
         // No top HUD/banner here — the Activity panel already tells the player what's happening.
         try{ flowerRainParticles = []; }catch(_){}
         // Sweet magical sound (single sweep to avoid stutter on some systems)
@@ -21633,6 +21634,117 @@ async function playBgTrack(fromStart=false){
     playSnakeBiteSfx();
   }
 
+  // v6.76 NEON CUPCAKE: replaces the 🧁 emoji. A pink paper cup with a lavender frosting swirl and stick arms and legs;
+  // your stick's own head sits in the frosting (opt.head draws it), and the candle in its hand is the timer (life 1 -> 0).
+function drawNeonCupcake(P, x, y, s, t, skin, life, opt){
+  opt = opt || {};
+  const T = Math.PI * 2, bob = Math.sin(t * 5) * 0.8;
+  P.save(); P.translate(x, y + bob); P.scale(s, s); P.lineCap = "round"; P.lineJoin = "round";
+  // lavender glow
+  let g = P.createRadialGradient(0, -2, 2, 0, -2, 17); g.addColorStop(0, "rgba(200,150,255,0.45)"); g.addColorStop(1, "rgba(200,150,255,0)");
+  P.fillStyle = g; P.beginPath(); P.arc(0, -2, 17, 0, T); P.fill();
+  // stick legs + arms (white neon, behind the cup)
+  const sw = Math.sin(t * 6);
+  P.save(); P.shadowColor = "rgba(255,255,255,0.9)"; P.shadowBlur = 3; P.strokeStyle = "#ffffff"; P.lineWidth = 1.7;
+  P.beginPath(); P.moveTo(-2.5, 7); P.lineTo(-4.5 - sw * 0.6, 13); P.moveTo(2.5, 7); P.lineTo(4.5 - sw * 0.6, 13);   // legs
+  P.moveTo(-6.8, 1.5); P.lineTo(-11.5, -1.5 + sw * 1.2); P.moveTo(6.8, 1.5); P.lineTo(11.5, -1.5 - sw * 1.2); P.stroke();   // arms out, waving
+  P.restore();
+  // the paper cup: pleated, pink/lavender stripes
+  P.save(); P.beginPath(); P.moveTo(-7.4, 0); P.lineTo(7.4, 0); P.lineTo(5.6, 8); P.lineTo(-5.6, 8); P.closePath(); P.clip();
+  g = P.createLinearGradient(-7, 0, 7, 0); g.addColorStop(0, "#d86fb0"); g.addColorStop(0.5, "#ff9fd6"); g.addColorStop(1, "#c15aa0"); P.fillStyle = g; P.fillRect(-8, 0, 16, 8);
+  for (let i = -6; i <= 6; i += 2){ P.fillStyle = "rgba(255,255,255,0.28)"; P.beginPath(); P.moveTo(i - 0.35, 0); P.lineTo(i + 0.35, 0); P.lineTo(i * 0.76 + 0.3, 8); P.lineTo(i * 0.76 - 0.3, 8); P.closePath(); P.fill(); }
+  P.restore();
+  P.strokeStyle = "rgba(120,30,90,0.55)"; P.lineWidth = 0.5; P.beginPath(); P.moveTo(-7.4, 0); P.lineTo(7.4, 0); P.lineTo(5.6, 8); P.lineTo(-5.6, 8); P.closePath(); P.stroke();
+  // frosting swirl: three soft tiers of lavender
+  const tier = (cy, rx, ry, c1, c2) => { const gg = P.createLinearGradient(0, cy - ry, 0, cy + ry); gg.addColorStop(0, c1); gg.addColorStop(1, c2);
+    P.fillStyle = gg; P.beginPath(); P.ellipse(0, cy, rx, ry, 0, 0, T); P.fill(); };
+  // wavy bottom rim
+  P.fillStyle = "#c9a7ff"; P.beginPath(); P.moveTo(-8.4, 0.4);
+  for (let i = 0; i <= 8; i++){ const xx = -8.4 + i * 2.1; P.quadraticCurveTo(xx - 1.05, 2.4, xx, 0.6); } P.lineTo(8.4, -2); P.lineTo(-8.4, -2); P.closePath(); P.fill();
+  tier(-1.8, 8.2, 3.4, "#f1e4ff", "#c4a2ff");
+  if (opt.head){ opt.head(P); tier(-4.6, 6.6, 2.6, "#f6ecff", "#cdb0ff"); }   // the stick's own head sits IN the frosting
+  else { tier(-5.4, 6.4, 3.0, "#f6ecff", "#cdb0ff");
+  tier(-8.4, 4.2, 2.4, "#fbf5ff", "#d6bdff"); }
+  // swirl lines
+  P.strokeStyle = "rgba(150,110,220,0.45)"; P.lineWidth = 0.4;
+  P.beginPath(); P.ellipse(0, -3.6, 7.2, 1.6, 0, 0.15, Math.PI - 0.15); if (!opt.head){ P.moveTo(5.3, -7); P.ellipse(0, -7, 5.3, 1.3, 0, 0.15, Math.PI - 0.15); } P.stroke();
+  // sprinkles
+  const sp = [[-5,-2.5,"#ff6fae",0.6],[3.6,-1.4,"#5fd4ff",-0.5],[-1.6,-6.4,"#ffd84a",0.2],[4.4,-5.6,"#7dff9a",1.1],[-4.2,-5,"#5fd4ff",-0.9],[1.4,-9,"#ff6fae",0.8],[6,-2.8,"#ffd84a",0.3],[-6.6,-1,"#7dff9a",-0.3]];
+  sp.filter(q => !opt.head || q[1] > -6.2).forEach(([sx, sy, c, r]) => { P.save(); P.translate(sx, sy); P.rotate(r); P.fillStyle = c; P.fillRect(-0.7, -0.22, 1.4, 0.44); P.restore(); });
+  // the stick's face on the frosting
+  if (!opt.noFace){ P.save(); P.strokeStyle = "#3a2366"; P.fillStyle = "#3a2366"; P.lineWidth = 0.6;
+  if (skin === "robot"){ P.fillStyle = `rgba(255,${60 + 40 * Math.sin(t * 6)|0},60,1)`; P.shadowColor = "#ff3030"; P.shadowBlur = 3; P.fillRect(-3, -4.6, 1.8, 1.3); P.fillRect(1.2, -4.6, 1.8, 1.3); P.shadowBlur = 0;
+    P.strokeStyle = "#3a2366"; P.beginPath(); P.moveTo(-1.6, -1.6); P.lineTo(1.6, -1.6); P.stroke(); }
+  else if (skin === "rick"){ P.beginPath(); P.arc(-2, -4, 0.55, 0, T); P.arc(2, -4, 0.55, 0, T); P.fill();
+    P.fillStyle = "#3a2366"; P.beginPath(); P.moveTo(-2.6, -2.4); P.quadraticCurveTo(0, -2.6, 2.6, -2.4); P.quadraticCurveTo(0, 0.6, -2.6, -2.4); P.fill();   // his big grin
+    P.fillStyle = "#ffffff"; P.fillRect(-1.8, -2.45, 3.6, 0.55); }
+  else { P.beginPath(); P.arc(-1.9, -4, 0.55, 0, T); P.arc(1.9, -4, 0.55, 0, T); P.fill(); P.beginPath(); P.arc(0, -2.6, 1.5, 0.2 * Math.PI, 0.8 * Math.PI); P.stroke(); }
+  P.restore(); }
+  // what sticks out of the top: Rick's spikes / Robo's antenna
+  if (!opt.noFace){ P.save(); P.shadowColor = "rgba(255,255,255,0.9)"; P.shadowBlur = 3; P.strokeStyle = "#ffffff"; P.lineWidth = 1.4;
+  if (skin === "rick"){ const hw = Math.sin(t * 4) * 0.8; P.beginPath(); P.moveTo(-3.2, -9); P.lineTo(-4.4, -12.4 - hw); P.moveTo(-1.8, -10); P.lineTo(-2.4, -13.6 + hw); P.moveTo(3.2, -9); P.lineTo(4.6, -12.2 - hw); P.stroke(); }
+  if (skin === "robot"){ P.beginPath(); P.moveTo(3.4, -9.4); P.lineTo(5, -13.4); P.stroke(); P.fillStyle = "#ff3a3a"; P.shadowColor = "#ff3030"; P.beginPath(); P.arc(5, -13.8, 0.9, 0, T); P.fill(); }
+  P.restore(); }
+  // the candle: a striped candle whose height IS the timer
+  const ch = 1.2 + 6.4 * Math.max(0, life), cx = opt.candleHand ? 11.6 : 0, cyTop = (opt.candleHand ? -1.8 - Math.sin(t * 6) * 1.2 : -10.4) - ch;
+  if (opt.noTop) { P.restore(); return; }
+  P.fillStyle = "#fff6fb"; P.fillRect(cx - 0.75, cyTop, 1.5, ch);
+  P.save(); P.beginPath(); P.rect(cx - 0.75, cyTop, 1.5, ch); P.clip(); P.strokeStyle = "#ff6fae"; P.lineWidth = 0.45;
+  for (let k = -2; k < 10; k++){ P.beginPath(); P.moveTo(cx - 1, cyTop + k * 1.3); P.lineTo(cx + 1, cyTop + k * 1.3 - 0.9); P.stroke(); } P.restore();
+  P.strokeStyle = "#5a4a40"; P.lineWidth = 0.3; P.beginPath(); P.moveTo(cx, cyTop); P.lineTo(cx, cyTop - 0.7); P.stroke();
+  const fl = 1 + 0.15 * Math.sin(t * 17) + 0.1 * Math.sin(t * 29), low = life < 0.25 ? (Math.sin(t * 22) > 0 ? 0.55 : 1) : 1;
+  P.save(); P.globalAlpha = low; g = P.createRadialGradient(cx, cyTop - 1.8, 0, cx, cyTop - 1.8, 3.2); g.addColorStop(0, "rgba(255,220,120,0.65)"); g.addColorStop(1, "rgba(255,220,120,0)");
+  P.fillStyle = g; P.beginPath(); P.arc(cx, cyTop - 1.8, 3.2, 0, T); P.fill();
+  P.fillStyle = "#ffb43a"; P.beginPath(); P.moveTo(cx, cyTop - 0.4); P.quadraticCurveTo(cx + 1 * fl, cyTop - 1.6, cx, cyTop - 3.4 * fl); P.quadraticCurveTo(cx - 1 * fl, cyTop - 1.6, cx, cyTop - 0.4); P.fill();
+  P.fillStyle = "#fff3c4"; P.beginPath(); P.moveTo(cx, cyTop - 0.6); P.quadraticCurveTo(cx + 0.45, cyTop - 1.4, cx, cyTop - 2.3 * fl); P.quadraticCurveTo(cx - 0.45, cyTop - 1.4, cx, cyTop - 0.6); P.fill();
+  P.restore();
+  P.restore();
+}
+
+  const CUPCAKE_NECK = { rick: -1, robot: -3, twin: -3.2, classic: -1, angel: -1, law: -1, rock: -1, stinky: 6.8 };
+  const cupHead = { cv: null, Q: 3 };
+  function cupcakeDrawHead(P){
+    // draw your stick the normal way into a small hidden canvas, then keep only what's above its neck
+    const Q = cupHead.Q, S = TILE * 3;
+    if (!cupHead.cv){ cupHead.cv = document.createElement("canvas"); }
+    const oc = cupHead.cv; if (oc.width !== S * Q){ oc.width = oc.height = S * Q; }
+    const o = oc.getContext("2d"); o.setTransform(1, 0, 0, 1, 0, 0); o.clearRect(0, 0, oc.width, oc.height);
+    o.setTransform(Q, 0, 0, Q, Q * (S / 2 - TILE / 2), Q * (S / 2 - TILE / 2));
+    const main = ctx, sv = { x: game.playerX, y: game.playerY, c: game.carry, cm: cupcakeMode, f: fxNoSmooth };
+    try { ctx = o; fxNoSmooth = true; cupcakeMode = 0; game.playerX = 0; game.playerY = 0; game.carry = []; drawPlayer(); }
+    catch(_){}
+    finally { ctx = main; game.playerX = sv.x; game.playerY = sv.y; game.carry = sv.c; cupcakeMode = sv.cm; fxNoSmooth = sv.f; }
+    const sk = game.playerSkin || "classic", ey = (DARK_TWIN_EYES[sk] || DARK_TWIN_EYES.classic)[0][1];
+    const neck = CUPCAKE_NECK[sk] !== undefined ? CUPCAKE_NECK[sk] : ey + 5.3;
+    const k = 1 / (1.45 * Q), ncx = (S / 2) * Q, ncy = (S / 2 + 1.45 * neck) * Q;
+    P.save(); P.beginPath(); P.rect(-40, -60, 80, 60 - 4.2); P.clip();   // just the head, nothing below the neck
+    P.drawImage(oc, -ncx * k, -5.2 - ncy * k, oc.width * k, oc.height * k); P.restore();
+  }
+  // "x2" popping off each stick you grab as a cupcake
+  let cupX2Pops = [];
+  function cupX2Pop(tx, ty){ cupX2Pops.push({ x: tx * TILE + TILE * 0.95, y: ty * TILE + TILE * 0.2, t0: performance.now() }); }   // pops up beside your head, not on it
+  function drawCupX2Pops(){
+    if (!cupX2Pops.length) return; const now = performance.now();
+    cupX2Pops = cupX2Pops.filter(p => now - p.t0 < 1000);
+    cupX2Pops.forEach(p => { const k = (now - p.t0) / 1000, a = k < 0.15 ? k / 0.15 : 1 - Math.max(0, k - 0.5) / 0.5, sc = 0.8 + 0.5 * Math.min(1, k * 4);
+      ctx.save(); ctx.globalAlpha = Math.max(0, a); ctx.translate(p.x, p.y - 10 - k * 26); ctx.scale(sc, sc);
+      ctx.font = "900 15px ui-monospace, Menlo, Consolas, monospace"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.lineWidth = 3.5; ctx.strokeStyle = "#6a2fb0"; ctx.strokeText("x2", 0, 0); ctx.fillStyle = "#ffe6a8"; ctx.shadowColor = "#d9a8ff"; ctx.shadowBlur = 8; ctx.fillText("x2", 0, 0);
+      ctx.restore(); });
+  }
+  // what each stick says when it turns into a cupcake
+  const CUPCAKE_LINES = {
+    classic: "I'm a cupcake! Sweet!", angel: "Heavenly frosting!", alien: "Earth snacks are the best.", robot: "CUPCAKE MODE: ENGAGED.",
+    rex: "Woof!|(translation: please don't eat me)", rick: "A cupcake? Lucky me!", sally: "Okay, this is adorable.", sick: "Sugar? Not on my diet. *cough*",
+    super: "Super... sweet!", dip: "Wait, am I dessert now?", law: "Frosting is illegal. Probably.", jogger: "Great. Cardio AND carbs.",
+    mystic: "I foresaw sprinkles.", rock: "Rock candy, baby.", brick: "Cupcakes? I'm bulking.", lip: "Sweet like my lip gloss.",
+    twin: "We're adorable! || I'm not.", stinky: "Finally, I smell nice.", sarge: "This is NOT regulation.", fish: "I'm a fish cake now."
+  };
+  function cupcakeSay(){
+    try { if (talk.cut || levelIntro.active || talkOverlayOpen()) return;
+      const sk = game.playerSkin || "classic", text = CUPCAKE_LINES[sk] || CUPCAKE_LINES.classic, now = performance.now();
+      talk.bubble = { text, t0: now, dur: /\|/.test(text) ? 5000 : 2600 }; talk.lastAt = now; talkSound(); } catch(_){}
+  }
   function playCupcakePowerSound(){
     try{
       ensureAudio();
@@ -26797,8 +26909,9 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
         if (s.keep.horn){ logEvent("bonus", `🌈 You got the unicorn's rainbow stick (x${s.keep.value})! Rainbows chase away storm clouds, so the grumpy cloud can't rain on you until you deposit it.`); setHud(`🌈 RAINBOW STICK x${s.keep.value}!`); }
       } else game.carry.push({ color:s.color, value:stickValue });
 
-      if(cupcakeMode > 0 && stickValue === 2){
+      if(cupcakeMode > 0 && stickValue === 2 && !s.keep){
         logEvent("sparkle", "🧁 Cupcake power! 2x stick value!");
+        try { cupX2Pop(px, py); } catch(_){}   // v6.76
       }
 
       sfxPickup();
@@ -31441,51 +31554,9 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       const time = Date.now();
       const bounce = Math.sin(time * 0.005) * 2; // Gentle bounce
       
-      // Draw cupcake emoji (with a lavender purple glow for visibility)
-      ctx.font = "32px Arial";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.shadowColor = "#9b6bc0"; // lavender purple glow
-      ctx.shadowBlur = 12;
-      ctx.fillText("🧁", 0, -5 + bounce);
-      ctx.shadowBlur = 0;
-
-      // Stick figure arms + legs (double-stroke for visibility)
-      ctx.lineCap = "round";
-      ctx.shadowBlur = 0;
-
-      const armSwing = Math.sin(time * 0.003) * 0.2;
-
-      // Under-stroke (lavender purple)
-      ctx.strokeStyle = "#9b6bc0";
-      ctx.lineWidth = 5;
-      ctx.beginPath();
-      ctx.moveTo(-8, 0 + bounce);
-      ctx.lineTo(-14, 4 + bounce + armSwing * 3);
-      ctx.moveTo(8, 0 + bounce);
-      ctx.lineTo(14, 4 + bounce - armSwing * 3);
-      // Legs
-      ctx.moveTo(-3, 10 + bounce);
-      ctx.lineTo(-6, 16 + bounce);
-      ctx.moveTo(3, 10 + bounce);
-      ctx.lineTo(6, 16 + bounce);
-      ctx.stroke();
-
-      // Top-stroke (white)
-      ctx.strokeStyle = "#ffffff";
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(-8, 0 + bounce);
-      ctx.lineTo(-14, 4 + bounce + armSwing * 3);
-      ctx.moveTo(8, 0 + bounce);
-      ctx.lineTo(14, 4 + bounce - armSwing * 3);
-      // Legs
-      ctx.moveTo(-3, 10 + bounce);
-      ctx.lineTo(-6, 16 + bounce);
-      ctx.moveTo(3, 10 + bounce);
-      ctx.lineTo(6, 16 + bounce);
-      ctx.stroke();
-// Carry dots for cupcake
+      // v6.76: the neon cupcake suit with your own head in the frosting; the candle in its hand burns down as the timer
+      drawNeonCupcake(ctx, 0, 1.8 + bounce * 0.4, 1, time / 1000, game.playerSkin || "classic", cupcakeMode / 600, { noFace: true, candleHand: true, head: cupcakeDrawHead });
+      // Carry dots for cupcake
       const cap = carryCap();
       const carried = game.carry.length;
       const slots = Math.min(6, cap);
@@ -33497,6 +33568,7 @@ ctx.restore();
   }
 
   function drawSparks(){
+    drawCupX2Pops();   // v6.76
     drawPickupRings();
     if (!game.sparks.length) return;
     ctx.save();
