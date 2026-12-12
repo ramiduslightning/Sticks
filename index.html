@@ -1018,7 +1018,7 @@
 
       <div class="headerBlock">
         <div class="title">
-          <div>STICKS <span class="badge">v6.69</span></div>
+          <div>STICKS <span class="badge">v6.70</span></div>
           <div class="titleBtns">
             <button id="btnSkipLevel" class="btn-mini" aria-label="Skip to Level" title="Skip to Level" style="background:linear-gradient(180deg,#3aa7ff,#2d8ccc); color:#fff;">Level</button>
             <button class="btn-info btn-mini" id="btnInfo" title="How to Play">Info</button>
@@ -29342,12 +29342,23 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       const el = now - rec.t0, A = Math.min(3200, 1900 + pr[0].length * 60), FADE = 250;
       // v4.95: x is the middle of the twins; Sunny's bubble opens out to the LEFT over his head, Grumps' to the RIGHT over his
       const sp = twinSpread || size * 0.6, lx = x - sp, rx = x + sp;
-      ctx.save(); ctx.font = "900 " + size + "px ui-monospace, Menlo, Consolas, monospace";
-      const wOf = (str) => Math.min(maxW, ctx.measureText(str).width) + size * 1.6; ctx.restore();
-      { const a1 = el < FADE ? el / FADE : 1, w = wOf(pr[0]);   // v5.62: the first twin's bubble stays up
-        talkBubbleOne(lx - w / 2 + size * 1.3, tipY, pr[0], size, alpha * a1 * (el > A ? 0.85 : 1), maxW, flipY, lx); }
-      if (el >= A){ const e2 = el - A, a2 = e2 < FADE ? e2 / FADE : 1, w = wOf(pr[1]);
-        talkBubbleOne(rx + w / 2 - size * 1.3, tipY - (size + 10), pr[1], size, alpha * a2, maxW, flipY, rx); }
+      // v6.70: measure with the bubble's own font (this used to measure after the font was reset,
+      // so it thought the bubbles were about half as wide as they really are)
+      const wOf = (str) => { ctx.save(); ctx.font = "900 " + size + "px ui-monospace, Menlo, Consolas, monospace";
+        const m = ctx.measureText(str).width; ctx.restore(); return Math.min(maxW, m) + size * 1.6; };
+      // v6.70: the two bubbles sit side by side with a small gap (left one ends just left of the middle,
+      // right one starts just right of it), so they never overlap. The tails stay on each twin's head.
+      const GAP = Math.max(3, size * 0.25);
+      // Near the edge of the board a bubble gets nudged inward, so work out where the first one really
+      // lands; if the second can't fit beside it, it stacks just above instead.
+      const w1 = wOf(pr[0]), w2 = wOf(pr[1]), H = size * 2.4;
+      const bx1 = Math.max(6, Math.min(CANVAS_W - w1 - 6, x - GAP - w1)), right1 = bx1 + w1;
+      const left2 = Math.max(x + GAP, right1 + GAP), fitsBeside = left2 + w2 <= CANVAS_W - 6;
+      { const a1 = el < FADE ? el / FADE : 1;   // v5.62: the first twin's bubble stays up
+        talkBubbleOne(bx1 + w1 / 2, tipY, pr[0], size, alpha * a1 * (el > A ? 0.85 : 1), maxW, flipY, lx); }
+      if (el >= A){ const e2 = el - A, a2 = e2 < FADE ? e2 / FADE : 1;
+        if (fitsBeside) talkBubbleOne(left2 + w2 / 2, tipY - size * 0.7, pr[1], size, alpha * a2, maxW, flipY, rx);
+        else talkBubbleOne(x + GAP + w2 / 2, tipY - H - 4, pr[1], size, alpha * a2, maxW, flipY, rx); }
       twinSpread = 0;
       return;
     }
