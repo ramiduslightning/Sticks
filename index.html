@@ -1018,7 +1018,7 @@
 
       <div class="headerBlock">
         <div class="title">
-          <div>STICKS <span class="badge">v6.72</span></div>
+          <div>STICKS <span class="badge">v6.74</span></div>
           <div class="titleBtns">
             <button id="btnSkipLevel" class="btn-mini" aria-label="Skip to Level" title="Skip to Level" style="background:linear-gradient(180deg,#3aa7ff,#2d8ccc); color:#fff;">Level</button>
             <button class="btn-info btn-mini" id="btnInfo" title="How to Play">Info</button>
@@ -19722,6 +19722,7 @@ function updateSpiderWebs(){
   // a free ride (if you're carrying sticks it drops you near the hole). Sometimes it goes after a cow
   // instead: the cow is beamed up (MOO!) and the UFO leaves an alien stick where it stood. Cows that are
   // taken are gone for good. Now and then a shooting star lands and leaves a star stick for a few seconds.
+  const NS_ALIEN_LIFE = 20 * 60;   // v6.74: the UFO's x5 stick lasts about 20 seconds
   const NS_ALIEN_VALUE = 5, NS_STAR_VALUE = 3, NS_SKY = 2.6, NS_STAR_MAX = 3;   // NS_SKY: how many tiles above its target the saucer flies
   let ns = null;
   const NS_LINES = ["Ribeye in the sky!", "Holy cow!", "Moo-ving on up!", "Udderly abducted.", "Beam me up, Bessie!",
@@ -19937,8 +19938,8 @@ function updateSpiderWebs(){
           const c = ufo.liftCow; ns.cows = ns.cows.filter(o => o !== c); ufo.liftCow = null;
           let pos = { x: c.x, y: c.y };
           if (isHole(pos.x, pos.y) || isOccupiedByStick(pos.x, pos.y) || (pos.x === game.playerX && pos.y === game.playerY)) pos = randomEmptyTile();
-          game.sticks.push({ x: pos.x, y: pos.y, color: "#9dff6b", cursed: false, bonus: false, rotation: -0.4, keep: { color: "#9dff6b", value: NS_ALIEN_VALUE, alien: true } });
-          logEvent("bonus", `👽 The UFO left an alien stick (x${NS_ALIEN_VALUE}) where the cow was!`);
+          game.sticks.push({ x: pos.x, y: pos.y, color: "#9dff6b", cursed: false, bonus: false, rotation: -0.4, nsLife: NS_ALIEN_LIFE, keep: { color: "#9dff6b", value: NS_ALIEN_VALUE, alien: true } });   // v6.74: it slowly fades if you leave it
+          logEvent("bonus", `👽 The UFO left an alien stick (x${NS_ALIEN_VALUE}) where the cow was! Grab it before it fades.`);
           try { [880, 1175, 1568].forEach((f, k) => setTimeout(() => beep(f, 0.08, "sine", 0.04), k * 80)); } catch(_){}
           spawnSparks(pos.x, pos.y, 18, false);
         }
@@ -19981,7 +19982,8 @@ function updateSpiderWebs(){
       if (ns.shoot.t > 70) ns.shoot = null;
     }
     for (let i = game.sticks.length - 1; i >= 0; i--){ const s = game.sticks[i];
-      if (s.nsLife !== undefined && --s.nsLife <= 0){ game.sticks.splice(i, 1); logEvent("info", "🌠 The star stick faded away."); } }
+      if (s.nsLife !== undefined && --s.nsLife <= 0){ game.sticks.splice(i, 1);
+        logEvent("info", s.keep && s.keep.alien ? "🛸 The alien stick faded away." : "🌠 The star stick faded away."); } }
   }
   // ---- drawing ----
   function nsDrawCow(x, y, s, t, pose, flip){
@@ -20247,6 +20249,9 @@ function updateSpiderWebs(){
       ctx.rotate(-(s.rotation || 0)); ctx.translate(5, -7); ctx.rotate(t * 1.5); ctx.fillStyle = "#fff8d0";
       ctx.beginPath(); for (let i = 0; i < 10; i++){ const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? 1.6 : 4; ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r); } ctx.closePath(); ctx.fill();
     } else {
+      // v6.74: the alien stick dims slowly over its last 6 seconds, then blinks for the final 2
+      if (s.nsLife !== undefined){ const L = s.nsLife;
+        ctx.globalAlpha = L < 120 ? (Math.sin(t * 20) > 0 ? 0.3 : 0.75) : L < 360 ? 0.45 + 0.55 * (L - 120) / 240 : 1; }
       ctx.shadowColor = "#9dff6b"; ctx.shadowBlur = 10 + Math.sin(t * 4) * 5; ctx.strokeStyle = "#9dff6b"; ctx.lineWidth = 3.6;
       ctx.beginPath(); ctx.moveTo(0, -9); ctx.lineTo(0, 9); ctx.stroke(); ctx.shadowBlur = 0;
       ctx.strokeStyle = "rgba(230,255,220,0.8)"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(-0.6, -7); ctx.lineTo(-0.6, 7); ctx.stroke();
@@ -30663,13 +30668,17 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
   // star crown, a halo of soft golden fire. Origin = her feet; ~37 units tall at s=1.
   function drawMoonGoddessFig(P, x, y, s, t, o){
   o = o || {};
+  // v6.73: moonlight-blue look (GODDESS_BLUE = false brings back the all-white one)
+  const BL = (typeof GODDESS_BLUE === "undefined") ? true : GODDESS_BLUE;
+  const NEON = BL ? "#a9d4ff" : "#ffffff", NEONA = BL ? "rgba(176,216,255,0.95)" : "rgba(255,255,255,0.85)", GLOW = BL ? "rgba(80,150,255,0.95)" : "rgba(220,230,255,0.9)", GB = BL ? 6 : 4;
   P.save(); P.translate(x, y); P.scale(s, s); P.lineCap = "round"; P.lineJoin = "round";
   const T = Math.PI * 2, bob = Math.sin(t * 1.6) * 1.2, sway = Math.sin(t * 1.1) * 0.6;
   P.translate(0, bob);
   // aura
   const pul = 0.75 + 0.25 * Math.sin(t * 2.2);
   let g = P.createRadialGradient(0, -16, 2, 0, -16, 30);
-  g.addColorStop(0, `rgba(220,230,255,${0.38 * pul})`); g.addColorStop(0.5, `rgba(170,190,255,${0.16 * pul})`); g.addColorStop(1, "rgba(150,170,255,0)");
+  if (BL){ g.addColorStop(0, `rgba(140,185,255,${0.42 * pul})`); g.addColorStop(0.5, `rgba(80,130,255,${0.2 * pul})`); g.addColorStop(1, "rgba(60,110,255,0)"); }
+  else { g.addColorStop(0, `rgba(220,230,255,${0.38 * pul})`); g.addColorStop(0.5, `rgba(170,190,255,${0.16 * pul})`); g.addColorStop(1, "rgba(150,170,255,0)"); }
   P.fillStyle = g; P.beginPath(); P.arc(0, -16, 30, 0, T); P.fill();
   // halo ring behind the head
   // gold halo of soft fire: a misty glowing ring with little tongues of flame flickering outward from it
@@ -30688,14 +30697,14 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       P.quadraticCurveTo((bx + tx) / 2 - nx * wdt * 0.9, (by + ty) / 2 - ny * wdt * 0.9, bx - nx * wdt, by - ny * wdt); P.closePath(); P.fill(); }
     P.strokeStyle = `rgba(255,240,190,${(0.28 * pul).toFixed(3)})`; P.lineWidth = 0.5; P.beginPath(); P.arc(cx, cy, R, 0, T); P.stroke(); }   // faint bright core
   // long silver hair behind (simple, smooth, flowing to the waist)
-  { const hg = P.createLinearGradient(0, -33, 0, -8); hg.addColorStop(0, "#f4f6ff"); hg.addColorStop(0.6, "#cfd6f2"); hg.addColorStop(1, "rgba(200,208,240,0)");
+  { const hg = P.createLinearGradient(0, -33, 0, -8); hg.addColorStop(0, BL ? "#eaf2ff" : "#f4f6ff"); hg.addColorStop(0.6, BL ? "#a9c0f2" : "#cfd6f2"); hg.addColorStop(1, "rgba(200,208,240,0)");
     P.fillStyle = hg; P.beginPath(); P.moveTo(-5.2, -29);
     P.bezierCurveTo(-8.6, -24, -8.4 + sway, -16, -9.6 + sway, -9); P.quadraticCurveTo(-6, -11, -4.4, -18);
     P.lineTo(4.4, -18); P.quadraticCurveTo(6, -11, 9.6 + sway, -9); P.bezierCurveTo(8.4 + sway, -16, 8.6, -24, 5.2, -29);
     P.quadraticCurveTo(0, -35.2, -5.2, -29); P.closePath(); P.fill(); }
   // her stick body, seen through the sheer gown: spine and two legs, toes pointed (she floats)
   { const lg = Math.sin(t * 1.3) * 0.5;
-    P.save(); P.shadowColor = "rgba(220,230,255,0.9)"; P.shadowBlur = 4; P.strokeStyle = "rgba(255,255,255,0.85)"; P.lineWidth = 1.7;
+    P.save(); P.shadowColor = GLOW; P.shadowBlur = GB; P.strokeStyle = NEONA; P.lineWidth = 1.7;
     P.beginPath(); P.moveTo(0, -20.5); P.lineTo(0, -10.5); P.stroke();                                     // spine
     P.beginPath(); P.moveTo(0, -10.5); P.lineTo(-2.4 + lg, -1.6); P.moveTo(0, -10.5); P.lineTo(2.4 + lg, -1.6); P.stroke();   // straight legs, like every stick figure
     P.restore(); }
@@ -30703,7 +30712,8 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
   { const ug = P.createLinearGradient(0, -14, 0, 1); ug.addColorStop(0, "rgba(30,40,110,0)"); ug.addColorStop(0.5, "rgba(34,44,120,0.38)"); ug.addColorStop(1, "rgba(22,28,90,0.62)");
     P.fillStyle = ug; P.beginPath(); P.moveTo(-3.6, -15); P.bezierCurveTo(-6, -10, -9.6 + sway, -4, -10.4 + sway, 0.6); P.lineTo(10.4 + sway, 0.6); P.bezierCurveTo(9.6 + sway, -4, 6, -10, 3.6, -15); P.closePath(); P.fill(); }
   // gown of light: bell shape from the shoulders, SHEER (her stick body shows through), wavy hem
-  { const gg = P.createLinearGradient(0, -21, 0, 1); gg.addColorStop(0, "rgba(250,251,255,0.62)"); gg.addColorStop(0.45, "rgba(214,222,255,0.38)"); gg.addColorStop(1, "rgba(190,200,255,0.06)");
+  { const gg = P.createLinearGradient(0, -21, 0, 1); if (BL){ gg.addColorStop(0, "rgba(180,212,255,0.62)"); gg.addColorStop(0.45, "rgba(110,150,255,0.40)"); gg.addColorStop(1, "rgba(80,110,235,0.08)"); }
+    else { gg.addColorStop(0, "rgba(250,251,255,0.62)"); gg.addColorStop(0.45, "rgba(214,222,255,0.38)"); gg.addColorStop(1, "rgba(190,200,255,0.06)"); }
     P.fillStyle = gg; P.beginPath(); P.moveTo(-3, -21);
     P.bezierCurveTo(-4, -14, -9 + sway, -6, -11 + sway, 0.5);
     for (let i = 0; i <= 8; i++){ const u = i / 8, xx = -11 + sway + u * 22, yy = 0.5 + Math.sin(u * 9 + t * 2.4) * 0.9; P.lineTo(xx, yy); }
@@ -30745,25 +30755,25 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     P.fillStyle = `rgba(255,255,255,${(0.9 * (1 - ph)).toFixed(3)})`; P.beginPath(); P.arc(sx, sy, 0.55 * (1 - ph) + 0.15, 0, T); P.fill(); }
   // arms (stick style): both reach forward, offering
   const reach = o.offer ? 1 : 0.4;
-  P.save(); P.shadowColor = "rgba(220,230,255,0.9)"; P.shadowBlur = 4; P.strokeStyle = "#ffffff"; P.lineWidth = 1.7;
+  P.save(); P.shadowColor = GLOW; P.shadowBlur = GB; P.strokeStyle = NEON; P.lineWidth = 1.7;
   [-1, 1].forEach(sd => { const ex = sd * 6.2, ey = -15.6, hx = sd * (8.6 - reach * 1.2), hy = -16.8 - reach * 1.6;   // elbow out, forearm up toward the stick
     P.beginPath(); P.moveTo(sd * 1.8, -20); P.lineTo(ex, ey); P.lineTo(hx, hy); P.stroke();
-    P.fillStyle = "#ffffff"; P.beginPath(); P.arc(hx, hy, 0.9, 0, T); P.fill();
-    P.strokeStyle = "rgba(255,226,140,0.95)"; P.lineWidth = 0.5; P.beginPath(); P.arc(sd * 7.6, -16.2, 0.9, 0, T); P.stroke(); P.strokeStyle = "#ffffff"; P.lineWidth = 1.7; });   // gold bangle on each forearm
+    P.fillStyle = NEON; P.beginPath(); P.arc(hx, hy, 0.9, 0, T); P.fill();
+    P.strokeStyle = "rgba(255,226,140,0.95)"; P.lineWidth = 0.5; P.beginPath(); P.arc(sd * 7.6, -16.2, 0.9, 0, T); P.stroke(); P.strokeStyle = NEON; P.lineWidth = 1.7; });   // gold bangle on each forearm
   P.restore();
   // neck
   P.beginPath(); P.moveTo(0, -22.5); P.lineTo(0, -20.5); P.stroke();
   // head: the classic stick-figure ring, glowing
-  P.save(); P.shadowColor = "rgba(210,220,255,0.9)"; P.shadowBlur = 6;
-  P.fillStyle = "rgba(235,240,255,0.18)"; P.beginPath(); P.arc(0, -27, 4.8, 0, T); P.fill();
-  P.strokeStyle = "#ffffff"; P.lineWidth = 1.5; P.beginPath(); P.arc(0, -27, 4.8, 0, T); P.stroke(); P.restore();
+  P.save(); P.shadowColor = GLOW; P.shadowBlur = BL ? 8 : 6;
+  P.fillStyle = BL ? "rgba(150,195,255,0.2)" : "rgba(235,240,255,0.18)"; P.beginPath(); P.arc(0, -27, 4.8, 0, T); P.fill();
+  P.strokeStyle = NEON; P.lineWidth = 1.5; P.beginPath(); P.arc(0, -27, 4.8, 0, T); P.stroke(); P.restore();
   // serene closed eyes and a small smile
   P.strokeStyle = "rgba(120,130,190,0.9)"; P.lineWidth = 0.45;
   P.beginPath(); P.arc(-1.7, -27.6, 0.9, 0.15 * Math.PI, 0.85 * Math.PI); P.stroke();
   P.beginPath(); P.arc(1.7, -27.6, 0.9, 0.15 * Math.PI, 0.85 * Math.PI); P.stroke();
   P.beginPath(); P.arc(0, -26.1, 1.3, 0.2 * Math.PI, 0.8 * Math.PI); P.stroke();
   // hair framing the face (two soft locks over the shoulders)
-  P.fillStyle = "rgba(236,240,255,0.9)";
+  P.fillStyle = BL ? "rgba(214,228,255,0.92)" : "rgba(236,240,255,0.9)";
   [-1, 1].forEach(sd => { P.beginPath(); P.moveTo(sd * 3.6, -30.4); P.quadraticCurveTo(sd * 6.4, -27, sd * 5.2 + sway * 0.3, -19.5); P.quadraticCurveTo(sd * 4.2, -24, sd * 3.2, -28.5); P.closePath(); P.fill(); });
   // a moonstone necklace
   P.strokeStyle = "rgba(255,230,160,0.8)"; P.lineWidth = 0.4; P.beginPath(); P.arc(0, -22.2, 2.4, 0.15 * Math.PI, 0.85 * Math.PI); P.stroke();
@@ -30824,7 +30834,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     rock:    [["Thank you... thank you very much.", "Moonlight and a gift? Baby, you're a hit."], ["Uh-huh-huh. Twice now, darlin'."]],
     brick:   [["Thanks! Bet I could bench this moonbeam.", "Gainz from the GODDESS. Let's go!"], ["Double blessing, double reps!"]],
     lip:     [["Darling, it's FABULOUS. Thank you!", "Finally, someone with taste."], ["You again? Love the gown, honey."]],
-    twin:    [["Thank you! || Thank you! || We said it first!", "She likes us! || She likes ME."], ["Again! || Again! || Stop copying me!"]],
+    twin:    [["Thank you! || I said it first.", "She likes us! || She likes ME."], ["Again! || Stop copying me."]],
     stinky:  [["Thanks! ...sorry about the smell.", "Wow, she didn't even plug her nose!"], ["She came back! Even with the smell!"]],
     sarge:   [["Ma'am, yes ma'am! *salutes*", "Gift received. Mission accepted, ma'am."], ["Reporting again, ma'am! *salutes*"]],
     fish:    [["From one royal to another, thank you.", "The sea thanks the moon. Tides and all."], ["The moon and the sea, together again."]]
