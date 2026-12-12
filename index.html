@@ -1018,7 +1018,7 @@
 
       <div class="headerBlock">
         <div class="title">
-          <div>STICKS <span class="badge">v6.67</span></div>
+          <div>STICKS <span class="badge">v6.68</span></div>
           <div class="titleBtns">
             <button id="btnSkipLevel" class="btn-mini" aria-label="Skip to Level" title="Skip to Level" style="background:linear-gradient(180deg,#3aa7ff,#2d8ccc); color:#fff;">Level</button>
             <button class="btn-info btn-mini" id="btnInfo" title="How to Play">Info</button>
@@ -18056,9 +18056,14 @@ function updateSpiderWebs(){
     activeSpeedBoost = sp ? sp.free : 0;
   }
   // which stick leaves your load when you drop one or feed the life tile: plain sticks first, power sticks last
+  // v6.68: which carried stick you put down first. Plain x1 sticks go first, then the
+  // lowest-value special stick, and power sticks last, so your best sticks stay in your hands.
   function carryDropIndex(){
-    for (let i = game.carry.length - 1; i >= 0; i--) if (!(game.carry[i] && game.carry[i].power)) return i;
-    return game.carry.length - 1;
+    const val = st => (st && st.value) || 1;
+    for (let i = game.carry.length - 1; i >= 0; i--){ const st = game.carry[i]; if (st && !st.power && val(st) <= 1) return i; }
+    let best = -1;
+    for (let i = game.carry.length - 1; i >= 0; i--){ const st = game.carry[i]; if (st && !st.power && (best < 0 || val(st) < val(game.carry[best]))) best = i; }
+    return best >= 0 ? best : game.carry.length - 1;
   }
   function pickupSpecialStick(type){
     game.carry.push({ color: POW[type] ? POW[type].hex : "#ffd400", value: POWER_STICK_VALUE, power: type, free: type === "speed" ? 10 : 0 });
@@ -26774,6 +26779,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       if (s.keep){   // v3.13: a dropped special stick comes back with its value
         game.carry.push(Object.assign({}, s.keep));
         if (s.keep.feather) logEvent("bonus", `🦅 Got the golden bundle back (x${s.keep.value})!`);
+        else if (!s.keep.champion && !s.keep.cassette && !s.keep.horn && (s.keep.value || 1) > 1) logEvent("bonus", `Got your x${s.keep.value} stick back!`);   // v6.68
         if (s.keep.champion){ logEvent("bonus", "🏆 You've got the CHAMPION'S STICK (x100)! Drop it in the hole for 100 points, or walk it into a drone or the tank to blow it up!");
           setHud("🏆 CHAMPION'S STICK x100! HOLE = 100 PTS · DRONE/TANK = 💥");
           try { [523, 659, 784, 1047, 1319, 1568].forEach((f, k) => setTimeout(() => beep(f, 0.12, "triangle", 0.06), k * 80)); } catch(e){} }
@@ -26863,10 +26869,15 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
         game.sticks.push({ x:px, y:py, color:st.color, cursed:false, bonus:false, rotation, keep:{ color: st.color, value: st.value || POWER_STICK_VALUE } });
         logEvent("info", `Dropped the ${st.power} stick. Its power is gone, but it's still worth ${st.value || POWER_STICK_VALUE} in the hole.`);
         syncPowers();
+      } else if (st && (st.value || 1) > 1){
+        // v6.68: a special stick keeps its value (and its look) when you put it down. A shooting star
+        // stick stays a glowing x3 star, a cupcake stick stays x2, and you get that value back when you grab it.
+        game.sticks.push({ x:px, y:py, color:st.color, cursed:false, bonus:false, rotation, keep: Object.assign({}, st) });
+        logEvent("place", `Placed your x${st.value} stick. It keeps its value: grab it again any time.`);
       } else
       game.sticks.push({ x:px, y:py, color:st.color, cursed:false, bonus:false, rotation });
       sfxPlace();
-      logEvent("place","Placed 1 stick.");
+      if (!(st && (st.value || 1) > 1)) logEvent("place","Placed 1 stick.");
       levelDropCount++;
       setHud("Placed 1 stick.");
       updateUI();
