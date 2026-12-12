@@ -1018,7 +1018,7 @@
 
       <div class="headerBlock">
         <div class="title">
-          <div>STICKS <span class="badge">v6.71</span></div>
+          <div>STICKS <span class="badge">v6.72</span></div>
           <div class="titleBtns">
             <button id="btnSkipLevel" class="btn-mini" aria-label="Skip to Level" title="Skip to Level" style="background:linear-gradient(180deg,#3aa7ff,#2d8ccc); color:#fff;">Level</button>
             <button class="btn-info btn-mini" id="btnInfo" title="How to Play">Info</button>
@@ -28417,7 +28417,25 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     const hop = sync ? Math.abs(Math.sin(t * 6)) * 1.5 : 0;
     P.save(); P.translate(0, -hop);
     const ls = Math.sin(t * 3) * 1.5, fL = sync ? [-4, 14.2] : [-5.6 + ls * 0.3, 14], fR = sync ? [4, 14.2] : [5.6 - ls * 0.3, 14];   // v4.96: normal stance, shifting weight
-    skinNeon(P, () => { P.moveTo(0, 9); P.lineTo(fL[0], fL[1]); P.moveTo(0, 9); P.lineTo(fR[0], fR[1]); }, 2);
+    // v6.72: high-tops are worn, not stuck on. Each leg ends at its ankle, right in the shoe's opening,
+    // and the shoe sits under that ankle (same size, same ground line as before).
+    const INSIDE = ((typeof TWIN_SHOE_INSIDE === "undefined") || TWIN_SHOE_INSIDE) && !skinOnSkates();   // on skates the legs keep their old ends
+    const DROP = 1.8, ankY = fL[1] - 0.6 - 2.15 + 0.25 + DROP, ank = f => [f[0] * 0.82, ankY];   // longer legs reach down into the shoes
+    const aL = INSIDE ? ank(fL) : fL, aR = INSIDE ? ank(fR) : fR;
+    if (!INSIDE) skinNeon(P, () => { P.moveTo(0, 9); P.lineTo(aL[0], aL[1]); P.moveTo(0, 9); P.lineTo(aR[0], aR[1]); }, 2);
+    else {   // thighs at full width, shins thinner so they fit inside the shoe tops
+      // one smooth tapered leg: full width at the hip, slimmer at the ankle (glow + solid core, like the neon lines)
+      const col = P.strokeStyle, taper = (a, wA, wB) => {
+        const dx = a[0], dy = a[1] - 9, L = Math.hypot(dx, dy) || 1, nx = -dy / L, ny = dx / L;
+        P.beginPath(); P.moveTo(nx * wA / 2, 9 + ny * wA / 2); P.lineTo(a[0] + nx * wB / 2, a[1] + ny * wB / 2);
+        P.lineTo(a[0] - nx * wB / 2, a[1] - ny * wB / 2); P.lineTo(-nx * wA / 2, 9 - ny * wA / 2); P.closePath(); P.fill();
+        P.beginPath(); P.arc(a[0], a[1], wB / 2, 0, Math.PI * 2); P.fill(); };
+      P.save(); P.fillStyle = col;
+      P.save(); P.globalAlpha *= 0.25; [aL, aR].forEach(a => taper(a, 2 + skinNeonHalo, 1.25 + skinNeonHalo * 0.5)); P.restore();
+      [aL, aR].forEach(a => taper(a, 2, 1.25));
+      P.beginPath(); P.arc(0, 9, 1, 0, Math.PI * 2); P.fill();
+      P.restore();
+    }
     // matching high-top sneakers: white leather, gold swoosh (matches the chain), red-and-white sole with tread, laces, tongue, heel tab
     const sneaker = (x0, y0, dir) => { P.save(); P.translate(x0, y0); P.scale(dir, 1);
       const up = P.createLinearGradient(0, -2, 0, 1); up.addColorStop(0, "#ff5a5f"); up.addColorStop(1, "#c8202e");   // v4.98: red, to match their caps
@@ -28432,7 +28450,28 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       P.fillStyle = "#f5f7fb"; P.beginPath(); P.moveTo(-1.7, 1.45); P.lineTo(3.6, 1.45); P.quadraticCurveTo(3.7, 1.9, 3.3, 2.0); P.lineTo(-1.6, 2.0); P.closePath(); P.fill();   // outsole
       P.strokeStyle = "rgba(0,0,0,0.25)"; P.lineWidth = 0.18; for (let k = 0; k < 6; k++){ P.beginPath(); P.moveTo(-1.3 + k * 0.85, 1.55); P.lineTo(-1.0 + k * 0.85, 1.95); P.stroke(); }   // tread
       P.restore(); };
-    if (!skinOnSkates()){ sneaker(fL[0] - 0.4, fL[1] - 0.6, -1); sneaker(fR[0] + 0.4, fR[1] - 0.6, 1); }
+    if (!skinOnSkates()){
+      if (!INSIDE){ sneaker(fL[0] - 0.4, fL[1] - 0.6, -1); sneaker(fR[0] + 0.4, fR[1] - 0.6, 1); }
+      else {
+        const legStroke = P.strokeStyle;
+        [[aL, -1], [aR, 1]].forEach(([a, dir]) => {
+          const ox = a[0], oy = a[1] - 0.25, rx = 1.2, ry = 0.42;
+          sneaker(ox + 0.5 * dir, fL[1] - 0.6 + DROP, dir);   // the shoe's collar sits right under the ankle
+          P.fillStyle = "#4a0a12"; P.beginPath(); P.ellipse(ox, oy, rx, ry, 0, 0, Math.PI * 2); P.fill();   // ankle opening
+          P.save(); P.beginPath(); P.rect(ox - 6, oy - 8, 12, 8 + ry * 0.3); P.clip();   // the leg going down into it
+          P.fillStyle = legStroke; { const dx = ox, dy = oy - 9, L = Math.hypot(dx, dy) || 1, nx = -dy / L, ny = dx / L, k = 0.75,
+            mx = ox * k, my = 9 + dy * k, wm = 2 - 0.75 * k, w = 1.25;   // the shin, redrawn going into the opening
+            P.beginPath(); P.moveTo(mx + nx * wm / 2, my + ny * wm / 2); P.lineTo(ox + nx * w / 2, oy + 0.2 + ny * w / 2);
+            P.lineTo(ox - nx * w / 2, oy + 0.2 - ny * w / 2); P.lineTo(mx - nx * wm / 2, my - ny * wm / 2); P.closePath(); P.fill(); }
+          P.restore();
+          P.strokeStyle = "#c8202e"; P.lineWidth = 0.5;   // the collar's front edge wraps over the leg
+          P.beginPath(); P.ellipse(ox, oy, rx, ry, 0, 0.08, Math.PI - 0.08); P.stroke();
+          P.strokeStyle = "#ff6a70"; P.lineWidth = 0.22;
+          P.beginPath(); P.ellipse(ox, oy, rx, ry, 0, Math.PI + 0.12, Math.PI * 2 - 0.12); P.stroke();
+        });
+        P.strokeStyle = legStroke;
+      }
+    }
     P.restore();
     const head = (h, tilt, who) => {
       P.save(); P.translate(h.x, h.y); P.rotate(tilt);
