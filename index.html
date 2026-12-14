@@ -1018,7 +1018,7 @@
 
       <div class="headerBlock">
         <div class="title">
-          <div>STICKS <span class="badge">v6.78</span></div>
+          <div>STICKS <span class="badge">v6.84</span></div>
           <div class="titleBtns">
             <button id="btnSkipLevel" class="btn-mini" aria-label="Skip to Level" title="Skip to Level" style="background:linear-gradient(180deg,#3aa7ff,#2d8ccc); color:#fff;">Level</button>
             <button class="btn-info btn-mini" id="btnInfo" title="How to Play">Info</button>
@@ -1094,7 +1094,7 @@
         <div class="howtoHead">⚠️ DANGERS</div>
         <ul class="howtoList">
           <li><span class="badge">Hazards</span> Every level adds its own: fire, ice, snakes, sharks, spiders, shadow monsters and more. Watch the Activity log for a tip when a level starts.</li>
-          <li><span class="badge">Stick Monster</span> Some sticks are secretly cursed. Picking one starts a battle: roll <b>2&ndash;5 to win</b> (and keep a powered-up stick), <b>0&ndash;1 to lose</b> a life. Win streaks multiply stick value: 2&times; for wins 1&ndash;3, 3&times; on win 4, 4&times; on win 5, rising to 8&times; at 9+. Three wins in a row also earns <b>+1 life</b>. A loss resets the streak.</li>
+          <li><span class="badge">Stick Monster</span> Some sticks are secretly cursed. Picking one starts a battle: roll <b>2&ndash;5 to win</b> (and keep a powered-up stick), <b>0&ndash;1 to lose</b> a life. Win streaks multiply stick value: 5&times; for your first win, then +5 for every win in a row (10&times;, 15&times;, 20&times;), up to 25&times; at 5+. Three wins in a row also earns <b>+1 life</b>. A loss resets the streak.</li>
         </ul>
 
         <div class="howtoHead">💾 SAVING</div>
@@ -13220,7 +13220,8 @@ function initWildHorse(){
     }
     P.restore();
   }
-  function drawMonsterGloat(t){
+  function drawMonsterGloat(t, opt){
+    opt = opt || {};   // v6.82: opt.empty = it hasn't won yet, so its hand is an open, grasping claw (no stick)
     // v4.22: THE STICK MONSTER, the game's nemesis: a corrupted stick figure. Same lines and circle head as
     // your stick, but wrong: too tall, gaunt and hunched, too many joints, legs that bend backward, broken
     // sticks jutting from its spine, a cracked head with mismatched red slit eyes and a grin too wide. One
@@ -13277,10 +13278,18 @@ function initWildHorse(){
     const R = [[shx + 7, shy - 1], [9, -33 + rs * 0.3], [14, -44 + rs], [13, -50 + rs]];
     line(R.slice(0, 3), 1.9, 1.2);
     const hx = R[2][0], hy = R[2][1];
+    if (!opt.empty){
     X.save(); X.translate(hx, hy - 3); X.rotate(-0.5 + rs * 0.04);   // the stolen stick, glowing
     const sg = X.createLinearGradient(-8, 0, 8, 0); sg.addColorStop(0, "#d7a54a"); sg.addColorStop(0.5, "#ffe08a"); sg.addColorStop(1, "#d7a54a");
     X.shadowColor = "#ffd35a"; X.shadowBlur = 10; X.strokeStyle = sg; X.lineWidth = 2.2; X.beginPath(); X.moveTo(-8, 0); X.lineTo(8, 0); X.stroke(); X.shadowBlur = 0; X.restore();
     for (const [dx, dy] of [[-2.4, -3.6], [-0.4, -4.6], [1.8, -4], [2.8, -1.6]]) line([[hx, hy], [hx + dx * 0.5, hy + dy * 0.6], [hx + dx, hy + dy]], 0.8, 0.35, false);   // fingers curled round it
+    } else {
+      // empty-handed: long twig fingers spread wide, slowly clenching and opening (it wants your stick)
+      const grab = 0.5 + 0.5 * Math.sin(t * 3.1);
+      for (const [dx, dy] of [[-4.2, -3.2], [-1.6, -5.6], [1.4, -5.8], [3.8, -3.6], [4.6, -0.6]]){
+        const k = 1 - grab * 0.45, mx2 = hx + dx * 0.55 * k, my2 = hy + dy * 0.6 * k;
+        line([[hx, hy], [mx2, my2], [mx2 + dx * 0.55 * (1 - grab * 0.9) + dy * 0.12 * grab, my2 + dy * 0.45 * k + 1.4 * grab]], 0.8, 0.35, false); }
+    }
     X.restore();
     // ---- the head: a stick-figure circle, but cracked, tilted, too big a grin ----
     X.save(); X.translate(-5.4 + breathe * 0.2, -31.5); X.rotate(-0.22 + tw + Math.sin(t * 7) * 0.04);
@@ -13323,7 +13332,7 @@ function initWildHorse(){
     if (!cv || !box || box.style.display === "none") return;
     const pc = cv.getContext("2d"), mc = ctx;
     pc.setTransform(1, 0, 0, 1, 0, 0); pc.clearRect(0, 0, cv.width, cv.height);
-    try { ctx = pc; pc.translate(cv.width * 0.56, cv.height * 0.79); pc.scale(1.62, 1.62); drawMonsterGloat(performance.now() / 1000); }
+    try { ctx = pc; pc.translate(cv.width * 0.56, cv.height * 0.79); pc.scale(1.62, 1.62); drawMonsterGloat(performance.now() / 1000, { empty: true }); }
     catch(_){} finally { ctx = mc; }
   }
   // v4.29: an extra life gets a zoom-in on your stick, with its own line
@@ -20289,90 +20298,34 @@ function updateSpiderWebs(){
     if(idx >= game.sticks.length) return;
     
     const stick = game.sticks[idx];
-    const mx = stick.x * TILE + TILE/2;
+    // v6.80: a face-off. When you're standing on the cursed stick, the monster steps out beside you
+    // (on whichever side has room) and faces you, instead of standing on top of your stick.
+    const onYou = game.playerX === stick.x && game.playerY === stick.y;
+    const side = stick.x >= GRID_W - 2 ? -1 : 1;
+    const mx = stick.x * TILE + TILE/2 + (onYou ? side * TILE * 1.12 : 0);
     const my = stick.y * TILE + TILE/2;
     const time = Date.now() * 0.001;
-    const bounce = Math.sin(time * 5) * 3;
     const pulse = Math.sin(time * 8) * 0.2 + 0.8;
+    // v6.81: menacing idle instead of a bouncy bob. It sways slowly from the hips, its chest rises and falls,
+    // its feet shuffle, and every few seconds it lunges at you, leaning in hard, then slowly pulls back.
+    const toward = onYou ? -side : 1;                                   // which way is "at you"
+    const lp = (time % 3.4) / 3.4, lunge = lp < 0.12 ? Math.sin(lp / 0.12 * Math.PI / 2) : lp < 0.4 ? Math.cos((lp - 0.12) / 0.28 * Math.PI / 2) : 0;
+    const sway = Math.sin(time * 1.5) * 0.05, lean = sway + toward * lunge * 0.2;
+    const breathe = 1 + Math.sin(time * 2.2) * 0.035, shuffle = Math.sin(time * 1.1) * 1.4 + toward * lunge * 4;
     
     ctx.save();
-    ctx.translate(mx, my + bounce);
+    ctx.translate(mx + shuffle, my);
     
-    // Danger glow
-    ctx.globalAlpha = 0.4 * pulse;
-    ctx.fillStyle = "#ff0000";
-    ctx.beginPath();
-    ctx.arc(0, 0, 22, 0, Math.PI * 2);
-    ctx.fill();
+    // v6.79: the board now shows the SAME Stick Monster as the battle pop-up and its gloat (the gaunt,
+    // cracked, red-eyed nemesis), instead of the old little horned devil
+    ctx.globalAlpha = 0.32 * pulse;
+    const dg = ctx.createRadialGradient(0, 4, 2, 0, 4, 26); dg.addColorStop(0, "#ff2030"); dg.addColorStop(1, "rgba(255,0,0,0)");
+    ctx.fillStyle = dg; ctx.beginPath(); ctx.arc(0, 4, 26, 0, Math.PI * 2); ctx.fill();
     ctx.globalAlpha = 1;
-    
-    // Monster body - dark evil stick figure
-    ctx.strokeStyle = "#4a0000";
-    ctx.fillStyle = "#8b0000";
-    ctx.lineWidth = 3;
-    ctx.lineCap = "round";
-    
-    // Scary head with horns
-    ctx.beginPath();
-    ctx.arc(0, -8, 7, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    
-    // Horns
-    ctx.beginPath();
-    ctx.moveTo(-5, -12);
-    ctx.lineTo(-8, -20);
-    ctx.lineTo(-3, -14);
-    ctx.moveTo(5, -12);
-    ctx.lineTo(8, -20);
-    ctx.lineTo(3, -14);
-    ctx.stroke();
-    
-    // Evil eyes (glowing)
-    ctx.fillStyle = "#ff0000";
-    ctx.shadowColor = "#ff0000";
-    ctx.shadowBlur = 8;
-    ctx.beginPath();
-    ctx.arc(-3, -9, 2, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(3, -9, 2, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.shadowBlur = 0;
-    
-    // Body
-    ctx.strokeStyle = "#8b0000";
-    ctx.beginPath();
-    ctx.moveTo(0, -1);
-    ctx.lineTo(0, 10);
-    ctx.stroke();
-    
-    // Arms (menacing pose)
-    ctx.beginPath();
-    ctx.moveTo(-8, 0);
-    ctx.lineTo(0, 4);
-    ctx.lineTo(8, 0);
-    ctx.stroke();
-    
-    // Clawed hands
-    ctx.beginPath();
-    ctx.moveTo(-8, 0);
-    ctx.lineTo(-10, -3);
-    ctx.moveTo(-8, 0);
-    ctx.lineTo(-11, 1);
-    ctx.moveTo(8, 0);
-    ctx.lineTo(10, -3);
-    ctx.moveTo(8, 0);
-    ctx.lineTo(11, 1);
-    ctx.stroke();
-    
-    // Legs
-    ctx.beginPath();
-    ctx.moveTo(0, 10);
-    ctx.lineTo(-6, 18);
-    ctx.moveTo(0, 10);
-    ctx.lineTo(6, 18);
-    ctx.stroke();
+    ctx.save(); ctx.translate(0, 15); ctx.rotate(lean);                     // lean from the feet
+    ctx.scale((onYou && side < 0 ? -0.68 : 0.68) * (2 - breathe), 0.68 * breathe);   // turned to face you; a head taller than you; breathing
+    try { drawMonsterGloat(time, { empty: true }); } catch(_){}
+    ctx.restore();
     
     ctx.restore();
   } // 3-6 seconds (more frequent!)
@@ -23325,7 +23278,7 @@ function sfxMonsterVictoryStreak(){
     ui.diceFace.textContent = "?";
     ui.diceLabel.textContent = "Monster Roll (0–5)";
     ui.monsterEventText.textContent =
-      `Cursed stick! Press ROLL (0–5). Roll 2–5 to beat the monster and keep a powered stick. Roll 0–1 and you lose 1 life. (Win streak carries across levels; resets only on a loss.)`;
+      `Cursed stick! Press ROLL (0–5). Roll 2–5 to beat the monster and keep a powered stick (x5 and up). Roll 0–1 and it takes the stick and 1 life. (Win streak carries across levels; resets only on a loss.)`;
     ui.monsterEvent.style.display = "flex";
     ui.btnRoll.classList.add("flashRoll");
 
@@ -26347,8 +26300,9 @@ Clear all sticks to advance — watch out for obstacles.`;
   }
 
   function monsterStickValueForStreak(streak){
-    if (streak <= 3) return 2;
-    return Math.min(8, (streak - 1)); // Cap at 8× (requires 9 consecutive wins)
+    // v6.84: beating the Stick Monster pays big. x5 for the 1st win, +5 for every win in a row, capped at x25
+    // (5 in a row), the same as the Moon Goddess's gift.
+    return Math.min(25, 5 * Math.max(1, streak));
   }
 
   function resolveMonsterRoll(){
