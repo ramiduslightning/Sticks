@@ -1018,7 +1018,7 @@
 
       <div class="headerBlock">
         <div class="title">
-          <div>STICKS <span class="badge">v7.00</span></div>
+          <div>STICKS <span class="badge">v7.06</span></div>
           <div class="titleBtns">
             <button id="btnSkipLevel" class="btn-mini" aria-label="Skip to Level" title="Skip to Level" style="background:linear-gradient(180deg,#3aa7ff,#2d8ccc); color:#fff;">Level</button>
             <button class="btn-info btn-mini" id="btnInfo" title="How to Play">Info</button>
@@ -1085,7 +1085,7 @@
 
         <div class="howtoHead">🎁 GOOD THINGS TO FIND</div>
         <ul class="howtoList">
-          <li><span class="badge">Bonus Sticks</span> Sticks with a soft yellow glow. Picking one <b>doubles</b> your remaining actions. When your actions run out you get a <b>Bonus Roll</b> (two dice, 2&ndash;12) and deposits are worth <b>2&times;</b>. Roll 12 to bonus again.</li>
+          <li><span class="badge">Bonus Sticks</span> Shiny gold sticks with a pulsing glow. Picking one <b>doubles</b> your remaining actions. When your actions run out you get a <b>Bonus Roll</b> (two dice, 2&ndash;12) and deposits are worth <b>2&times;</b>. Roll <b>any pair</b> (like 3 + 3) to bonus roll again. <b>Double 6 is the jackpot:</b> +25 points and another bonus roll.</li>
           <li><span class="badge">Secret Life Tile</span> One hidden square per level. Drop a stick on it for <b>+1 life</b> (or a mystery 10–50 points if you already have 5). It lights up in the level's color while you stand on it (brightest when you're carrying a stick).</li>
           <li><span class="badge">Power Sticks</span> Rare. Each one works <b>while you carry it</b>, and is worth <b>5</b> in the hole. <b>Speed:</b> 10 free moves. <b>Shield:</b> safe from hazards. <b>Vision:</b> the Secret Life Tile glows gold. Depositing or dropping it ends the power.</li>
           <li><span class="badge">Mystery Tree</span> Pops up now and then. Stand on it and press Pick/Drop: carrying sticks, feed it one for <b>+1 life</b> (a mystery 10–50 points at 5 lives); empty-handed, get a <b>full load</b> of sticks. Then it vanishes.</li>
@@ -23889,11 +23889,10 @@ function sfxMonsterVictoryStreak(){
         text('FEED THE HOLE', 320, 600, 26, '#ffd54a', { weight:800, spacing:4 });
         frame('#ff9f43');
       },
-      // 4. Dice, matching the real rules: a normal roll is ONE die, 0-5 moves. Every third roll here is a
-      //    BONUS roll: two dice added together, 2-12 moves. The total shown always adds up.
+      // 4. Dice, matching the real rules: a normal roll is ONE die, 0-5 moves (v7.01: the bonus roll has its own slide now)
       function(t){
         const loop = 2.6, n = Math.floor(t / loop), p = t % loop, rolling = p < 1.1, q = Math.floor(t * 12);
-        const bonus = n % 3 === 2, col = bonus ? '#ffd54a' : '#7cff6b';
+        const bonus = false, col = '#7cff6b';
         bg('#08121f', '#020509', bonus ? 'rgba(255,213,74,0.05)' : 'rgba(124,255,107,0.05)', 50, t); glow(320, 280, 260, col, 0.25);
         const spin = (k) => rolling ? Math.sin(t * 13 + k) * 0.6 : 0;
         const bounce = (k) => rolling ? -Math.abs(Math.sin(t * 9 + k)) * 30 : 0;
@@ -23910,7 +23909,7 @@ function sfxMonsterVictoryStreak(){
           die(420, 240 + bounce(1), 140, b1, col, 0.18 + spin(1));
           if (!rolling) text(a1 + ' + ' + b1 + ' = ' + (a1 + b1) + ' MOVES', 320, 385, 38, '#ffffff', { spacing:2, alpha:landA });
           text('BONUS ROLL 2\u201312', 320, 470, 54, col, { spacing:3 });
-          text('two dice  \u00b7  roll a 12 for another bonus', 320, 530, 22, '#cdd9e5', { weight:700, alpha:0.85 });
+          text('two dice  \u00b7  any pair rolls again', 320, 530, 22, '#cdd9e5', { weight:700, alpha:0.85 });
         }
         frame(col);
       },
@@ -23924,25 +23923,31 @@ function sfxMonsterVictoryStreak(){
         text('roll 2–5 to win', 320, 570, 26, '#ffd54a', { weight:800 });
         frame('#ff4d6d');
       },
-      // 5b. Bonus Stick: walk to a glowing stick, actions double, then a two-dice bonus roll lands on 12
+      // 5b. Bonus Stick: walk to a glowing stick, roll two dice, sticks worth x2
       function(t){
         bg('#141100', '#050400', 'rgba(255,213,74,0.06)', 30, t);
         const p = t % SLIDE;
         const walk = Math.min(1, p / 1.6), px = 140 + walk * 170, step = p < 1.6 ? Math.sin(p * 12) : 0;
         const picked = p >= 1.7;
-        if (!picked){ glow(345, 410, 70 + wave(t, 6, 10), '#ffd54a', 0.6); stick(345, 410, 46, 0.5, '#ffd54a', 5); }
-        figure(px, 210, 30, '#ffffff', { lLeg:[110 + step * 22, 100], rLeg:[70 - step * 22, 80],
+        if (!picked){ glow(345, 432, 70 + wave(t, 6, 10), '#ffd54a', 0.6); stick(345, 432, 46, 0.5, '#ffd54a', 5); }
+        figure(px, 238, 30, '#ffffff', { lLeg:[110 + step * 22, 100], rLeg:[70 - step * 22, 80],
           lArm: picked ? [-150, -120] : [-140 + step * 20, -170], rArm: picked ? [-30, -60] : [-40 - step * 20, -10] });
-        if (picked){ const h = Math.min(1, (p - 1.7) * 3); glow(px, 160, 90, '#ffd54a', 0.35 * h); stick(px + 52, 150, 40, 1.2, '#ffd54a', 5); }
-        if (p >= 1.9 && p < 3.4) text('x2 ACTIONS!', 320, 110 - (p - 1.9) * 12, 50, '#ffd54a', { spacing:3, alpha:Math.min(1, (3.4 - p) * 2) });
-        if (p >= 3.2){
-          const rolling = p < 4.4, q = Math.floor(t * 12);
-          const f1 = rolling ? 1 + q % 6 : 6, f2 = rolling ? 1 + (q + 2) % 6 : 6;   // bonus dice are real six-siders
+        if (picked){ const h = Math.min(1, (p - 1.7) * 3); glow(px, 188, 90, '#ffd54a', 0.35 * h); stick(px + 52, 178, 40, 1.2, '#ffd54a', 5); }
+        // v7.03: kept high level: grab it, roll TWO dice, sticks are worth x2 (pairs and the jackpot are left to discover)
+        if (p >= 2.0){
+          const rolling = p < 3.0, q = Math.floor(t * 12);
+          const f1 = rolling ? 1 + q % 6 : 4, f2 = rolling ? 1 + (q + 2) % 6 : 5;
           const bnc = k => rolling ? -Math.abs(Math.sin(t * 9 + k)) * 24 : 0, sp = k => rolling ? Math.sin(t * 13 + k) * 0.6 : 0;
           die(420, 430 + bnc(0), 80, f1, '#ffd54a', 0.15 + sp(0)); die(530, 440 + bnc(1), 80, f2, '#ff9f43', -0.2 + sp(1));
-          if (!rolling) text('BONUS ROLL: 12!', 320, 540, 34, '#ff9f43', { spacing:2, alpha:0.6 + wave(t, 8, 0.4) });
+          if (p < 4.4) text('ROLL WITH 2 DICE!', 320, 128, 30, '#ffd54a', { spacing:3, alpha:Math.min(1, (p - 2.0) * 5, (4.4 - p) * 4) });
+          if (!rolling) text('4 + 5 = 9 MOVES', 475, 520, 24, '#ffffff', { weight:800, spacing:1, alpha:Math.min(1, (p - 3.0) * 4) });
         }
-        text('BONUS STICK', 320, 600, 30, '#ffd54a', { weight:800, spacing:4 });
+        if (p >= 4.4){
+          const k = Math.min(1, (p - 4.4) * 4);
+          text('STICKS WORTH x2!', 320, 128, 30, '#ff9f43', { spacing:3, alpha:k });
+        }
+        text('next roll uses 2 dice  \u00b7  sticks worth x2', 320, 560, 21, '#ffe9a8', { weight:700, alpha:0.85 });
+        text('BONUS STICKS', 320, 72, 52, '#ffd54a', { spacing:4 });   // v7.05: the big title up top
         frame('#ffd54a');
       },
       // 5c. Mystery Tree: it sprouts, the player feeds it a stick, a heart rises: +1 LIFE
@@ -23976,16 +23981,17 @@ function sfxMonsterVictoryStreak(){
       function(t){
         bg('#060a1c', '#010206', null, 170, t);
         const p = t % SLIDE, T0 = performance.now() * 0.001;
-        glow(560, 78, 80, '#ffd54a', 0.45); X.fillStyle = '#ffe58a'; X.beginPath(); X.arc(560, 78, 24, 0, TAU); X.fill();
-        // the field: a dark rolling pasture with a fence line
-        X.fillStyle = '#0a1710'; X.beginPath(); X.moveTo(0, 330);
+        // v7.03: the same gold moon the Night Stick level uses (was a flat pale disc)
+        try { drawGoldMoon(X, 560, 80, 34, true, t); } catch(_){ glow(560, 78, 80, '#ffd54a', 0.45); X.fillStyle = '#ffd54a'; X.beginPath(); X.arc(560, 78, 26, 0, TAU); X.fill(); }
+        // v7.03: the ground matches the level: a dark night field with faint gold star dots (no green grass or fence)
+        X.fillStyle = '#05070f'; X.beginPath(); X.moveTo(0, 330);
         for (let x = 0; x <= W; x += 20) X.lineTo(x, 318 + Math.sin(x * 0.012) * 14 + Math.sin(x * 0.031) * 6);
         X.lineTo(W, 520); X.lineTo(0, 520); X.closePath(); X.fill();
-        X.strokeStyle = '#1d2a22'; X.lineWidth = 3; X.beginPath();
-        for (let i = 0; i < 9; i++){ const fx = 20 + i * 34, fy = 322 + Math.sin(fx * 0.012) * 14 + Math.sin(fx * 0.031) * 6; X.moveTo(fx, fy - 2); X.lineTo(fx, fy - 26); }
-        X.moveTo(20, 304); X.lineTo(292, 302); X.moveTo(20, 314); X.lineTo(292, 312); X.stroke();
-        seed = 31; X.strokeStyle = '#1e3a24'; X.lineWidth = 1.5; X.beginPath();
-        for (let i = 0; i < 40; i++){ const gx = R(10, 630), gy = R(345, 515); X.moveTo(gx, gy); X.lineTo(gx - 2, gy - 6); X.moveTo(gx, gy); X.lineTo(gx + 2, gy - 6); } X.stroke();
+        X.strokeStyle = 'rgba(255,213,74,0.10)'; X.lineWidth = 1.5; X.beginPath();
+        for (let x = 0; x <= W; x += 20){ const y = 318 + Math.sin(x * 0.012) * 14 + Math.sin(x * 0.031) * 6; if (x === 0) X.moveTo(x, y); else X.lineTo(x, y); } X.stroke();
+        seed = 31; for (let i = 0; i < 26; i++){ const gx = R(15, 625), gy = R(350, 510), tw = 0.18 + 0.14 * Math.sin(t * R(1, 3) + i);
+          X.fillStyle = 'rgba(255,213,74,' + tw + ')'; X.save(); X.translate(gx, gy); X.beginPath();
+          for (let k = 0; k < 10; k++){ const r = k % 2 ? 1.6 : 4, a = -Math.PI / 2 + k * Math.PI / 5; X.lineTo(Math.cos(a) * r, Math.sin(a) * r); } X.closePath(); X.fill(); X.restore(); }
         const mc = ctx; ctx = X;
         try {
           const cowA = { x: 430, y: 430 }, cowB = { x: 140, y: 470 };
@@ -24092,8 +24098,18 @@ function sfxMonsterVictoryStreak(){
         // drifting fog (a stick hides inside it until you get close)
         const reveal = Math.max(0, Math.min(1, (p - 2.2) * 1.2));
         // v6.60: only the stick in your hand (the two loose sticks are gone)
-        for (let i = 0; i < 6; i++){ const fx = ((i * 160 + t * 16) % 900) - 130, fy = 250 + (i % 3) * 70, rr = 120 - (i % 2) * 30;
-          glow(fx, fy, rr, '#d4ddd8', 0.34); }
+        // v7.06: fog banks instead of round glows: long, flat, soft clouds built from several stretched puffs
+        // (so the edges are uneven), drifting at different speeds, plus a low mist hugging the ground
+        { const puff = (x, y, w, h, a) => { X.save(); X.translate(x, y); X.scale(w / h, 1);
+            const g = X.createRadialGradient(0, 0, 0, 0, 0, h); g.addColorStop(0, rgba('#d4ddd8', a)); g.addColorStop(0.55, rgba('#d4ddd8', a * 0.55)); g.addColorStop(1, rgba('#d4ddd8', 0));
+            X.fillStyle = g; X.beginPath(); X.arc(0, 0, h, 0, TAU); X.fill(); X.restore(); };
+          const banks = [[0, 235, 10, 0.20], [310, 300, 15, 0.24], [600, 350, 7, 0.18], [150, 400, 12, 0.22], [460, 455, 18, 0.20]];
+          banks.forEach((b, i) => { const span = 1100, bx = ((b[0] + t * b[2]) % span) - 230, by = b[1] + Math.sin(t * 0.4 + i) * 6;
+            seed = 400 + i * 17;
+            for (let k = 0; k < 5; k++){ const ox = R(-150, 150), oy = R(-14, 14), w = R(120, 210), h = R(26, 44);
+              puff(bx + ox + Math.sin(t * 0.3 + k + i) * 10, by + oy, w, h, b[3] * R(0.7, 1.1)); } });
+          const gm = X.createLinearGradient(0, 400, 0, 520); gm.addColorStop(0, 'rgba(212,221,216,0)'); gm.addColorStop(0.6, 'rgba(212,221,216,0.16)'); gm.addColorStop(1, 'rgba(212,221,216,0.24)');
+          X.fillStyle = gm; X.fillRect(0, 400, W, 120); }
         // you, walking up to the stick and grabbing it
         const walk = Math.min(1, p / 2.8), px = 150 + walk * 150, st = walk < 1 ? Math.sin(p * 12) : 0;
         const arm = { lLeg:[110 + st * 22, 100], rLeg:[70 - st * 22, 80], lArm:[-140 + st * 18, -170], rArm:[-30, 20] };
@@ -26019,6 +26035,7 @@ Clear all sticks to advance — watch out for obstacles.`;
     return randInt(1,5);
   }
 
+  const BONUS_JACKPOT_POINTS = 25;   // v7.01: double 6 on a bonus roll
   function rollBonus2d6(){
     const d1 = randInt(1,6);
     const d2 = randInt(1,6);
@@ -26149,11 +26166,25 @@ Clear all sticks to advance — watch out for obstacles.`;
         game.bonusMovesDoubled = false;
 
         game.actions = r.total;
-        logEvent("bonus",`Bonus roll: ${r.total}`);
-        if (r.total === 12){
+        logEvent("bonus",`Bonus roll: ${r.d1} + ${r.d2} = ${r.total}`);
+        // v7.01: ANY pair earns another bonus roll (was double 6 only). Double 6 is the jackpot: +25 points too.
+        if (r.d1 === r.d2){
           game.bonusExtraRollReady = true;
-          logEvent("bonus","Jackpot 12! Extra Bonus roll earned.");
-          setHud("12! Extra Bonus roll earned!");
+          if (r.total === 12){
+            game.score += BONUS_JACKPOT_POINTS;
+            ui.diceLabel.textContent = `JACKPOT! 6 + 6 = 12 · +${BONUS_JACKPOT_POINTS}`;
+            logEvent("bonus",`🎰 DOUBLE 6 JACKPOT! +${BONUS_JACKPOT_POINTS} points and another Bonus roll!`);
+            setHud(`🎰 DOUBLE 6! +${BONUS_JACKPOT_POINTS} & ROLL AGAIN!`);
+            try { fxPop(`JACKPOT! +${BONUS_JACKPOT_POINTS}`, "#ffd54a", 16); } catch(_){}
+            try { startCelebrationMusic(3500); } catch(_){}
+          } else {
+            ui.diceLabel.textContent = `PAIR! ${r.d1} + ${r.d2} = ${r.total} · roll again`;
+            logEvent("bonus",`Pair of ${r.d1}s! Another Bonus roll earned.`);
+            setHud(`PAIR OF ${r.d1}s! Another Bonus roll!`);
+            try { fxPop("PAIR! ROLL AGAIN", "#ffd54a", 13); } catch(_){}
+          }
+          try { sfxBonus(); } catch(_){}
+          updateUI();
         } else {
           game.bonusExtraRollReady = false;
         }
@@ -26394,6 +26425,8 @@ Clear all sticks to advance — watch out for obstacles.`;
     if (game.actions === 0){
       if (game.bonusPendingRoll && !game.bonusActive){
         promptBonusRollReady();
+      } else if (game.bonusActive && game.bonusExtraRollReady){
+        promptBonusRollReady();   // v7.01: after a pair, tell the player their extra bonus roll is ready
       } else {
         exitBonusIfDone();
       }
@@ -28263,6 +28296,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
   }
 
 
+  let BONUS_GOLD_LOOK = true;   // v7.04: false = the old faint yellow circle
   function drawStickBase(s){
     const x = s.x*TILE;
     const y = s.y*TILE;
@@ -28328,13 +28362,32 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     ctx.stroke();
     ctx.globalAlpha = 1;
 
-    if (s.bonus){
+    if (s.bonus && !BONUS_GOLD_LOOK){
       ctx.globalAlpha = 0.12;
       ctx.fillStyle = "#ffd166";
       ctx.beginPath();
       ctx.arc(0,0,10,0,Math.PI*2);
       ctx.fill();
       ctx.globalAlpha = 1;
+    }
+    if (s.bonus && BONUS_GOLD_LOOK){   // v7.04 GOLD BONUS STICK: polished gold, a slow golden pulse, a sparkle now and then
+      const tt = performance.now() / 1000, ph = (s.x * 7 + s.y * 13) % 10, pulse = 0.5 + 0.5 * Math.sin(tt * 2.4 + ph);
+      // glow behind the stick
+      ctx.save();
+      const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 15 + pulse * 3);
+      g.addColorStop(0, "rgba(255,214,90," + (0.55 + pulse * 0.25) + ")"); g.addColorStop(0.55, "rgba(255,190,40," + (0.22 + pulse * 0.12) + ")"); g.addColorStop(1, "rgba(255,170,0,0)");
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, 18 + pulse * 3, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+      // the stick itself in gold
+      ctx.save(); ctx.lineCap = "round"; ctx.shadowColor = "#ffcc33"; ctx.shadowBlur = 6 + pulse * 6;
+      const sg = ctx.createLinearGradient(-2, 0, 2, 0); sg.addColorStop(0, "#a8740a"); sg.addColorStop(0.45, "#ffe27a"); sg.addColorStop(1, "#c98a0e");
+      ctx.strokeStyle = sg; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(0, -9.5); ctx.lineTo(0, 9.5); ctx.stroke();
+      ctx.shadowBlur = 0; ctx.strokeStyle = "rgba(255,255,240,0.85)"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(-0.6, -7); ctx.lineTo(-0.6, 4); ctx.stroke();
+      ctx.restore();
+      // a little four-point sparkle that pops up every couple of seconds
+      const sp = ((tt + ph) % 2.6) / 2.6;
+      if (sp < 0.22){ const k = Math.sin(sp / 0.22 * Math.PI), r = 5.5 * k;
+        ctx.save(); ctx.translate(2.5, -6); ctx.rotate(-rotation); ctx.fillStyle = "rgba(255,255,235," + (0.95 * k) + ")"; ctx.shadowColor = "#fff3b0"; ctx.shadowBlur = 6;
+        ctx.beginPath(); ctx.moveTo(0, -r); ctx.quadraticCurveTo(0, 0, r, 0); ctx.quadraticCurveTo(0, 0, 0, r); ctx.quadraticCurveTo(0, 0, -r, 0); ctx.quadraticCurveTo(0, 0, 0, -r); ctx.fill(); ctx.restore(); }
     }
 
     ctx.restore();
