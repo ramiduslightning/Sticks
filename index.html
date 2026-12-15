@@ -1018,7 +1018,7 @@
 
       <div class="headerBlock">
         <div class="title">
-          <div>STICKS <span class="badge">v7.06</span></div>
+          <div>STICKS <span class="badge">v7.07</span></div>
           <div class="titleBtns">
             <button id="btnSkipLevel" class="btn-mini" aria-label="Skip to Level" title="Skip to Level" style="background:linear-gradient(180deg,#3aa7ff,#2d8ccc); color:#fff;">Level</button>
             <button class="btn-info btn-mini" id="btnInfo" title="How to Play">Info</button>
@@ -26354,22 +26354,19 @@ Clear all sticks to advance — watch out for obstacles.`;
       ui.diceFace.textContent = String(game.actions);
       ui.diceLabel.textContent = `DOUBLED! ${game.actions} actions`;
 
-      logEvent("bonus",`BONUS STICK! Actions doubled: ${before} → ${game.actions}.`);
-      setHud(`BONUS! ${before}→${game.actions} (Roll later)`);
+      logEvent("bonus",`⭐ BONUS STICK! Moves doubled: ${before} → ${game.actions}. When they run out, your next roll uses 2 dice.`);
+      setHud(`⭐ BONUS STICK! Moves ${before}→${game.actions} · next roll: 2 dice`);
+      try { fxPop("BONUS STICK!", "#ffd54a", 14); } catch(_){}
       sfxBonus();
       updateUI();
       return;
     }
 
-    game.bonusMovesDoubled = false;
-    game.bonusActive = true;
-
-    logEvent("bonus","BONUS STICK! No Actions left — Bonus roll now!");
-    setHud("BONUS ROLL NOW!");
-    sfxBonus();
-    updateUI();
-
-    doRoll();
+    // v7.07: no moves left: don't roll for the player. Show it's ready and let them press ROLL themselves.
+    logEvent("bonus","⭐ BONUS STICK! Press ROLL for your 2-dice bonus roll.");
+    try { fxPop("BONUS STICK!", "#ffd54a", 14); } catch(_){}
+    promptBonusRollReady();
+    setHud("⭐ BONUS STICK! Press ROLL: 2 dice");
   }
 
   function promptBonusRollReady(){
@@ -27023,6 +27020,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       if (s.bonus){
         onBonusStickPickup();
       }
+      const bonusMsg = !!s.bonus;   // v7.07: keep the bonus message on screen instead of replacing it with "Picked up"
 
       const cap = carryCap();
       if (game.carry.length === cap){
@@ -27033,7 +27031,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       } else {
         const cupcakeBonus = cupcakeMode > 0 ? " 🧁×2" : "";
         logEvent("pickup",`Picked up a stick. (${game.carry.length}/${cap})`);
-        setHud(`Picked up${cupcakeBonus} (${game.carry.length}/${cap})`);
+        if (!bonusMsg) setHud(`Picked up${cupcakeBonus} (${game.carry.length}/${cap})`);
       }
 
       updateUI();
