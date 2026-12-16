@@ -1033,7 +1033,7 @@
 
       <div class="headerBlock">
         <div class="title">
-          <div>STICKS <span class="badge">v7.63</span></div>
+          <div>STICKS <span class="badge">v7.67</span></div>
           <div class="titleBtns">
             <button id="btnSkipLevel" class="btn-mini" aria-label="Skip to Level" title="Skip to Level" style="background:linear-gradient(180deg,#3aa7ff,#2d8ccc); color:#fff;">Level</button>
             <button class="btn-info btn-mini" id="btnInfo" title="How to Play">Info</button>
@@ -19170,6 +19170,29 @@ function updateSpiderWebs(){
   let starGridTiles = [];
   let playerGlowTimer = 0;
   let ufo = null;
+  // v7.65 ALIEN TAXI: when Alien Stick steps into the UFO's beam, it doesn't just zap him across the board. It lifts him
+  // into the saucer (his head shows in the glass dome), flies him over, and beams him down. Same drop spot as anyone else.
+  let ufoTaxi = null;
+  function ufoTaxiPose(){   // how to draw your stick during the taxi ride (null = normal)
+    if (!ufoTaxi || !ufo) return null;
+    const T = ufoTaxi, skyPx = NS_SKY * TILE;
+    if (T.phase === "fly") return { hide: true };
+    const el = performance.now() - T.t0;
+    const sm = (v) => { v = Math.max(0, Math.min(1, v)); return v * v * (3 - 2 * v); };
+    if (T.phase === "lift"){   // a hover and a shiver as the beam takes hold, then a slow float up into the saucer
+      const ee = sm((el - 450) / (TAXI_LIFT - 650)), hover = Math.min(1, el / 450) * 5, shake = el < 650 ? Math.sin(el * 0.09) * 1.2 : 0;
+      return { hide: el >= TAXI_LIFT, dx: (ufo.px - game.playerX) * TILE * ee + shake, up: hover + (skyPx - 6 - hover) * ee, s: 1 - ee * 0.65, spin: Math.sin(el * 0.004) * 0.25 * ee }; }
+    if (T.phase === "drop"){   // slowly lowered down the beam, then a little bounce on landing
+      const ee = 1 - sm((el - 250) / (TAXI_DROP - 500)), land = el - (TAXI_DROP - 250), bounce = land > 0 && land < 400 ? Math.sin(land / 400 * Math.PI) * 4 : 0;
+      return { hide: false, dx: (ufo.px - game.playerX) * TILE * ee, up: (skyPx - 6) * ee + bounce, s: 1 - ee * 0.65, spin: Math.sin(el * 0.004) * 0.25 * ee }; }
+    return null;
+  }
+  const TAXI_LIFT = 2400, TAXI_DROP = 2400;   // ms (v7.66: slower, with more show)
+  function ufoTaxiPilot(){ if (!ufoTaxi) return false; const el = performance.now() - ufoTaxi.t0;
+    return ufoTaxi.phase === "fly"; }   // v7.67: only once he's fully inside (never two of him at once)
+  function ufoTaxiScale(){ if (!ufoTaxi) return 0.92; const el = performance.now() - ufoTaxi.t0;   // the saucer swells a bit so you can see him in the dome
+    if (ufoTaxi.phase === "fly") return 1.3; if (ufoTaxi.phase === "lift") return 0.92 + 0.38 * Math.min(1, Math.max(0, (el - TAXI_LIFT * 0.6) / (TAXI_LIFT * 0.4)));
+    return 1.3 - 0.38 * Math.min(1, el / (TAXI_DROP * 0.6)); }
   
   // Moon Goddess system for Night Stick
   let moon = {
@@ -19650,7 +19673,12 @@ function updateSpiderWebs(){
     // Draw glowing GOLD moon stick above player's head
     const px = game.playerX * TILE + TILE / 2;
     const py = game.playerY * TILE + TILE / 2;
-    const floatY = py - 35 + Math.sin(moonStick.glow) * 4;
+    // v7.64: float it above each stick's own head (tall hats, crowns, hair, Sergeant up in his tank) instead of a fixed height
+    const sk = game.playerSkin || "classic";
+    let headPx = vcerHeadTop(sk) * 1.45;
+    try { if (sk === "sarge" && !sargeOnFoot() && !(snRideLift() > 0)) headPx = -35; } catch(_){}
+    if (sk === "fish") headPx = -33;
+    const floatY = py + Math.min(-35, headPx - 20) + Math.sin(moonStick.glow) * 4;
     
     ctx.save();
     
@@ -19869,6 +19897,7 @@ function updateSpiderWebs(){
   function nsTargetOK(x, y){ return x >= 1 && x <= GRID_W - 2 && y >= 3 && y <= GRID_H - 2; }
   function initUFO(){
     let x = randInt(2, GRID_W - 3), y = randInt(4, GRID_H - 3);
+    if (ufoTaxi){ game.inputLocked = ufoTaxi.lockWas; ufoTaxi = null; }   // v7.65
     ufo = { x, y, px: x, py: y, tx: x, ty: y, mode: "cruise", timer: 0, next: randInt(300, 560), cow: null, tilt: 0, float: 0, vx: 0, lift: 0, liftCow: null };
     nsInit();
   }
@@ -19994,6 +20023,16 @@ function updateSpiderWebs(){
         // you, standing in the ring?
         if (Math.max(Math.abs(game.playerX - tx), Math.abs(game.playerY - ty)) <= 1 && !(game.playerX === game.holeX && game.playerY === game.holeY) && !inSanctuary()){
           if (activeShield > 0){ logEvent("info", "Shield blocked the UFO beam!"); setHud("SHIELD!"); }
+          else if (game.playerSkin === "alien" && !ufoTaxi){   // v7.65: Alien Stick gets the full ride
+            const carrying = game.carry && game.carry.length, d = nsRideDest();
+            ufoTaxi = { phase: "lift", timer: 0, t0: performance.now(), dest: d, carrying, lockWas: !!game.inputLocked }; game.inputLocked = true;
+            ufo.mode = "taxi"; ufo.timer = 0;
+            logEvent("bonus", "\u{1F47D}\u{1F6F8} Alien Stick hitched a ride with the UFO!"); setHud("\u{1F6F8} TAXI!");
+            try { if (!talk.cut){ talk.bubble = { text: ["Finally, a ride home!", "Cousin! Take me to the sticks!", "Shotgun!", "Beam me up!"][randInt(0, 3)], t0: performance.now(), dur: 950 }; talk.lastAt = performance.now(); } } catch(_){}   // said while he hovers, gone before he rises into the saucer
+            try { const A = audioCtx; if (A){ const o = A.createOscillator(), g = A.createGain(); o.type = "sine";
+              o.frequency.setValueAtTime(220, A.currentTime); o.frequency.exponentialRampToValueAtTime(1300, A.currentTime + 2.2);
+              g.gain.setValueAtTime(0.0001, A.currentTime); g.gain.exponentialRampToValueAtTime(0.09, A.currentTime + 0.4); g.gain.exponentialRampToValueAtTime(0.01, A.currentTime + 2.3); o.connect(g); g.connect(A.destination); o.start(); o.stop(A.currentTime + 2.35); } } catch(_){}
+          }
           else {
             const carrying = game.carry && game.carry.length, d = nsRideDest();
             // v6.02: the UFO only wants Sergeant: it beams him out of the hatch and leaves the tank sitting there
@@ -20013,6 +20052,27 @@ function updateSpiderWebs(){
         if (ufo.cow){ ufo.liftCow = ufo.cow; ufo.cow = null; ufo.lift = 0; nsMoo(); { const lc = ufo.liftCow; setTimeout(() => nsSay(lc), 250); }
           logEvent("bonus", "🐄 The UFO beamed up a cow! It left something behind..."); }
       }
+    } else if (ufo.mode === "taxi" && ufoTaxi){   // v7.65
+      const T = ufoTaxi, now = performance.now(), el = now - T.t0; T.timer++;
+      if (T.phase === "lift" && el >= TAXI_LIFT){ T.phase = "fly"; T.t0 = now; T.fx = ufo.px; T.fy = ufo.py; ufo.tx = T.dest.x; ufo.ty = T.dest.y;
+        const dist = Math.hypot(T.dest.x - ufo.px, T.dest.y - ufo.py); T.loop = dist < 7 ? 3.2 : 1.4; T.dur = Math.max(2600, 1400 + dist * 140); nsBeamSfx("charge");
+        try { const A = audioCtx; if (A){ const o = A.createOscillator(), g = A.createGain(); o.type = "triangle";   // whoosh off into the night
+          o.frequency.setValueAtTime(520, A.currentTime); o.frequency.exponentialRampToValueAtTime(180, A.currentTime + 0.9);
+          g.gain.setValueAtTime(0.06, A.currentTime); g.gain.exponentialRampToValueAtTime(0.005, A.currentTime + 0.9); o.connect(g); g.connect(A.destination); o.start(); o.stop(A.currentTime + 0.9); } } catch(_){} }
+      else if (T.phase === "fly"){ const k = Math.min(1, el / T.dur), e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+        const L = T.loop, a = k * Math.PI * 2, lx = Math.sin(a) * L, ly = -(1 - Math.cos(a)) * L * 0.55;   // a big loop on the way
+        ufo.px = clamp(T.fx + (T.dest.x - T.fx) * e + lx, 1, GRID_W - 2); ufo.py = clamp(T.fy + (T.dest.y - T.fy) * e + ly - Math.sin(k * Math.PI) * 1.2, 3, GRID_H - 2);
+        ufo.vx = Math.cos(a) + Math.sign(T.dest.x - T.fx) * 0.5;
+        if (k >= 1){ ufo.px = ufo.tx; ufo.py = ufo.ty; ufo.vx = 0; T.phase = "drop"; T.t0 = now;
+          game.playerX = T.dest.x; game.playerY = T.dest.y; try { fx.vx = game.playerX; fx.vy = game.playerY; } catch(_){}
+          nsBeamSfx("beam", 1.0); } }
+      else if (T.phase === "drop" && el >= TAXI_DROP + 120){
+        spawnSparks(game.playerX, game.playerY, 34, false);
+        try { [784, 988, 1175, 1568].forEach((f, k) => setTimeout(() => beep(f, 0.09, "sine", 0.045), k * 90)); } catch(_){}
+        logEvent("bonus", T.carrying ? "\u{1F6F8} The UFO set Alien Stick down right by the hole." : "\u{1F6F8} The UFO set Alien Stick down somewhere new.");
+        try { if (!talk.cut){ talk.bubble = { text: ["Thanks for the lift!", "Smooth landing, cousin!", "Same time next orbit?", "Five stars. Would ride again."][randInt(0, 3)], t0: performance.now(), dur: 2400 }; talk.lastAt = performance.now(); } } catch(_){}
+        game.inputLocked = T.lockWas; ufoTaxi = null; ufo.mode = "cruise"; ufo.next = randInt(300, 600); nsPickCruise();
+      }
     } else if (ufo.mode === "beam"){
       ufo.timer++;
       if (ufo.liftCow){ ufo.lift = Math.min(1, ufo.timer / 100); }
@@ -20029,7 +20089,7 @@ function updateSpiderWebs(){
         ufo.mode = "cruise"; ufo.next = randInt(300, 600); nsPickCruise();
       }
     }
-    ufo.tilt += ((ufo.mode === "cruise" ? ufo.vx * 0.12 : 0) - ufo.tilt) * 0.06;
+    ufo.tilt += ((ufo.mode === "cruise" || (ufo.mode === "taxi" && ufoTaxi && ufoTaxi.phase === "fly") ? ufo.vx * 0.12 : 0) - ufo.tilt) * 0.06;
     ufo.x = clamp(Math.round(ufo.px), 0, GRID_W - 1); ufo.y = clamp(Math.round(ufo.py), 0, GRID_H - 1);
     // shooting stars -> star sticks that fade if you don't grab them
     // v4.72: at most 3 star sticks a level (no farming them), and none once only a couple of regular sticks are left
@@ -20239,7 +20299,17 @@ function updateSpiderWebs(){
     X.strokeStyle = "rgba(40,45,55,0.6)"; X.lineWidth = 0.5; X.beginPath(); X.ellipse(0, -3.4, 14, 1.6, 0, 0, Math.PI); X.stroke();
     const domeG = X.createLinearGradient(-8, -14, 8, -4); domeG.addColorStop(0, "rgba(150,205,215,0.95)"); domeG.addColorStop(0.5, "rgba(40,85,100,0.92)"); domeG.addColorStop(1, "rgba(15,35,45,0.95)");
     X.fillStyle = domeG; X.beginPath(); X.ellipse(0, -5, 9.5, 8.5, 0, Math.PI, 0); X.closePath(); X.fill(); X.strokeStyle = "rgba(200,230,235,0.5)"; X.lineWidth = 0.5; X.stroke();
-    X.fillStyle = "rgba(5,15,20,0.55)"; X.beginPath(); X.ellipse(0.5, -7.6, 2.2, 2.6, 0, 0, 7); X.fill(); X.beginPath(); X.ellipse(0.5, -4.8, 3.4, 1.4, 0, Math.PI, 0); X.fill();
+    if (X === ctx && typeof ufoTaxiPilot === "function" && ufoTaxiPilot()){   // v7.65: Alien Stick at the controls
+      const bob = Math.sin(t * 5) * 0.3, ab = Math.sin(t * 6) * 0.6;
+      X.save(); X.beginPath(); X.ellipse(0, -5, 9.3, 8.3, 0, Math.PI, 0); X.closePath(); X.clip();
+      X.strokeStyle = "#ffffff"; X.lineWidth = 0.9; X.lineCap = "round";
+      X.beginPath(); X.moveTo(0.4, -5); X.lineTo(0.4, -3.4); X.stroke();   // neck
+      X.beginPath(); X.arc(0.4, -8 + bob, 3.6, 0, 7); X.stroke();   // head
+      X.beginPath(); X.moveTo(-1.2, -11.2 + bob); X.lineTo(-2.8, -13.4 + ab); X.moveTo(2, -11.2 + bob); X.lineTo(3.6, -13.4 - ab); X.stroke();   // antennae
+      X.fillStyle = "#5dff3a"; X.shadowColor = "#39ff14"; X.shadowBlur = 4; X.beginPath(); X.arc(-2.8, -13.6 + ab, 0.8, 0, 7); X.arc(3.6, -13.6 - ab, 0.8, 0, 7); X.fill(); X.shadowBlur = 0;
+      X.fillStyle = "#111"; X.beginPath(); X.ellipse(-0.9, -8.1 + bob, 0.85, 1.25, -0.35, 0, 7); X.ellipse(1.8, -8.1 + bob, 0.85, 1.25, 0.35, 0, 7); X.fill();   // big alien eyes
+      X.restore();
+    } else { X.fillStyle = "rgba(5,15,20,0.55)"; X.beginPath(); X.ellipse(0.5, -7.6, 2.2, 2.6, 0, 0, 7); X.fill(); X.beginPath(); X.ellipse(0.5, -4.8, 3.4, 1.4, 0, Math.PI, 0); X.fill(); }
     X.strokeStyle = "rgba(255,255,255,0.75)"; X.lineWidth = 1; X.beginPath(); X.ellipse(-2.5, -8, 4.6, 3.6, 0, Math.PI * 1.15, Math.PI * 1.55); X.stroke();
     X.fillStyle = "rgba(255,255,255,0.5)"; X.beginPath(); X.ellipse(4, -9.4, 1, 0.6, 0.5, 0, 7); X.fill();
     X.fillStyle = "#c9ced6"; X.fillRect(-0.4, -15.4, 0.8, 2.2); X.fillStyle = `rgba(255,90,70,${0.5 + 0.5 * Math.sin(t * 4)})`; X.beginPath(); X.arc(0, -15.6, 0.9, 0, 7); X.fill();
@@ -20292,7 +20362,18 @@ function updateSpiderWebs(){
         }
       }
     }
-    nsDrawSaucer(gx, sy, 0.92, t, ufo.mode === "charge" ? "charge" : ufo.mode === "beam" ? "beam" : "cruise", ufo.tilt);
+    if (ufoTaxi && ufo.mode === "taxi" && ufoTaxi.phase !== "fly"){   // v7.65: the beam while he goes up / comes down
+      const T = ufoTaxi, el = performance.now() - T.t0, D = T.phase === "lift" ? TAXI_LIFT : TAXI_DROP + 120, k = Math.min(1, el / 250) * Math.min(1, (D - el) / 300);
+      nsDrawBeam(gx, sy + 6, gy + TILE * 0.6, t, Math.max(0, k));
+      ctx.save(); const top = sy + 8, bot = gy + TILE * 0.5, up = T.phase === "lift";   // v7.66: twinkles streaming up (or down) the beam
+      for (let i = 0; i < 16; i++){ const ph = ((t * 0.9 + i * 0.137) % 1), y = up ? bot - ph * (bot - top) : top + ph * (bot - top), w = 4 + (y - top) / (bot - top) * 12;
+        const x = gx + Math.sin(i * 2.3 + t * 3) * w, a = Math.max(0, k) * Math.sin(ph * Math.PI);
+        ctx.globalAlpha = a; ctx.fillStyle = i % 3 ? "#fff6c8" : "#9dff6b"; ctx.beginPath(); ctx.moveTo(x, y - 2.4); ctx.lineTo(x + 0.8, y); ctx.lineTo(x, y + 2.4); ctx.lineTo(x - 0.8, y); ctx.closePath(); ctx.fill(); }
+      ctx.restore();
+      if (T.phase === "drop" && el > TAXI_DROP - 260 && el < TAXI_DROP + 120){   // a ring of light where he touches down
+        const r = (el - (TAXI_DROP - 260)) / 380; ctx.save(); ctx.globalAlpha = Math.max(0, 1 - r); ctx.strokeStyle = "#ffe58a"; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.ellipse(gx, gy + TILE * 0.45, 6 + r * 26, (6 + r * 26) * 0.35, 0, 0, Math.PI * 2); ctx.stroke(); ctx.restore(); } }
+    nsDrawSaucer(gx, sy, ufoTaxi ? ufoTaxiScale() : 0.92, t, ufo.mode === "charge" ? "charge" : (ufo.mode === "beam" || (ufo.mode === "taxi" && ufoTaxi && ufoTaxi.phase !== "fly")) ? "beam" : "cruise", ufo.tilt);
     // v5.62: once a night, the UFO blinks out an SOS in Morse and calls for Atlantis (a nod to the song). Your stick answers.
     { const now = performance.now();
       if (!ns.sosAt && !levelIntro.active) ns.sosAt = now + 14000 + Math.random() * 12000;
@@ -25127,6 +25208,7 @@ function startFromNameInput(){
   }
 
   function resetCoreState(){
+    if (typeof ufoTaxi !== "undefined" && ufoTaxi){ game.inputLocked = ufoTaxi.lockWas; ufoTaxi = null; }   // v7.65
     try { wolfFx.nightLv = -1; wolfFx.nightBack = false; } catch(_){}   // v7.32: Wolf Stick changes again on a new game
     gaEvent('game_start', {});
     game.level = 1;
@@ -33205,8 +33287,11 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     const cx = fpos.x*TILE + TILE/2 + _rr.dx;
     const cy = fpos.y*TILE + TILE/2 + fpos.hop - snRideLift() - skyRideLift() + _rr.dy;   // v3.65: on the horse while riding
 
+    const _tx = (!fxNoSmooth && !talkZooming) ? ufoTaxiPose() : null;   // v7.65: Alien Stick riding in the UFO
+    if (_tx && _tx.hide){ fx.vx = game.playerX; fx.vy = game.playerY; return; }
     ctx.save();
     ctx.translate(cx, cy);
+    if (_tx){ ctx.translate(_tx.dx, -_tx.up); ctx.scale(_tx.s, _tx.s); if (_tx.spin) ctx.rotate(_tx.spin); }
     if (_rr.tilt) ctx.rotate(_rr.tilt);
     
     // Scale up player figure for better visibility (1.25 = 25% larger)
