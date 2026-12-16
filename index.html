@@ -1033,7 +1033,7 @@
 
       <div class="headerBlock">
         <div class="title">
-          <div>STICKS <span class="badge">v7.67</span></div>
+          <div>STICKS <span class="badge">v7.74</span></div>
           <div class="titleBtns">
             <button id="btnSkipLevel" class="btn-mini" aria-label="Skip to Level" title="Skip to Level" style="background:linear-gradient(180deg,#3aa7ff,#2d8ccc); color:#fff;">Level</button>
             <button class="btn-info btn-mini" id="btnInfo" title="How to Play">Info</button>
@@ -1705,7 +1705,7 @@
                         game.playerY >= rainbow.y && game.playerY < rainbow.y + rainbow.height;
       // v6.67: hands full? Cupcake power only doubles sticks you pick up AS a cupcake, so with a full load you
       // just get a little glittery and the rainbow stays put for later.
-      if (inRainbow && cupcakeMode === 0 && !rainbow.hidden && !(rainbow.fade > 0) && theme === "Sparkle Stick" && game.carry.length >= carryCap()){
+      if (inRainbow && cupcakeMode === 0 && !rainbow.hidden && !(rainbow.fade > 0) && theme === "Sparkle Stick" && carryN() >= carryCap()){
         if (!rainbow.fullIn){
           rainbow.fullIn = true;
           if (sp) sp.glitterT = 70;
@@ -9091,7 +9091,8 @@ function initWildHorse(){
     gr.addColorStop(0, `rgba(255,214,90,${0.34 * pulse})`); gr.addColorStop(0.6, `rgba(255,190,60,${0.14 * pulse})`); gr.addColorStop(1, "rgba(255,190,60,0)");
     ctx.save(); ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(p.x, p.y - 2, r, 0, Math.PI * 2); ctx.fill(); ctx.restore();
     // v3.06: like the Moon Goddess stick, the Bigfoot stick floats in gold above your head with its x50
-    const fy = p.y - 37 + Math.sin(time * 2.2) * 4;
+    let headPx = -24; try { const sk = game.playerSkin || "classic"; headPx = vcerHeadTop(sk) * 1.45; if (sk === "sarge" && !sargeOnFoot() && !(snRideLift() > 0)) headPx = -35; if (sk === "fish") headPx = -33; } catch(_){}
+    const fy = p.y + Math.min(-37, headPx - 20) + Math.sin(time * 2.2) * 4;   // v7.69: above each stick's own head, like the moon stick
     ctx.save();
     const gl = ctx.createRadialGradient(p.x, fy, 0, p.x, fy, 20);
     gl.addColorStop(0, `rgba(255,215,0,${0.55 * pulse})`); gl.addColorStop(0.5, `rgba(255,190,50,${0.28 * pulse})`); gl.addColorStop(1, "rgba(255,180,0,0)");
@@ -11782,11 +11783,15 @@ function initWildHorse(){
       return;
     }
     if (s.phase === "wait"){
-      s.a = Math.min(1, s.a + 0.04); s.timer--;
+      s.a = Math.min(1, s.a + 0.04); s.timer--; if (s.askT > 0) s.askT--; if (s.askCool > 0) s.askCool--;
       const near = Math.abs(game.playerX - s.x) + Math.abs(game.playerY - s.y) <= 1;
       if (near){
-        if (game.carry.length >= carryCap()){
+        if (false){   // v7.69: retired. His stick floats above your head like the moon stick, so he can always hand it over
           if (s.t % 90 === 0) setHud("HANDS FULL! DROP ONE FOR BIGFOOT'S GIFT");
+          if (!(s.askT > 0) && !(s.askCool > 0)){   // v7.68: he tells you himself, in a speech bubble
+            s.askT = 220; s.askCool = 420;
+            s.askLine = [["Hrrm! Hands full!", "Drop one, and this is yours."], ["Hrrm... no room?", "Make room for my golden stick!"], ["HRRMM!", "Your hands are full. Drop one!"]][randInt(0, 2)];
+            try { beep(150, 0.12, "sine", 0.06); setTimeout(() => beep(120, 0.14, "sine", 0.05), 130); } catch(_){} }
         } else {
           game.carry.push({ color: "#ffd700", value: BIGFOOT_VALUE, bigfoot: true, fromPeak: true });
           B.given = true; s.given = true; s.phase = "leave"; s.t = 0; s.bubbleT = 0;   // v5.92: he sticks around and waves a moment before he says anything
@@ -12177,7 +12182,22 @@ function initWildHorse(){
     const s = F.bf.s;
     if (s && s.phase !== "prints" && s.a > 0){
       const wave = s.given ? Math.sin(time * 6) : 0.4 + Math.sin(time * 2) * 0.2;
-      drawBigfootFigure(ctx, (s.x + .5 - s.sd * 0.1) * T, (s.y + .95) * T, T * 1.9, wave, s.a);
+      drawBigfootFigure(ctx, (s.x + .5 - s.sd * 0.1) * T, (s.y + .95) * T, T * BF_FOREST_SIZE, wave, s.a);
+      if (!s.given && s.phase === "wait"){   // v7.69: he holds his golden stick up in his free hand until he gives it to you
+        const u = T * BF_FOREST_SIZE / 40, hx = (s.x + .5 - s.sd * 0.1) * T - 10.1 * u, hy = (s.y + .95) * T - 9.6 * u;
+        ctx.save(); ctx.globalAlpha *= s.a;
+        const gl = ctx.createRadialGradient(hx, hy - 6, 0, hx, hy - 6, 16); gl.addColorStop(0, "rgba(255,215,0,0.45)"); gl.addColorStop(1, "rgba(255,190,0,0)");
+        ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(hx, hy - 6, 16, 0, Math.PI * 2); ctx.fill();
+        {   // v7.70: the same golden stick you get (gold, glowing, fur tufts on the ends), just in his hand
+          const r = -1.2 + Math.sin(time * 1.6) * 0.06, L = 11, cx = hx, cy = hy - 5, ex = Math.cos(r) * L, ey = Math.sin(r) * L;
+          ctx.shadowColor = "#ffd700"; ctx.shadowBlur = 14; ctx.lineCap = "round";
+          ctx.strokeStyle = "#ffd700"; ctx.lineWidth = 4.5; ctx.beginPath(); ctx.moveTo(cx - ex, cy - ey); ctx.lineTo(cx + ex, cy + ey); ctx.stroke();
+          ctx.shadowBlur = 0; ctx.strokeStyle = "#fffacd"; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(cx - ex * 0.88, cy - ey * 0.88); ctx.lineTo(cx + ex * 0.88, cy + ey * 0.88); ctx.stroke();
+          ctx.strokeStyle = "#7a4e2b"; ctx.lineWidth = 1;
+          for (const sg of [-1, 1]) for (let k = -1; k <= 1; k++){ const px = cx + sg * ex, py = cy + sg * ey, a2 = r + (sg > 0 ? 0 : Math.PI) + k * 0.5;
+            ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px + Math.cos(a2) * 2.8, py + Math.sin(a2) * 2.8); ctx.stroke(); } }
+        // v7.74: no x50 tag in his hand; it shows once the stick is yours (floating over your head)
+        ctx.restore(); }
       // (v5.91: his "HRRMM!" bubble is drawn in forestDrawTop, over your stick, so it's never hidden behind you)
     }
     // drifting fog (thick banks hide sticks, the hole and lumberjacks; thin wisps are just scenery)
@@ -12206,15 +12226,16 @@ function initWildHorse(){
     // v5.91: Bigfoot's "HRRMM!" when he hands you the golden stick. Drawn on top of everything, and if you're standing
     // where it would go (just above him) it moves to his other side, with its tail pointing back at him.
     { const s = F.bf && F.bf.s, T = TILE;
-      if (s && s.given && s.bubbleT > 0){
-        const ln = s.line || BIGFOOT_BYE[0];
+      const asking = s && !s.given && s.askT > 0 && s.askLine;   // v7.68: "hands full" bubble while he waits
+      if (s && ((s.given && s.bubbleT > 0) || asking)){
+        const ln = asking ? s.askLine : (s.line || BIGFOOT_BYE[0]);
         ctx.save(); ctx.font = "italic bold 9px Arial"; const W = Math.max(96, ctx.measureText(ln[1]).width + 16); ctx.restore();
         const bx0 = (s.x + .5) * T, H = 30;
         let tx = bx0, ty = (s.y - 1.6) * T;
         const px = game.playerX, py = game.playerY, inWay = py <= s.y && py >= s.y - 2 && Math.abs(px - s.x) <= 2;
         if (inWay){ const side = px <= s.x ? 1 : -1; tx = bx0 + side * (W / 2 + T * 0.9); ty = (s.y - 0.9) * T; }
         tx = Math.max(W / 2 + 2, Math.min(GRID_W * T - W / 2 - 2, tx)); ty = Math.max(H / 2 + 2, ty);
-        ctx.save(); ctx.globalAlpha = Math.min(1, s.bubbleT / 30);
+        ctx.save(); ctx.globalAlpha = Math.min(1, (asking ? s.askT : s.bubbleT) / 30);
         ctx.fillStyle = "rgba(255,255,255,0.97)"; ctx.strokeStyle = "#3d2f1f"; ctx.lineWidth = 1.5;
         ctx.beginPath(); ctx.roundRect(tx - W / 2, ty - H / 2, W, H, 7); ctx.fill(); ctx.stroke();
         // tail: down to him, or sideways toward him when the bubble sits beside him
@@ -19370,7 +19391,7 @@ function updateSpiderWebs(){
     ctx.globalAlpha = pulse * Math.min(1, depositArrowTimer / 60);
 
     // Teach that you can hold more than one (2026-10-19)
-    const _cap = carryCap(), _n = game.carry.length;
+    const _cap = carryCap(), _n = carryN();
     const label = (_n < _cap) ? `HOLDING ${_n}/${_cap} · GRAB MORE OR DEPOSIT` : `FULL ${_n}/${_cap} · DEPOSIT IN HOLE`;
 
     const fg = (theme.name === "Sparkle Stick") ? "#ffffff" : theme.accent;
@@ -23141,6 +23162,8 @@ function sfxMonsterVictoryStreak(){
   function inSanctuary(){
     return game.playerX === game.holeX && game.playerY === game.holeY;
   }
+  const BF_FOREST_SIZE = 2.4;   // v7.71: Forest Bigfoot is properly big now (was 1.9, barely taller than your stick)
+  function carryN(){ return game.carry.filter(s => !(s && s.bigfoot)).length; }   // v7.69: Bigfoot's stick floats above your head and doesn't use a slot
   function carryCap(){
     const base = Math.min(6, 3 + Math.floor((game.level - 1) / 3));
     // (Bonus rolls used to silently add +2 here, so the count jumped 3 -> 5 -> 3. Removed 2026-10-19:
@@ -23991,7 +24014,7 @@ function sfxMonsterVictoryStreak(){
     const PV_UNLOCK = [['dribble','DRIBBLE',3],['ninja','NINJA',6],['wolf','WOLF',9],['romance','ROMANCE',12],['rebikeah','RE-BIKE-AH',14]];   // v7.61: the secret sticks slide
     const PV_BOX_W = 110, PV_BOX_H = 140, PV_AX = 55, PV_AY = 80;
     const pvSprite = {}, pvFitN = {};
-    let pvWarmTimer = 0, pvRainbow = null, pvLiveCv = {}, pvNightWarm = false;
+    let pvWarmTimer = 0, pvRainbow = null, pvLiveCv = {}, pvNightWarm = false, pvCupCv = null;
     function pvWithPlainGame(fn){   // draw a character the plain way (level 1 look, at 0,0), then put everything back
       const mc = ctx, ms = game.playerSkin, mx = game.playerX, my = game.playerY, ml = game.level, mn = fxNoSmooth;
       try { game.level = 1; game.playerX = 0; game.playerY = 0; return fn(); }
@@ -24264,13 +24287,12 @@ function sfxMonsterVictoryStreak(){
         } else {
           const k = Math.min(1, (p - 3.4) * 3), bob = wave(t, 5, 6);
           if (p < 3.9) glow(320, 300, 160, '#ffffff', 0.7 * (1 - (p - 3.4) * 2));
-          X.save(); X.translate(320, 320 + bob); X.scale(k, k);
-          glow(0, 0, 130, '#ff6bd6', 0.35); X.fillStyle = '#ff9fd0'; X.strokeStyle = '#ffffff'; X.lineWidth = 3;   // v7.63: a soft glow behind, not a blur on the shape
-          X.beginPath(); X.moveTo(-55, 0); X.lineTo(55, 0); X.lineTo(40, 70); X.lineTo(-40, 70); X.closePath(); X.fill(); X.stroke();
-          X.fillStyle = '#fff4fb'; [[0, -20, 62, 30], [0, -48, 46, 24], [0, -72, 28, 18]].forEach(e => { X.beginPath(); X.ellipse(e[0], e[1], e[2], e[3], 0, 0, TAU); X.fill(); });
-          X.fillStyle = '#ff1f3a'; X.beginPath(); X.arc(0, -96, 12, 0, TAU); X.fill();
-          X.shadowBlur = 0; seed = 610; for (let i = 0; i < 12; i++){ X.fillStyle = COLORS[i % COLORS.length]; X.fillRect(R(-50, 45), R(-60, -10), 8, 3); }
-          X.restore();
+          // v7.72: the real cupcake mode, like in the game: neon cupcake with stick arms and legs, your stick's head on top, the candle in hand
+          glow(320, 330, 150 * k, '#ff6bd6', 0.3);
+          { const mc = ctx, ms = game.playerSkin, sQ = cupHead.Q, sC = cupHead.cv;
+            try { ctx = X; game.playerSkin = 'classic'; cupHead.Q = 8; cupHead.cv = pvCupCv || (pvCupCv = document.createElement('canvas'));
+              drawNeonCupcake(X, 320, 345, 6.2 * k, t, 'classic', 0.85, { noFace: true, candleHand: true, head: cupcakeDrawHead }); }
+            catch(_){} finally { ctx = mc; game.playerSkin = ms; cupHead.Q = sQ; cupHead.cv = sC; } }
           text('x2 STICKS!', 320, 140, 42, '#ff6bd6', { spacing:3, alpha:k });
         }
         text('SPARKLE STICK', 320, 560, 40, '#f0c0ff', { spacing:4 });
@@ -24299,11 +24321,20 @@ function sfxMonsterVictoryStreak(){
         seed = 77; for (let i = 0; i < 9; i++) pine(R(10, 630), R(150, 190), R(60, 95), 0.45);
         pine(80, 300, 150); pine(610, 280, 120); pine(170, 520, 110);
         // Bigfoot's footprints, then Bigfoot peeking out from behind the big pine
-        const nP = Math.min(6, Math.floor(p * 1.6));
+        const nP = Math.min(6, Math.floor(p * 4.5));   // v7.73: quicker, so Bigfoot can hand over his stick on this slide
         for (let i = 0; i < nP; i++){ const fx = 630 - i * 22, fy = 445 - i * 7 + (i % 2 ? 6 : -6);
           X.fillStyle = 'rgba(175,140,100,0.85)'; X.beginPath(); X.ellipse(fx, fy, 6.5, 3.6, -0.3, 0, TAU); X.fill(); }
-        const bfA = Math.max(0, Math.min(1, (p - 3.6) * 1.4));
+        const bfA = Math.max(0, Math.min(1, (p - 1.3) * 1.6));
+        const GIVE = 4.0, GOT = 4.9;   // v7.73: he hands you the stick: it arcs from his hand to float over your head
         if (bfA > 0 && typeof drawBigfootFigure === 'function') drawBigfootFigure(X, 468, 420, 150, Math.sin(t * 2) * 0.3 + 0.4, bfA);
+        if (bfA > 0 && p < GIVE){   // v7.72: with his golden x50 stick in hand, like in the game
+          const u = 150 / 40, hx = 468 - 10.1 * u, hy = 420 - 9.6 * u - 12, r = -1.2 + Math.sin(t * 1.6) * 0.06, L = 30, ex = Math.cos(r) * L, ey = Math.sin(r) * L;
+          X.save(); X.globalAlpha *= bfA; glow(hx, hy, 46, '#ffd700', 0.35);
+          X.lineCap = 'round'; X.strokeStyle = '#ffd700'; X.lineWidth = 11; X.beginPath(); X.moveTo(hx - ex, hy - ey); X.lineTo(hx + ex, hy + ey); X.stroke();
+          X.strokeStyle = '#fffacd'; X.lineWidth = 4; X.beginPath(); X.moveTo(hx - ex * 0.88, hy - ey * 0.88); X.lineTo(hx + ex * 0.88, hy + ey * 0.88); X.stroke();
+          X.strokeStyle = '#7a4e2b'; X.lineWidth = 2.4; for (const sg of [-1, 1]) for (let k2 = -1; k2 <= 1; k2++){ const px = hx + sg * ex, py = hy + sg * ey, a2 = r + (sg > 0 ? 0 : Math.PI) + k2 * 0.5;
+            X.beginPath(); X.moveTo(px, py); X.lineTo(px + Math.cos(a2) * 7, py + Math.sin(a2) * 7); X.stroke(); }
+          X.restore(); }   // v7.74: the x50 tag only shows once it's yours
         pine(520, 440, 290);
         // drifting fog (a stick hides inside it until you get close)
         const reveal = Math.max(0, Math.min(1, (p - 2.2) * 1.2));
@@ -24321,10 +24352,34 @@ function sfxMonsterVictoryStreak(){
           const gm = X.createLinearGradient(0, 400, 0, 520); gm.addColorStop(0, 'rgba(212,221,216,0)'); gm.addColorStop(0.6, 'rgba(212,221,216,0.16)'); gm.addColorStop(1, 'rgba(212,221,216,0.24)');
           X.fillStyle = gm; X.fillRect(0, 400, W, 120); }
         // you, walking up to the stick and grabbing it
-        const walk = Math.min(1, p / 2.8), px = 150 + walk * 150, st = walk < 1 ? Math.sin(p * 12) : 0;
-        const arm = { lLeg:[110 + st * 22, 100], rLeg:[70 - st * 22, 80], lArm:[-140 + st * 18, -170], rArm:[-30, 20] };
-        figure(px, 245, 24, '#ffffff', arm);
-        const hd = handAt(px, 245, 24, arm, 'r'); stick(hd.x + 6, hd.y - 4, 34, -0.9, '#ffd54a', 4);
+        // v7.73: you walk up to Bigfoot empty-handed, he hands you his golden stick, it floats over your head, you cheer
+        const walk = Math.min(1, p / 3.4), px = 140 + walk * 190, st = walk < 1 ? Math.sin(p * 12) : 0;
+        const cheer = p > GOT ? Math.min(1, (p - GOT) * 4) : 0, hop = p > GOT ? Math.abs(Math.sin((p - GOT) * 7)) * 10 * Math.max(0, 1 - (p - GOT) / 1.6) : 0;
+        const arm = cheer > 0 ? { lLeg:[110, 100], rLeg:[70, 80], lArm:[-140, -115], rArm:[-40, -65] }
+                              : { lLeg:[110 + st * 22, 100], rLeg:[70 - st * 22, 80], lArm:[-140 + st * 18, -170], rArm:[-40 - st * 18, -10] };
+        figure(px, 245 - hop, 24, '#ffffff', arm);
+        { const gold = (x, y, r, sc, a) => {   // Bigfoot's golden stick (gold, glowing, fur tufts on the ends)
+            const L = 30 * sc, ex = Math.cos(r) * L, ey = Math.sin(r) * L;
+            X.save(); X.globalAlpha *= a; glow(x, y, 46 * sc, '#ffd700', 0.4);
+            X.lineCap = 'round'; X.strokeStyle = '#ffd700'; X.lineWidth = 11 * sc; X.beginPath(); X.moveTo(x - ex, y - ey); X.lineTo(x + ex, y + ey); X.stroke();
+            X.strokeStyle = '#fffacd'; X.lineWidth = 4 * sc; X.beginPath(); X.moveTo(x - ex * 0.88, y - ey * 0.88); X.lineTo(x + ex * 0.88, y + ey * 0.88); X.stroke();
+            X.strokeStyle = '#7a4e2b'; X.lineWidth = 2.4 * sc; for (const sg of [-1, 1]) for (let k2 = -1; k2 <= 1; k2++){ const qx = x + sg * ex, qy = y + sg * ey, a2 = r + (sg > 0 ? 0 : Math.PI) + k2 * 0.5;
+              X.beginPath(); X.moveTo(qx, qy); X.lineTo(qx + Math.cos(a2) * 7 * sc, qy + Math.sin(a2) * 7 * sc); X.stroke(); }
+            X.restore(); };
+          const u = 150 / 40, fromX = 468 - 10.1 * u, fromY = 420 - 9.6 * u - 12, topX = px, topY = 245 - hop - 24 - 40 + Math.sin(t * 2.2) * 4;
+          if (p >= GIVE && p < GOT){   // in the air: a big arc from his hand to over your head, spinning
+            const k = (p - GIVE) / (GOT - GIVE), e = k * k * (3 - 2 * k);
+            gold(fromX + (topX - fromX) * e, fromY + (topY - fromY) * e - Math.sin(k * Math.PI) * 90, -1.2 + k * TAU, 0.9, 1);
+          } else if (p >= GOT){
+            const pop = Math.max(0, 1 - (p - GOT) * 2.5);
+            if (pop > 0){ X.save(); X.globalAlpha = pop; seed = 909; for (let i = 0; i < 14; i++){ const a = R(0, TAU), d = (1 - pop) * R(30, 70);
+              X.fillStyle = i % 2 ? '#ffd700' : '#fffacd'; X.beginPath(); X.arc(topX + Math.cos(a) * d, topY + Math.sin(a) * d, 3, 0, TAU); X.fill(); } X.restore(); }
+            gold(topX, topY, -0.85, 0.75, 1); text('x50', topX, topY - 38, 22, '#ffd700', {});
+            text('BIGFOOT STICK!', 320, 120, 34, '#ffd54a', { spacing:3, alpha:Math.min(1, (p - GOT) * 3) });
+          }
+          if (p > GIVE - 0.3 && p < GOT + 1.2){   // his "HRRMM!"
+            const a = Math.min(1, (p - GIVE + 0.3) * 4) * Math.min(1, (GOT + 1.2 - p) * 4);
+            text('HRRMM!', 560, 250, 26, '#ffe0b0', { spacing:2, alpha:a * bfA }); } }
         // the bulldozer rolls in from the left, flattening a sapling on the way
         const dz = Math.min(1, p / 6.2), dxp = -90 + dz * 400;
         if (dxp < 255) pine(255, 505, 60);
@@ -27224,7 +27279,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     // 3) PICK UP a stick (including cursed/special)
     if (stickIdx >= 0){
       const _sk = game.sticks[stickIdx].keep;   // v3.44: the unicorn's rainbow stick doesn't play by the rules: you can grab it even with a full load
-      if (game.carry.length >= carryCap() && !(_sk && (_sk.horn || _sk.cassette || _sk.champion))){
+      if (carryN() >= carryCap() && !(_sk && (_sk.horn || _sk.cassette || _sk.champion))){
         sfxError();
         const cap = carryCap();
         setHud(`MAX STICKS (${cap})`);
@@ -27285,7 +27340,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       const bonusMsg = !!s.bonus;   // v7.07: keep the bonus message on screen instead of replacing it with "Picked up"
 
       const cap = carryCap();
-      if (game.carry.length === cap){
+      if (carryN() === cap){
         logEvent("warn",`🎒 FULL LOAD (${cap})! Head to the hole.`);
         setHud(`🎒 FULL LOAD (${cap})! Head to the hole`);
         fullLoadPop = { x: px*TILE + TILE/2, y: py*TILE, t: 0 };
@@ -27497,8 +27552,8 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     ui.actions.textContent = String(game.actions);
 
     const cap = carryCap();
-    ui.carry.textContent = `${game.carry.length}/${cap}`;
-    if (ui.hudCarryTiny) ui.hudCarryTiny.textContent = `Carry ${game.carry.length}/${cap}`;
+    ui.carry.textContent = `${carryN()}/${cap}`;
+    if (ui.hudCarryTiny) ui.hudCarryTiny.textContent = `Carry ${carryN()}/${cap}`;
     ui.left.textContent = String(game.sticks.length);
 
     let mode = "NORMAL";
@@ -28070,7 +28125,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     // CARRY GLOW (2026-10-19): while you're holding sticks a soft halo breathes behind the hole
     // in its own color. The hole's outline stays exactly as it normally looks.
     const carrying = game.carry.length;
-    const fullLoad = carrying > 0 && carrying >= carryCap();
+    const fullLoad = carrying > 0 && carryN() >= carryCap();
     const litColor = fxc;                                 // v2.70: same level color as the drop glow
     if (carrying > 0){
       const tt = Date.now() / 1000;
@@ -33369,7 +33424,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       drawNeonCupcake(ctx, 0, 1.8 + bounce * 0.4, 1, time / 1000, game.playerSkin || "classic", cupcakeMode / 600, { noFace: true, candleHand: true, head: cupcakeDrawHead });
       // Carry dots for cupcake
       const cap = carryCap();
-      const carried = game.carry.length;
+      const carried = carryN();
       const slots = Math.min(6, cap);
       const startX = -((slots-1)*4)/2;
       const isFull = carried >= cap;
@@ -33472,7 +33527,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       if (fxNoSmooth || (typeof talkZooming !== "undefined" && talkZooming)) return;   // no carry dots in the picker or the zoom-in
       if (snRideLift() > 0 || skyRideLift() > 0) return;   // v3.75: not while riding (they'd land on the horse / plane)
       const cap = carryCap();
-      const carried = game.carry.length;
+      const carried = carryN();
       const slots = Math.min(6, cap);
       const startX = -((slots-1)*4)/2;
       const isFull = carried >= cap;
