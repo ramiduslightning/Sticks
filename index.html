@@ -1033,7 +1033,7 @@
 
       <div class="headerBlock">
         <div class="title">
-          <div>STICKS <span class="badge">v7.86</span></div>
+          <div>STICKS <span class="badge">v7.88</span></div>
           <div class="titleBtns">
             <button id="btnSkipLevel" class="btn-mini" aria-label="Skip to Level" title="Skip to Level" style="background:linear-gradient(180deg,#3aa7ff,#2d8ccc); color:#fff;">Level</button>
             <button class="btn-info btn-mini" id="btnInfo" title="How to Play">Info</button>
@@ -23280,6 +23280,14 @@ function sfxMonsterVictoryStreak(){
   function isTreeTile(x,y){
     return game.treeActive && x===game.treeX && y===game.treeY;
   }
+  // v7.88: the squares the big tree covers (trunk, two leafy squares above, and the leaves to each side)
+  function treeFootprint(tx, ty){ return [[tx,ty],[tx,ty-1],[tx,ty-2],[tx-1,ty-1],[tx+1,ty-1]]; }
+  function treeCovers(x, y){ return game.treeActive && treeFootprint(game.treeX, game.treeY).some(([a,b]) => a===x && b===y); }
+  // v7.87: the tree works from its trunk square OR the leafy square just above it (unless a stick, the hole or the life square is there)
+  function atTree(x,y){
+    if (isTreeTile(x,y)) return true;
+    return game.treeActive && x===game.treeX && y===game.treeY-1 && !isOccupiedByStick(x,y) && !isHole(x,y) && !isLifeTile(x,y);
+  }
 
   function randomEmptyTile(){
     for (let i=0;i<2000;i++){
@@ -23287,7 +23295,7 @@ function sfxMonsterVictoryStreak(){
       const y = randInt(0, GRID_H-1);
       if ((x===game.playerX && y===game.playerY) || isHole(x,y) || isOccupiedByStick(x,y)) continue;
       if (!game.lifeTileUsed && x===game.lifeTileX && y===game.lifeTileY) continue;
-      if (game.treeActive && x===game.treeX && y===game.treeY) continue;
+      if (treeCovers(x, y)) continue;   // v7.88: nothing new lands under the tree
       if (mtnSolid(x, y)) continue;   // v2.96: never inside a mountain
       try { if (currentLevelTheme().name === "Night Stick" && Math.abs(x - moon.x) <= 1 && Math.abs(y - moon.y) <= 1) continue; } catch(_){}   // v5.77: not under or touching the moon
       if (mtnSky(x, y)) continue;     // v3.27: or up in the sunset sky
@@ -23642,7 +23650,8 @@ function sfxMonsterVictoryStreak(){
     // v6.58: the tree is taller and wider than a square, so keep it off the edges (fully on the board)
     let p = randomEmptyTile();
     const onStar = (q) => (typeof starGridTiles !== "undefined") && starGridTiles.some(st => st.x === q.x && st.y === q.y);   // v6.65: the stars keep their own squares too
-    for (let k = 0; k < 120 && (p.x < 1 || p.x > GRID_W - 2 || p.y < 2 || p.y > GRID_H - 2 || onStar(p)); k++) p = randomEmptyTile();
+    const stickUnder = (q) => treeFootprint(q.x, q.y).some(([a,b]) => isOccupiedByStick(a,b));   // v7.88: never grow over a stick
+    for (let k = 0; k < 400 && (p.x < 1 || p.x > GRID_W - 2 || p.y < 2 || p.y > GRID_H - 2 || onStar(p) || (k < 300 && stickUnder(p))); k++) p = randomEmptyTile();
     game.treeX = p.x;
     game.treeY = p.y;
     treeSpawnSeq++;   // v7.85
@@ -26627,7 +26636,7 @@ Clear all sticks to advance — watch out for obstacles.`;
       if (isOccupiedByStick(nx,ny)) continue;
       if (nx===game.playerX && ny===game.playerY) continue;
       if (isLifeTile(nx,ny)) continue;
-      if (isTreeTile(nx,ny)) continue;
+      if (treeCovers(nx,ny)) continue;   // v7.88
       try { if (currentLevelTheme().name === "Night Stick" && moon && Math.abs(nx - moon.x) <= 1 && Math.abs(ny - moon.y) <= 1) continue; } catch(_){}   // v7.81: never on or touching the moon
       return {x:nx,y:ny};
     }
@@ -26975,7 +26984,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     }
 
     // Arrived on the Tree: chime and tell the player what to do.
-    if (isTreeTile(game.playerX, game.playerY)){
+    if (atTree(game.playerX, game.playerY)){   // v7.87
       setTimeout(() => beep(659, 0.10, "sine", 0.08), 60);
       setTimeout(() => beep(880, 0.14, "sine", 0.09), 170);
       const tip = carryN() > 0 ? "feed 1 stick for +1 life" : "get a full load of sticks";
@@ -27122,7 +27131,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     const px = game.playerX;
     const py = game.playerY;
 
-    const onTree = (px === game.treeX && py === game.treeY && game.treeActive);
+    const onTree = atTree(px, py);   // v7.87: trunk or leaves
 
     // The Tree is a gift: using it is FREE (no Action needed), so landing on it
     // with your last Action still works. Everything else still needs an Action.
@@ -28265,7 +28274,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     if (levelIntro && levelIntro.active) return;
     const t = performance.now() / 1000, n = carryN();
     if (game.treeActive && !(game.treePhase === "blinking" && (Math.floor(game.treePhaseTimer / 10) % 2))){
-      const cx = game.treeX * TILE + TILE / 2, cy = game.treeY * TILE + TILE / 2, on = game.playerX === game.treeX && game.playerY === game.treeY;
+      const cx = game.treeX * TILE + TILE / 2, cy = game.treeY * TILE + TILE / 2, on = atTree(game.playerX, game.playerY);   // v7.87
       if (on && !treeTipSeen.includes(treeSpawnSeq) && treeTipSeen.length < TREE_TIP_TREES) treeTipSeen.push(treeSpawnSeq);   // v7.85
       if (on && treeTipSeen.includes(treeSpawnSeq)){
         if (moonStick && n === 0) hintBubble(cx, cy - TILE * 0.38 - 20 * TREE_SCALE, "heart", "PICK/DROP: offer the moon stick", "for bonus points", cy + TILE * 0.55);
@@ -28553,15 +28562,8 @@ function drawMysteryTreeArt(P,t,lines){P.save();mtBark(P);mtCanopy(P,t);mtLabel(
     const osc = (Math.sin(t * 3) + 1) / 2;
 
     ctx.save();
-    // v7.86: bigger tree (1.8x), with the trunk base standing on its own square, plus a soft ring there: that's the spot to stand
+    // v7.86: bigger tree (1.8x), with the trunk base on its own square. v7.87: no ring at the base
     const scale = TREE_SCALE;
-    ctx.save(); ctx.translate(cx, cy + TILE * 0.18);
-    const rg = ctx.createRadialGradient(0, 0, 0, 0, 0, TILE * 0.62), rp = 0.6 + 0.4 * Math.sin(t * 2.5);
-    rg.addColorStop(0, "rgba(120,255,150," + (0.28 * rp).toFixed(3) + ")"); rg.addColorStop(1, "rgba(120,255,150,0)");
-    ctx.fillStyle = rg; ctx.beginPath(); ctx.ellipse(0, 0, TILE * 0.62, TILE * 0.3, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = "rgba(150,255,170," + (0.35 + 0.3 * rp).toFixed(3) + ")"; ctx.lineWidth = 1.5;
-    ctx.beginPath(); ctx.ellipse(0, 0, TILE * 0.46, TILE * 0.2, 0, 0, Math.PI * 2); ctx.stroke();
-    ctx.restore();
     ctx.translate(cx, cy + TILE * 0.38 - 13.6 * scale);
     ctx.scale(scale, scale);
 
