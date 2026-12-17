@@ -1033,7 +1033,7 @@
 
       <div class="headerBlock">
         <div class="title">
-          <div>STICKS <span class="badge">v7.76</span></div>
+          <div>STICKS <span class="badge">v7.77</span></div>
           <div class="titleBtns">
             <button id="btnSkipLevel" class="btn-mini" aria-label="Skip to Level" title="Skip to Level" style="background:linear-gradient(180deg,#3aa7ff,#2d8ccc); color:#fff;">Level</button>
             <button class="btn-info btn-mini" id="btnInfo" title="How to Play">Info</button>
@@ -21849,6 +21849,7 @@ function drawNeonCupcake(P, x, y, s, t, skin, life, opt){
   P.restore();
 }
 
+  const CUPCAKE_HEAD_W = { angel: 18, romance: 14, rebikeah: 11, twin: 13, mystic: 9, rock: 8.5, wolf: 8.5, sarge: 8 };   // v7.77: wider heads, hats, wings and hair
   const CUPCAKE_NECK = { rick: -1, robot: -3, twin: -3.2, classic: -1, angel: -1, law: -1, rock: -1, stinky: 6.8 };
   const cupHead = { cv: null, Q: 3 };
   var cupHeadDrawing = false;   // v7.41: true while the cupcake-mode head is being drawn
@@ -21866,7 +21867,8 @@ function drawNeonCupcake(P, x, y, s, t, skin, life, opt){
     const sk = game.playerSkin || "classic", ey = (DARK_TWIN_EYES[sk] || DARK_TWIN_EYES.classic)[0][1];
     const neck = CUPCAKE_NECK[sk] !== undefined ? CUPCAKE_NECK[sk] : ey + 5.3;
     const k = 1 / (1.45 * Q), ncx = (S / 2) * Q, ncy = (S / 2 + 1.45 * neck) * Q;
-    P.save(); P.beginPath(); P.rect(-40, -60, 80, 60 - 4.2); P.clip();   // just the head, nothing below the neck
+    const hw = CUPCAKE_HEAD_W[sk] || 7.5;   // v7.77: and only as wide as the head (no arms, hands, flags or props sticking out the sides)
+    P.save(); P.beginPath(); P.rect(-hw, -60, hw * 2, 60 - 4.2); P.clip();   // just the head, nothing below the neck
     P.drawImage(oc, -ncx * k, -5.2 - ncy * k, oc.width * k, oc.height * k); P.restore();
   }
   // "x2" popping off each stick you grab as a cupcake
@@ -35345,7 +35347,7 @@ ctx.restore();
       if (!cele && !talkZooming && !(typeof skinMeasuring !== "undefined" && skinMeasuring)){
         const now = performance.now(), tm = Date.now() * 0.001;
         if (!fxNoSmooth && (dribbleIdle.x !== game.playerX || dribbleIdle.y !== game.playerY)){ dribbleIdle.x = game.playerX; dribbleIdle.y = game.playerY; dribbleIdle.since = now; }
-        if (fxNoSmooth){ const GP = 8, gp = tm % GP; if (gp > GP - 2.4) cele = true; }
+        if (fxNoSmooth && !cupHeadDrawing){ const GP = 8, gp = tm % GP; if (gp > GP - 2.4) cele = true; }   // v7.77: no ball spin on a cupcake
         else {   // v7.33: once the trick starts it plays out, even if you start moving
           if (!dribbleIdle.t0 && now - dribbleIdle.since > 2500 && now >= (dribbleIdle.next || 0)){ dribbleIdle.t0 = now; dribbleIdle.next = now + 13000; }
           if (dribbleIdle.t0){ if (now - dribbleIdle.t0 < 2400) cele = true; else dribbleIdle.t0 = 0; }
@@ -35364,7 +35366,7 @@ ctx.restore();
         const mv = (now - ninjaFx.movedAt) / 1000;
         if (mv < 0.9) o.pose = "sneak";
       }
-      if (!measuring && !talkZooming && !(o.smoke > 0)){   // the trick: gone in smoke, then back (every 14 s standing still on the board; every 9 s in the picker)
+      if (!measuring && !talkZooming && !cupHeadDrawing && !(o.smoke > 0)){   // the trick: gone in smoke, then back (every 14 s standing still on the board; every 9 s in the picker)
         // v7.24: every ~8 s, slower: smoke rolls in (0.9 s), he's gone (0.9 s), then he fades back as the smoke clears (1.2 s)
         const D = 5.0, GP = 10;   // v7.25: slower (5 s): smoke rolls in ~1.5 s, gone ~1.5 s, back ~2 s
         let k = -1;
