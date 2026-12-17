@@ -1033,7 +1033,7 @@
 
       <div class="headerBlock">
         <div class="title">
-          <div>STICKS <span class="badge">v7.77</span></div>
+          <div>STICKS <span class="badge">v7.78</span></div>
           <div class="titleBtns">
             <button id="btnSkipLevel" class="btn-mini" aria-label="Skip to Level" title="Skip to Level" style="background:linear-gradient(180deg,#3aa7ff,#2d8ccc); color:#fff;">Level</button>
             <button class="btn-info btn-mini" id="btnInfo" title="How to Play">Info</button>
@@ -34051,7 +34051,10 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
         const now = performance.now();
         if (!fxNoSmooth && (mysticIdle.x !== game.playerX || mysticIdle.y !== game.playerY)){ mysticIdle.x = game.playerX; mysticIdle.y = game.playerY; mysticIdle.since = now; }
         const GP = fxNoSmooth ? 11 : 16, gp = time % GP, g0 = GP - 4;   // v6.13: every 11 s in the picker, every 16 s on the board (was 28)
-        if (gp > g0 && gp < g0 + 1.7 && (fxNoSmooth || now - mysticIdle.since > 900 + (gp - g0) * 1000)) mysticGhost(ctx, time, (gp - g0) / 1.7, Math.floor(time / GP) % 2 ? 1 : -1);
+        if (fxNoSmooth){ if (gp > g0 && gp < g0 + 1.7) mysticGhost(ctx, time, (gp - g0) / 1.7, Math.floor(time / GP) % 2 ? 1 : -1); }
+        else if (!cupHeadDrawing){   // v7.78: once her self bursts out, the whole thing plays out even if you start moving (it used to cut off mid-escape)
+          if (!mysticIdle.t0 && now - mysticIdle.since > 900 && now >= (mysticIdle.next || 0)){ mysticIdle.t0 = now; mysticIdle.next = now + GP * 1000; mysticIdle.side = mysticIdle.side === 1 ? -1 : 1; }
+          if (mysticIdle.t0){ const k = (now - mysticIdle.t0) / 1700; if (k >= 1) mysticIdle.t0 = 0; else mysticGhost(ctx, time, k, mysticIdle.side); } }
       }
     };
 
