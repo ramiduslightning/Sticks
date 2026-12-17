@@ -1033,7 +1033,7 @@
 
       <div class="headerBlock">
         <div class="title">
-          <div>STICKS <span class="badge">v7.81</span></div>
+          <div>STICKS <span class="badge">v7.83</span></div>
           <div class="titleBtns">
             <button id="btnSkipLevel" class="btn-mini" aria-label="Skip to Level" title="Skip to Level" style="background:linear-gradient(180deg,#3aa7ff,#2d8ccc); color:#fff;">Level</button>
             <button class="btn-info btn-mini" id="btnInfo" title="How to Play">Info</button>
@@ -30704,6 +30704,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     if (blink > 0.5){ P.fillStyle = "#1a0602"; P.beginPath(); P.ellipse(x, y, 0.16 + 0.04 * Math.sin(t * 1.7), 0.66 * blink, 0, 0, T); P.fill(); }   // the slit (v6.15: no white gleam; it read as an off-center, shrunken pupil)
     P.restore();
   }
+  const MYSTIC_ROBE_W = 0.82;   // v7.83: her skirt flares a bit less (was 1)
   function drawMystic2(P, t, opt){   // v5.24: Mystic Stick glow-up (robe, tucked hands, amulet). opt.hoodOff for hat levels, opt.horn = crimson/gold/silver
     opt = opt || {};
     const RED = "#9a0d1a", RED_D = "#5e0610", RED_L = "#c3202f", EDGE = "#3a0207", GOLD = "#ffcf5a", GOLD_D = "#b8862a", LINING = "#2a0a2e";
@@ -30724,10 +30725,12 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       P.moveTo(0, 0.4); P.lineTo(-3.4, 3.2); P.lineTo(-0.8, 4.6); P.moveTo(0, 0.4); P.lineTo(3.4, 3.2); P.lineTo(0.8, 4.6); P.stroke(); P.restore(); }   // arms folded into the sleeves
     if (SHEER) P.globalAlpha = 0.26;
     // the robe: flares out to a wide, swaying hem
+    const RW = opt.robeW || (typeof MYSTIC_ROBE_W !== "undefined" ? MYSTIC_ROBE_W : 1), RM = 1 + (RW - 1) * 0.6;   // v7.83: how wide the skirt flares (1 = original)
+    const HX = 10.4 * RW, HS = 6.6 * RW, MX = 8.2 * RM;
     const robe = () => { P.beginPath(); P.moveTo(-4, -2.4);
-      P.quadraticCurveTo(-8.2, 4, -10.4 + sw, 14.4);
-      P.quadraticCurveTo(-6.6, 13.2 + sw2, -3.2, 14.6); P.quadraticCurveTo(0, 13.6, 3.2, 14.6); P.quadraticCurveTo(6.6, 13.2 - sw2, 10.4 + sw, 14.4);
-      P.quadraticCurveTo(8.2, 4, 4, -2.4); P.closePath(); };
+      P.quadraticCurveTo(-MX, 4, -HX + sw, 14.4);
+      P.quadraticCurveTo(-HS, 13.2 + sw2, -3.2, 14.6); P.quadraticCurveTo(0, 13.6, 3.2, 14.6); P.quadraticCurveTo(HS, 13.2 - sw2, HX + sw, 14.4);
+      P.quadraticCurveTo(MX, 4, 4, -2.4); P.closePath(); };
     const rg = P.createLinearGradient(-10, 0, 10, 0); rg.addColorStop(0, RED_D); rg.addColorStop(0.35, RED); rg.addColorStop(0.7, RED_L); rg.addColorStop(1, RED_D);
     robe(); P.fillStyle = rg; P.fill(); P.strokeStyle = EDGE; P.lineWidth = 0.7; P.stroke();
     // open front showing the dark lining
@@ -30736,12 +30739,12 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     if (SHEER) P.globalAlpha = 0.6;
     // folds
     P.strokeStyle = "rgba(40,0,6,0.5)"; P.lineWidth = 0.5;
-    P.beginPath(); P.moveTo(-4, 2); P.quadraticCurveTo(-6, 8, -6.6 + sw * 0.6, 13.8); P.moveTo(4, 2); P.quadraticCurveTo(6, 8, 6.6 + sw * 0.6, 13.8); P.stroke();
-    P.strokeStyle = "rgba(255,120,120,0.25)"; P.lineWidth = 0.4; P.beginPath(); P.moveTo(-6.2, 4); P.quadraticCurveTo(-8, 9, -8.6 + sw * 0.8, 13.6); P.stroke();
+    P.beginPath(); P.moveTo(-4, 2); P.quadraticCurveTo(-6 * RM, 8, -HS + sw * 0.6, 13.8); P.moveTo(4, 2); P.quadraticCurveTo(6 * RM, 8, HS + sw * 0.6, 13.8); P.stroke();
+    P.strokeStyle = "rgba(255,120,120,0.25)"; P.lineWidth = 0.4; P.beginPath(); P.moveTo(-6.2 * RM, 4); P.quadraticCurveTo(-8 * RM, 9, -8.6 * RW + sw * 0.8, 13.6); P.stroke();
     if (SHEER) P.globalAlpha = 1;   // the gold trim stays solid, it outlines the gauze
     // gold trim along the hem and down the opening
     P.strokeStyle = GOLD; P.lineWidth = 0.9;
-    P.beginPath(); P.moveTo(-10.4 + sw, 14.4); P.quadraticCurveTo(-6.6, 13.2 + sw2, -3.2, 14.6); P.quadraticCurveTo(0, 13.6, 3.2, 14.6); P.quadraticCurveTo(6.6, 13.2 - sw2, 10.4 + sw, 14.4); P.stroke();
+    P.beginPath(); P.moveTo(-HX + sw, 14.4); P.quadraticCurveTo(-HS, 13.2 + sw2, -3.2, 14.6); P.quadraticCurveTo(0, 13.6, 3.2, 14.6); P.quadraticCurveTo(HS, 13.2 - sw2, HX + sw, 14.4); P.stroke();
     P.lineWidth = 0.6; P.beginPath(); P.moveTo(-1.2, 1); P.quadraticCurveTo(-2.6, 8, -3.2, 14.4); P.moveTo(1.2, 1); P.quadraticCurveTo(2.6, 8, 3.2, 14.4); P.stroke();
     // bell sleeves with gold cuffs
     {
@@ -30847,13 +30850,38 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       gx = sd * (13 + lunge) + Math.sin(t * 30) * 0.5; gy = 1 - lunge * 0.3; phase = 1; }
     else { const e = ease((p - 0.68) / 0.32); gx = sd * 13 * (1 - e); gy = 1 - e; phase = 2; al = 1 - e * e * e; sc = 1 - 0.25 * e; }
     P.save(); P.lineCap = "round"; P.lineJoin = "round";
-    // gold threads from her sleeves and amulet to the escaping figure
+    // v7.82: her magic threads, glammed up. Each one is a braid of gold and crimson (her two magic colors) around a soft
+    // glow, with sparks running along it back toward her, and a glowing loop where it has caught the figure.
     if (p > 0.2){
-      const ta = Math.min(1, (p - 0.2) / 0.1) * al, tight = phase === 2 ? 0.2 : 1;
+      const ta = Math.min(1, (p - 0.2) / 0.1) * al, tight = phase === 2 ? 0.25 : phase === 1 ? 0.55 : 1;
+      const reel = phase === 2 ? 1.6 : 1;   // the braid and the sparks run faster as she reels it in
       [[sd * 5.5, 5], [0, 1.9], [-sd * 4, 5]].forEach(([fx, fy], i) => {
-        const tx = gx - sd * 1.2, ty = gy + 3 + i * 1.6, mx = (fx + tx) / 2, my = (fy + ty) / 2 + 3 * tight + Math.sin(t * 14 + i) * 0.6;
-        P.strokeStyle = "rgba(255,200,90," + (0.3 * ta).toFixed(3) + ")"; P.lineWidth = 1.6; P.beginPath(); P.moveTo(fx, fy); P.quadraticCurveTo(mx, my, tx, ty); P.stroke();
-        P.strokeStyle = "rgba(255,240,190," + (0.9 * ta).toFixed(3) + ")"; P.lineWidth = 0.4; P.beginPath(); P.moveTo(fx, fy); P.quadraticCurveTo(mx, my, tx, ty); P.stroke();
+        const tx = gx - sd * 1.2, ty = gy + 3 + i * 1.6;
+        const mx = (fx + tx) / 2, my = (fy + ty) / 2 + 3 * tight + Math.sin(t * 14 + i) * 0.6 * (phase === 1 ? 1.6 : 1);
+        const N = 22, pts = [];
+        for (let k = 0; k <= N; k++){ const u = k / N, v = 1 - u;
+          const x = v * v * fx + 2 * v * u * mx + u * u * tx, y = v * v * fy + 2 * v * u * my + u * u * ty;
+          const dx = 2 * v * (mx - fx) + 2 * u * (tx - mx), dy = 2 * v * (my - fy) + 2 * u * (ty - my), dl = Math.hypot(dx, dy) || 1;
+          pts.push([x, y, -dy / dl, dx / dl, u]); }
+        const path = (off, ph) => { P.beginPath(); pts.forEach(([x, y, nx, ny, u], k) => {
+            const w = Math.sin(u * Math.PI) * off * Math.sin(u * 14 + t * 9 * reel + ph);
+            k ? P.lineTo(x + nx * w, y + ny * w) : P.moveTo(x + nx * w, y + ny * w); }); };
+        // soft glow
+        P.strokeStyle = "rgba(255,190,90," + (0.22 * ta).toFixed(3) + ")"; P.lineWidth = 2.6; path(0, 0); P.stroke();
+        // the braid: gold and crimson twisting around each other
+        P.strokeStyle = "rgba(255,214,90," + (0.95 * ta).toFixed(3) + ")"; P.lineWidth = 0.55; path(0.75, i); P.stroke();
+        P.strokeStyle = "rgba(230,60,90," + (0.85 * ta).toFixed(3) + ")"; P.lineWidth = 0.45; path(0.75, i + Math.PI); P.stroke();
+        P.strokeStyle = "rgba(255,248,220," + (0.8 * ta).toFixed(3) + ")"; P.lineWidth = 0.22; path(0, 0); P.stroke();   // bright core
+        // sparks running along it, back toward her
+        for (let k = 0; k < 3; k++){ const u = 1 - ((t * 0.9 * reel + k / 3 + i * 0.21) % 1), j = Math.round(u * N), q = pts[j];
+          const tw = 0.55 + 0.45 * Math.sin(t * 20 + k * 2 + i); P.fillStyle = "rgba(255,250,215," + (ta * tw).toFixed(3) + ")";
+          const r = 0.55 * tw; P.beginPath(); P.moveTo(q[0], q[1] - r * 1.8); P.lineTo(q[0] + r * 0.6, q[1]); P.lineTo(q[0], q[1] + r * 1.8); P.lineTo(q[0] - r * 0.6, q[1]); P.closePath(); P.fill(); }
+        // a glowing loop where it has caught the figure, and a little glow where it leaves her sleeve
+        const lp = 0.7 + 0.3 * Math.sin(t * 12 + i);
+        P.strokeStyle = "rgba(255,214,90," + (0.9 * ta * lp).toFixed(3) + ")"; P.lineWidth = 0.4;
+        P.beginPath(); P.ellipse(tx, ty, 1.2, 0.7, t * 3 + i, 0, Math.PI * 2); P.stroke();
+        const hg = P.createRadialGradient(fx, fy, 0, fx, fy, 2); hg.addColorStop(0, "rgba(255,220,130," + (0.6 * ta).toFixed(3) + ")"); hg.addColorStop(1, "rgba(255,180,60,0)");
+        P.fillStyle = hg; P.beginPath(); P.arc(fx, fy, 2, 0, Math.PI * 2); P.fill();
       });
     }
     // the stick figure: leaping out, then reaching away as it's dragged back
