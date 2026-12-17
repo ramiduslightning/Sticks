@@ -1033,7 +1033,7 @@
 
       <div class="headerBlock">
         <div class="title">
-          <div>STICKS <span class="badge">v7.84</span></div>
+          <div>STICKS <span class="badge">v7.85</span></div>
           <div class="titleBtns">
             <button id="btnSkipLevel" class="btn-mini" aria-label="Skip to Level" title="Skip to Level" style="background:linear-gradient(180deg,#3aa7ff,#2d8ccc); color:#fff;">Level</button>
             <button class="btn-info btn-mini" id="btnInfo" title="How to Play">Info</button>
@@ -23645,6 +23645,7 @@ function sfxMonsterVictoryStreak(){
     for (let k = 0; k < 120 && (p.x < 1 || p.x > GRID_W - 2 || p.y < 2 || p.y > GRID_H - 2 || onStar(p)); k++) p = randomEmptyTile();
     game.treeX = p.x;
     game.treeY = p.y;
+    treeSpawnSeq++;   // v7.85
     game.treeActive = true;
     game.treePhase = "visible";
     // Beginner levels: 30s visible (then 15s blinking). Later levels: 15s + 15s.
@@ -25310,6 +25311,7 @@ function startFromNameInput(){
     game.level = 1;
     levelDropCount = 0;
     game.lives = 3;
+    treeTipSeen = [];   // v7.85
     game.score = 0;
     game.actions = 0;
 
@@ -28257,17 +28259,18 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     ctx.fillStyle = "#ffffff"; ctx.textBaseline = "middle"; ctx.textAlign = "left"; ctx.font = "bold 12px Arial"; ctx.fillText(big, tx + 16, by + 12);
     if (small){ ctx.font = "11px Arial"; ctx.fillStyle = "#ffe08a"; ctx.fillText(small, tx, by + 27); }
     ctx.restore(); }
+  const TREE_TIP_TREES = 3;   // v7.85: the tree tag shows on your first 3 trees each game, then you know the drill
+  let treeTipSeen = [], treeSpawnSeq = 0;
   function drawTreeHint(){
     if (levelIntro && levelIntro.active) return;
     const t = performance.now() / 1000, n = carryN();
     if (game.treeActive && !(game.treePhase === "blinking" && (Math.floor(game.treePhaseTimer / 10) % 2))){
       const cx = game.treeX * TILE + TILE / 2, cy = game.treeY * TILE + TILE / 2, on = game.playerX === game.treeX && game.playerY === game.treeY;
-      if (on){
+      if (on && !treeTipSeen.includes(treeSpawnSeq) && treeTipSeen.length < TREE_TIP_TREES) treeTipSeen.push(treeSpawnSeq);   // v7.85
+      if (on && treeTipSeen.includes(treeSpawnSeq)){
         if (moonStick && n === 0) hintBubble(cx, cy - TILE * 0.9, "heart", "PICK/DROP: offer the moon stick", "for bonus points");
         else if (n > 0) hintBubble(cx, cy - TILE * 0.9, "heart", game.lives >= MAX_LIVES ? "DROP a stick = mystery points" : "DROP a stick = +1 LIFE", "press Pick/Drop (free)");
         else hintBubble(cx, cy - TILE * 0.9, "sticks", "PICK = a full load of sticks", "press Pick/Drop (free)");
-      } else if (n > 0 && game.lives < MAX_LIVES){
-        hintHeart(cx, cy - TILE * 1.05 + Math.sin(t * 3) * 2, TILE * 0.32 * (1 + 0.12 * Math.sin(t * 5)), 0.95);   // a heart over the tree: it trades a stick for a life
       }
     }
     if (!game.lifeTileUsed && game.playerX === game.lifeTileX && game.playerY === game.lifeTileY && game.lifeTileFound){
@@ -28556,7 +28559,7 @@ function drawMysteryTreeArt(P,t,lines){P.save();mtBark(P);mtCanopy(P,t);mtLabel(
     ctx.scale(scale, scale);
 
     ctx.globalAlpha = 1;
-    drawMysteryTreeArt(ctx, t, [["LIFE", 5, 0]]);   // v7.84
+    drawMysteryTreeArt(ctx, t, []);   // v7.85: bark tree, no label
 
     ctx.restore();
     ctx.globalAlpha = 1;
