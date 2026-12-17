@@ -1033,7 +1033,7 @@
 
       <div class="headerBlock">
         <div class="title">
-          <div>STICKS <span class="badge">v7.74</span></div>
+          <div>STICKS <span class="badge">v7.76</span></div>
           <div class="titleBtns">
             <button id="btnSkipLevel" class="btn-mini" aria-label="Skip to Level" title="Skip to Level" style="background:linear-gradient(180deg,#3aa7ff,#2d8ccc); color:#fff;">Level</button>
             <button class="btn-info btn-mini" id="btnInfo" title="How to Play">Info</button>
@@ -3468,7 +3468,7 @@
   function drawHornCarry(){
     if (!hornProtected()) return;
     const item = game.carry.find(s => s && s.horn), val = item ? item.value : SP_HORN_VALUE;
-    const p = fxPlayerPx(), time = Date.now() * 0.001, fy = p.y - 42 + Math.sin(time * 2.2) * 4;
+    const p = fxPlayerPx(), time = Date.now() * 0.001, fy = p.y + Math.min(-42, headTopPx() - 22) + Math.sin(time * 2.2) * 4;   // v7.76: above your own head
     spDrawHorn(p.x, fy, 32, -0.3 + Math.sin(time * 1.6) * 0.1, 1.1);
     ctx.save(); ctx.fillStyle = "#ffd700"; ctx.strokeStyle = "#3d2f1f"; ctx.lineWidth = 2.2;
     ctx.font = "bold 10px ui-monospace, monospace"; ctx.textAlign = "center";
@@ -9561,7 +9561,7 @@ function initWildHorse(){
     } else if (e.phase === "perched"){
       e.x = perchX; e.y = perchY;
       if (!e.given && game.playerX === e.m.summit.x && game.playerY === e.m.summit.y){
-        if (game.carry.length < carryCap()){
+        if (true){   // v7.76: its bundle floats above your head, so a full load doesn't matter
           e.given = true;
           game.carry.push({ color: "#ffd700", value: e.value, fromPeak: true, feather: true, bundle: true });
           e.m.eagleHold = false; e.m.peakCollected = true; e.m.regrowT = 60 * 60;   // the summit's prize was the bundle; a new peak stick grows back later
@@ -9840,7 +9840,7 @@ function initWildHorse(){
     if (!featherProtected()) return;
     const item = game.carry.find(s => s && s.feather), val = item ? item.value : 25;
     const p = fxPlayerPx(), time = Date.now() * 0.001, pulse = 0.85 + Math.sin(time * 2.6) * 0.15;
-    const fy = p.y - 38 + Math.sin(time * 2.2) * 4;
+    const fy = p.y + Math.min(-38, headTopPx() - 20) + Math.sin(time * 2.2) * 4;   // v7.76: above your own head
     ctx.save();
     const gl = ctx.createRadialGradient(p.x, fy, 0, p.x, fy, 20);
     gl.addColorStop(0, `rgba(255,215,0,${0.5 * pulse})`); gl.addColorStop(0.5, `rgba(255,190,50,${0.25 * pulse})`); gl.addColorStop(1, "rgba(255,180,0,0)");
@@ -13422,7 +13422,7 @@ function initWildHorse(){
   // the Heat Stick, carried: it floats above you, glowing hot, with flames, sparks and glowing cracks
   function drawEmberCarry(){
     const item = game.carry && game.carry.find(c => c && c.ember); if (!item) return;
-    const p = fxPlayerPx(), t = Date.now() * 0.001, fy = p.y - 38 + Math.sin(t * 2.2) * 4, fl = 0.8 + Math.sin(t * 13) * 0.1 + Math.sin(t * 7.3) * 0.1;
+    const p = fxPlayerPx(), t = Date.now() * 0.001, fy = p.y + Math.min(-38, headTopPx() - 20) + Math.sin(t * 2.2) * 4, fl = 0.8 + Math.sin(t * 13) * 0.1 + Math.sin(t * 7.3) * 0.1;
     ctx.save();
     const gl = ctx.createRadialGradient(p.x, fy, 0, p.x, fy, 22); gl.addColorStop(0, `rgba(255,140,40,${0.55 * fl})`); gl.addColorStop(1, "rgba(255,80,0,0)");
     ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(p.x, fy, 22, 0, Math.PI * 2); ctx.fill();
@@ -16384,9 +16384,10 @@ function updateSpiderWebs(){
     const g = ctx.createRadialGradient(p.x, p.y - 2, r * 0.6, p.x, p.y - 2, r); g.addColorStop(0, "rgba(255,220,120,0)"); g.addColorStop(0.8, `rgba(255,220,120,${(0.12 * pulse).toFixed(3)})`); g.addColorStop(1, "rgba(255,220,120,0)");
     ctx.fillStyle = g; ctx.beginPath(); ctx.arc(p.x, p.y - 2, r, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = `rgba(255,236,170,${(0.35 * pulse).toFixed(2)})`; ctx.lineWidth = 0.8; ctx.beginPath(); ctx.arc(p.x, p.y - 2, r * 0.92, 0, Math.PI * 2); ctx.stroke();
-    drawAtlantisStick(ctx, p.x, p.y - 36, t, 0.62);
+    const atlUp = Math.min(0, headTopPx() - 20 + 36);   // v7.76: lifted above tall heads, hats and crowns
+    drawAtlantisStick(ctx, p.x, p.y - 36 + atlUp, t, 0.62);
     ctx.fillStyle = "#ffd700"; ctx.strokeStyle = "#3d2f1f"; ctx.lineWidth = 2.2; ctx.font = "bold 9px ui-monospace, monospace"; ctx.textAlign = "center";
-    ctx.strokeText("x" + ATL_VALUE, p.x, p.y - 49); ctx.fillText("x" + ATL_VALUE, p.x, p.y - 49);
+    ctx.strokeText("x" + ATL_VALUE, p.x, p.y - 49 + atlUp); ctx.fillText("x" + ATL_VALUE, p.x, p.y - 49 + atlUp);
     ctx.restore();
   }
 
@@ -18162,10 +18163,12 @@ function updateSpiderWebs(){
   // lowest-value special stick, and power sticks last, so your best sticks stay in your hands.
   function carryDropIndex(){
     const val = st => (st && st.value) || 1;
-    for (let i = game.carry.length - 1; i >= 0; i--){ const st = game.carry[i]; if (st && !st.power && val(st) <= 1) return i; }
+    for (let i = game.carry.length - 1; i >= 0; i--){ const st = game.carry[i]; if (st && !st.power && !floatsOverHead(st) && val(st) <= 1) return i; }
     let best = -1;
-    for (let i = game.carry.length - 1; i >= 0; i--){ const st = game.carry[i]; if (st && !st.power && (best < 0 || val(st) < val(game.carry[best]))) best = i; }
-    return best >= 0 ? best : game.carry.length - 1;
+    for (let i = game.carry.length - 1; i >= 0; i--){ const st = game.carry[i]; if (st && !st.power && !floatsOverHead(st) && (best < 0 || val(st) < val(game.carry[best]))) best = i; }
+    if (best >= 0) return best;
+    for (let i = game.carry.length - 1; i >= 0; i--){ const st = game.carry[i]; if (st && !floatsOverHead(st)) return i; }   // only power sticks left: the newest one
+    return game.carry.length - 1;   // (v7.76: the floating special sticks go last of all)
   }
   function pickupSpecialStick(type){
     game.carry.push({ color: POW[type] ? POW[type].hex : "#ffd400", value: POWER_STICK_VALUE, power: type, free: type === "speed" ? 10 : 0 });
@@ -23163,7 +23166,13 @@ function sfxMonsterVictoryStreak(){
     return game.playerX === game.holeX && game.playerY === game.holeY;
   }
   const BF_FOREST_SIZE = 2.4;   // v7.71: Forest Bigfoot is properly big now (was 1.9, barely taller than your stick)
-  function carryN(){ return game.carry.filter(s => !(s && s.bigfoot)).length; }   // v7.69: Bigfoot's stick floats above your head and doesn't use a slot
+  // v7.76: the special sticks that float above your head (Bigfoot's, the eagle's bundle, the Atlantis stick, the unicorn's
+  // rainbow horn stick, the ember) don't use a slot, so they never stop you picking up or getting another one
+  function floatsOverHead(s){ return !!(s && (s.bigfoot || s.feather || s.atlantis || s.horn || s.ember)); }
+  function carryN(){ return game.carry.filter(s => !floatsOverHead(s)).length; }
+  function headTopPx(){   // how high (in screen px above your tile) your stick's head, hat, crown or hair reaches
+    let headPx = -24; try { const sk = game.playerSkin || "classic"; headPx = vcerHeadTop(sk) * 1.45; if (sk === "sarge" && !sargeOnFoot() && !(snRideLift() > 0)) headPx = -35; if (sk === "fish") headPx = -33; } catch(_){}
+    return headPx; }
   function carryCap(){
     const base = Math.min(6, 3 + Math.floor((game.level - 1) / 3));
     // (Bonus rolls used to silently add +2 here, so the count jumped 3 -> 5 -> 3. Removed 2026-10-19:
@@ -27218,7 +27227,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
         return;
       }
 
-      if (game.carry.length === 0){
+      if (carryN() === 0){   // v7.75: Bigfoot's floating stick doesn't count
         // Fill from tree
         const cap = carryCap();
         // (Bug fix: this used to call randColor(), which doesn't exist, so the game
@@ -27235,8 +27244,9 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
         return;
       }
 
-      // Feed one stick to the tree
-      const st = game.carry.pop();
+      // Feed one stick to the tree: v7.75, the same rule as the extra-life square: your cheapest plain stick first,
+      // so your power sticks, bonus sticks and Bigfoot's stick are kept (it used to take whatever you picked up last)
+      const st = game.carry.splice(carryDropIndex(), 1)[0];
       sfxDeposit();
       logEvent("bonus","Fed 1 stick to the Tree." );
       setHud("Tree fed (+life/points)!");
