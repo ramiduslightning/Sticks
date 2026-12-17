@@ -1033,7 +1033,7 @@
 
       <div class="headerBlock">
         <div class="title">
-          <div>STICKS <span class="badge">v7.79</span></div>
+          <div>STICKS <span class="badge">v7.81</span></div>
           <div class="titleBtns">
             <button id="btnSkipLevel" class="btn-mini" aria-label="Skip to Level" title="Skip to Level" style="background:linear-gradient(180deg,#3aa7ff,#2d8ccc); color:#fff;">Level</button>
             <button class="btn-info btn-mini" id="btnInfo" title="How to Play">Info</button>
@@ -19446,7 +19446,7 @@ function updateSpiderWebs(){
 }
   
   function initMoon(){
-    moon.isFull = true;
+    moon.isFull = true; moon.refillAt = 0; moon.takebacks = 0;   // v7.80 / v7.81
     moon.cooldownTimer = 0;
     moon.playerWasOnMoon = false;
     // Don't reset moonStick here (v4.04: it's cashed in on Night; newLevel/skip credit any leftover)
@@ -19458,6 +19458,11 @@ function updateSpiderWebs(){
     // Decrease cooldown timer
     if(moon.cooldownTimer > 0){
       moon.cooldownTimer--;
+    }
+    if (moon.refillAt && !moon.isFull && performance.now() >= moon.refillAt){   // v7.80
+      moon.refillAt = 0; moon.isFull = true;
+      logEvent("moon", "🌕 The full moon shines again."); setHud("🌕 FULL MOON IS BACK");
+      try { const p = { x: moon.x, y: moon.y }; spawnSparks(p.x, p.y, 20, false); } catch(_){}
     }
     
     // Check if player is on the moon tile
@@ -19493,6 +19498,31 @@ function updateSpiderWebs(){
         playerGlowTimer = 300;
         try { moonGoddessMoment(); } catch(e){ console.warn(e); }   // v4.67
         
+      } else if (moonStick){
+        // v7.80: CRESCENT MOON while you still carry her stick: she warned you. She takes her stick back,
+        // and after a short rest her light returns and the moon is full again.
+        moonStick = null;
+        moon.cooldownTimer = 60 * 2;
+        moon.refillAt = performance.now() + 12000;
+        moon.takebacks = (moon.takebacks || 0) + 1;
+        if (moon.takebacks >= 2){   // v7.81: she warned you twice: this time it costs a life too
+          game.lives--; game.holeFlash = 1.2;
+          logEvent("death", "🌙 You crossed her crescent with her stick AGAIN. The Moon Goddess takes it back, and a life with it. (-1 life)");
+          setHud("🌙 SHE WARNED YOU! -1 LIFE");
+          beep(300, 0.3, "sawtooth", 0.06); setTimeout(() => beep(200, 0.4, "sawtooth", 0.06), 220);
+          spawnSparks(game.playerX, game.playerY, 24, false); updateUI();
+          if (game.lives <= 0){ gameOver(); return; }
+          try { if (!talk.cut){ talk.bubble = { text: ["Ow! Okay, okay, I'm listening now!", "She really meant it...", "Lesson learned. The hard way."][randInt(0, 2)], t0: performance.now() + 500, dur: 2600 }; talk.lastAt = performance.now(); } } catch(_){}
+          try { commitScoreToLeaderboard(); } catch(_){}
+          return;
+        }
+        logEvent("moon", "🌙 You crossed the crescent moon with her stick! The Moon Goddess takes it back. Her full moon returns in a few seconds.");
+        setHud("🌙 MOON STICK TAKEN BACK!");
+        beep(900, 0.15, "sine", 0.1); setTimeout(() => beep(700, 0.18, "sine", 0.1), 130); setTimeout(() => beep(520, 0.28, "sine", 0.1), 270);
+        spawnSparks(game.playerX, game.playerY, 24, false);
+        try { if (!talk.cut){ talk.bubble = { text: ["Hey! That was mine!", "Oops. She did warn me...", "Easy come, easy go."][randInt(0, 2)], t0: performance.now() + 500, dur: 2400 }; talk.lastAt = performance.now(); } } catch(_){}
+        try { commitScoreToLeaderboard(); } catch(_){}
+        updateUI();
       } else if(!moonStick) {
         // CRESCENT MOON: Only interact if player has deposited the moon stick already
         // Goddess takes 25 points and all sticks as offering
@@ -19934,7 +19964,7 @@ function updateSpiderWebs(){
       const opts = [];
       for (let dx = -2; dx <= 2; dx++) for (let dy = -2; dy <= 2; dy++){
         const x = game.holeX + dx, y = game.holeY + dy;
-        if ((dx || dy) && x >= 0 && y >= 0 && x < GRID_W && y < GRID_H && !isHole(x, y) && !isOccupiedByStick(x, y)) opts.push({ x, y });
+        if ((dx || dy) && x >= 0 && y >= 0 && x < GRID_W && y < GRID_H && !isHole(x, y) && !isOccupiedByStick(x, y) && !(moon && Math.abs(x - moon.x) <= 1 && Math.abs(y - moon.y) <= 1)) opts.push({ x, y });   // v7.81: never on or by the moon
       }
       if (opts.length) return opts[randInt(0, opts.length - 1)];
     }
@@ -26596,6 +26626,7 @@ Clear all sticks to advance — watch out for obstacles.`;
       if (nx===game.playerX && ny===game.playerY) continue;
       if (isLifeTile(nx,ny)) continue;
       if (isTreeTile(nx,ny)) continue;
+      try { if (currentLevelTheme().name === "Night Stick" && moon && Math.abs(nx - moon.x) <= 1 && Math.abs(ny - moon.y) <= 1) continue; } catch(_){}   // v7.81: never on or touching the moon
       return {x:nx,y:ny};
     }
     return randomEmptyTile();
@@ -31655,7 +31686,11 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       if (moon && Math.abs(x - moon.x) + Math.abs(y - moon.y) < 4) continue;
       const d = Math.abs(x - cx0) + Math.abs(y - cy0) + Math.random() * 2; if (d < bd){ bd = d; best = { x, y }; } }
     if (!best) best = { x: cx0, y: cy0 };
-    const line = first ? "Take this stick as a gift... and beware the crescent moon." : ["Take this stick as a gift.", "A gift for you, little stick.", "Take it, and carry it home."][randInt(0, 2)];
+    const tb = (moon && moon.takebacks) || 0;   // v7.81: she remembers when you didn't listen
+    const line = tb >= 1 ? ["You did not listen before, little stick. Cross my crescent with my light again, and it will cost you a life.",
+                             "Once, I forgave you. Bring my light across the crescent again, and I will take a life with it.",
+                             "I gave it, you lost it. Again I give... Cross my crescent once more, and you pay with a life."][randInt(0, 2)]
+               : first ? "Take this stick as a gift... and beware the crescent moon." : ["Take this stick as a gift.", "A gift for you, little stick.", "Take it, and carry it home."][randInt(0, 2)];
     const talkMs = Math.max(3000, line.length * 60);
     goddessVisit = { t0: performance.now(), x: best.x, y: best.y, line, talkMs, level: game.level, replied: false, first };
     try { talk.bubble = null; } catch(_){}
