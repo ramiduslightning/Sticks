@@ -1033,7 +1033,7 @@
 
       <div class="headerBlock">
         <div class="title">
-          <div>STICKS <span class="badge">v7.88</span></div>
+          <div>STICKS <span class="badge">v7.92</span></div>
           <div class="titleBtns">
             <button id="btnSkipLevel" class="btn-mini" aria-label="Skip to Level" title="Skip to Level" style="background:linear-gradient(180deg,#3aa7ff,#2d8ccc); color:#fff;">Level</button>
             <button class="btn-info btn-mini" id="btnInfo" title="How to Play">Info</button>
@@ -1103,7 +1103,7 @@
           <li><span class="badge">Bonus Sticks</span> Shiny gold sticks with a pulsing glow. Picking one <b>doubles</b> your remaining actions. When your actions run out you get a <b>Bonus Roll</b> (two dice, 2&ndash;12) and deposits are worth <b>2&times;</b>. Roll <b>any pair</b> (like 3 + 3) to bonus roll again. <b>Double 6 is the jackpot:</b> +25 points and another bonus roll.</li><li><span class="badge">Unlockable Sticks</span> Some sticks start <b>locked</b>. Beat the level shown on the lock to unlock that stick, then pick it on the start screen for your next game. Unlocks are saved in this browser.</li>
           <li><span class="badge">Secret Life Tile</span> One hidden square per level. Drop a stick on it for <b>+1 life</b> (or a mystery 10–50 points if you already have 5). It lights up in the level's color while you stand on it (brightest when you're carrying a stick).</li>
           <li><span class="badge">Power Sticks</span> Rare. Each one works <b>while you carry it</b>, and is worth <b>5</b> in the hole. <b>Speed:</b> 10 free moves. <b>Shield:</b> safe from hazards. <b>Vision:</b> the Secret Life Tile glows gold. Depositing or dropping it ends the power.</li>
-          <li><span class="badge">Mystery Tree</span> Pops up now and then. Stand on it and press Pick/Drop: carrying sticks, feed it one for <b>+1 life</b> (a mystery 10–50 points at 5 lives); empty-handed, get a <b>full load</b> of sticks. Then it vanishes.</li>
+          <li><span class="badge">Mystery Tree</span> Pops up now and then. Just walk into it (trunk or leaves): carrying sticks, it takes one for <b>+1 life</b> (a mystery 10–50 points at 5 lives); empty-handed, get a <b>full load</b> of sticks. Then it vanishes.</li>
         </ul>
 
         <div class="howtoHead">⚠️ DANGERS</div>
@@ -3591,7 +3591,7 @@
   }
   function g80DrawCassetteCarry(){   // carried: a gold stick floating above you, music notes drifting out
     if (!(game.carry && game.carry.some(s => s && s.cassette))) return;
-    const item = game.carry.find(s => s && s.cassette), p = fxPlayerPx(), t = Date.now() * 0.001, fy = p.y - 40 + Math.sin(t * 2.2) * 4;
+    const item = game.carry.find(s => s && s.cassette), p = fxPlayerPx(), t = Date.now() * 0.001, fy = p.y + Math.min(-40, headTopPx() - 20) + Math.sin(t * 2.2) * 4;   // v7.90: above your own head
     g80DrawGoldStick(p.x, fy, 30);
     ctx.save(); ctx.fillStyle = "#ffd700"; ctx.strokeStyle = "#3d2f1f"; ctx.lineWidth = 2.2; ctx.font = "bold 10px ui-monospace, monospace"; ctx.textAlign = "center";
     ctx.strokeText("x" + item.value, p.x + 18, fy - 10); ctx.fillText("x" + item.value, p.x + 18, fy - 10); ctx.restore();
@@ -17633,7 +17633,7 @@ function updateSpiderWebs(){
   }
   function vicDrawChampionCarry(){
     const item = game.carry && game.carry.find(c => c && c.champion); if (!item) return;
-    const p = fxPlayerPx(), t = performance.now() / 1000, fy = p.y - 42 + Math.sin(t * 2.2) * 4;
+    const p = fxPlayerPx(), t = performance.now() / 1000, fy = p.y + Math.min(-42, headTopPx() - 22) + Math.sin(t * 2.2) * 4;   // v7.90: above your own head
     const gl = ctx.createRadialGradient(p.x, fy, 0, p.x, fy, 22); gl.addColorStop(0, "rgba(255,215,0,0.45)"); gl.addColorStop(1, "rgba(255,215,0,0)");
     ctx.save(); ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(p.x, fy, 22, 0, VIC_TAU); ctx.fill(); ctx.restore();
     vicDrawChampion(p.x, fy, 1.15, false);
@@ -18161,14 +18161,15 @@ function updateSpiderWebs(){
   // which stick leaves your load when you drop one or feed the life tile: plain sticks first, power sticks last
   // v6.68: which carried stick you put down first. Plain x1 sticks go first, then the
   // lowest-value special stick, and power sticks last, so your best sticks stay in your hands.
-  function carryDropIndex(){
+  function carryDropIndex(){   // v7.90: the tree and the extra-life square take the LEAST valuable stick in your hands
+    // (power sticks like speed or vision included). On a tie, a plain stick goes before a power stick. Floating sticks are never taken.
     const val = st => (st && st.value) || 1;
-    for (let i = game.carry.length - 1; i >= 0; i--){ const st = game.carry[i]; if (st && !st.power && !floatsOverHead(st) && val(st) <= 1) return i; }
     let best = -1;
-    for (let i = game.carry.length - 1; i >= 0; i--){ const st = game.carry[i]; if (st && !st.power && !floatsOverHead(st) && (best < 0 || val(st) < val(game.carry[best]))) best = i; }
-    if (best >= 0) return best;
-    for (let i = game.carry.length - 1; i >= 0; i--){ const st = game.carry[i]; if (st && !floatsOverHead(st)) return i; }   // only power sticks left: the newest one
-    return game.carry.length - 1;   // (v7.76: the floating special sticks go last of all)
+    for (let i = game.carry.length - 1; i >= 0; i--){ const st = game.carry[i]; if (!st || floatsOverHead(st)) continue;
+      if (best < 0) { best = i; continue; }
+      const b = game.carry[best], d = val(st) - val(b);
+      if (d < 0 || (d === 0 && b.power && !st.power)) best = i; }
+    return best >= 0 ? best : game.carry.length - 1;
   }
   function pickupSpecialStick(type){
     game.carry.push({ color: POW[type] ? POW[type].hex : "#ffd400", value: POWER_STICK_VALUE, power: type, free: type === "speed" ? 10 : 0 });
@@ -19942,7 +19943,7 @@ function updateSpiderWebs(){
   }
   // v6.11: a cow covers its own square AND the one its head is over (the side it faces)
   function nsCowCovers(c, x, y){ return y === c.y && (x === c.x || x === c.x + (c.flip ? -1 : 1)); }
-  function nsCowOverStick(x, y, flip){ return isOccupiedByStick(x, y) || isOccupiedByStick(x + (flip ? -1 : 1), y); }
+  function nsCowOverStick(x, y, flip){ const x2 = x + (flip ? -1 : 1); return isOccupiedByStick(x, y) || isOccupiedByStick(x2, y) || treeCovers(x, y) || treeCovers(x2, y); }   // v7.89: cows keep out of the tree
   function nsCowAt(x, y){ return ns && ns.cows.find(c => !c.held && c.x === x && c.y === y); }
   // v4.71: a cow blocks its square (and, mid-amble, the square it's leaving). A cow being beamed up doesn't.
   function nsCowBlocks(x, y){ return !!(ns && ns.cows.some(c => !c.held && !(ufo && c === ufo.liftCow) && ((c.x === x && c.y === y) || (c.mode === "walk" && c.ox === x && c.oy === y)))); }
@@ -23200,7 +23201,7 @@ function sfxMonsterVictoryStreak(){
   const BF_FOREST_SIZE = 2.4;   // v7.71: Forest Bigfoot is properly big now (was 1.9, barely taller than your stick)
   // v7.76: the special sticks that float above your head (Bigfoot's, the eagle's bundle, the Atlantis stick, the unicorn's
   // rainbow horn stick, the ember) don't use a slot, so they never stop you picking up or getting another one
-  function floatsOverHead(s){ return !!(s && (s.bigfoot || s.feather || s.atlantis || s.horn || s.ember)); }
+  function floatsOverHead(s){ return !!(s && (s.bigfoot || s.feather || s.atlantis || s.horn || s.ember || s.cassette || s.champion)); }   // v7.90: + cassette and champion (they grow in value each level, so they float and never use a hand slot)
   function carryN(){ return game.carry.filter(s => !floatsOverHead(s)).length; }
   function headTopPx(){   // how high (in screen px above your tile) your stick's head, hat, crown or hair reaches
     let headPx = -24; try { const sk = game.playerSkin || "classic"; headPx = vcerHeadTop(sk) * 1.45; if (sk === "sarge" && !sargeOnFoot() && !(snRideLift() > 0)) headPx = -35; if (sk === "fish") headPx = -33; } catch(_){}
@@ -23650,7 +23651,7 @@ function sfxMonsterVictoryStreak(){
     // v6.58: the tree is taller and wider than a square, so keep it off the edges (fully on the board)
     let p = randomEmptyTile();
     const onStar = (q) => (typeof starGridTiles !== "undefined") && starGridTiles.some(st => st.x === q.x && st.y === q.y);   // v6.65: the stars keep their own squares too
-    const stickUnder = (q) => treeFootprint(q.x, q.y).some(([a,b]) => isOccupiedByStick(a,b));   // v7.88: never grow over a stick
+    const stickUnder = (q) => treeFootprint(q.x, q.y).some(([a,b]) => isOccupiedByStick(a,b) || (typeof ns !== "undefined" && ns && ns.cows && ns.cows.some(c => !c.held && (nsCowCovers(c, a, b) || (c.mode === "walk" && c.ox === a && c.oy === b)))));   // v7.89: or on a cow   // v7.88: never grow over a stick
     for (let k = 0; k < 400 && (p.x < 1 || p.x > GRID_W - 2 || p.y < 2 || p.y > GRID_H - 2 || onStar(p) || (k < 300 && stickUnder(p))); k++) p = randomEmptyTile();
     game.treeX = p.x;
     game.treeY = p.y;
@@ -23669,8 +23670,8 @@ function sfxMonsterVictoryStreak(){
     let seenTip = false;
     try { seenTip = localStorage.getItem("sticks_treeTipSeen") === "1"; } catch(e) {}
     if (!seenTip){
-      logEvent("bonus","💡 TIP: Walk onto the Tree and press Pick/Drop (free). Carrying sticks? Feed 1 for +1 life. Empty-handed? Get a full load of sticks.");
-      setHud("🌳 Walk to the Tree + Pick/Drop!");
+      logEvent("bonus","💡 TIP: Walk into the Tree. Carrying sticks? It takes 1 and gives +1 life. Empty-handed? You get a full load of sticks.");
+      setHud("🌳 Walk into the Tree!");
       try { localStorage.setItem("sticks_treeTipSeen","1"); } catch(e) {}
     }
     
@@ -26983,13 +26984,17 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
           setTimeout(() => { try { talk.bubble = { text: line, t0: performance.now(), dur: 2400 }; talk.lastAt = performance.now(); talkSound(); } catch(_){} }, 250); } } } catch(_){}
     }
 
-    // Arrived on the Tree: chime and tell the player what to do.
-    if (atTree(game.playerX, game.playerY)){   // v7.87
-      setTimeout(() => beep(659, 0.10, "sine", 0.08), 60);
-      setTimeout(() => beep(880, 0.14, "sine", 0.09), 170);
-      const tip = carryN() > 0 ? "feed 1 stick for +1 life" : "get a full load of sticks";
-      setHud("🌳 TREE! Press Pick/Drop");
-      logEvent("bonus", `🌳 You're at the Tree! Press Pick/Drop (free) to ${tip}.`);
+    // Arrived at the Tree (trunk or leaves). v7.89: it works by itself as you walk in. The one exception: holding only
+    // the moon stick, the tree asks first (Pick/Drop offers it for bonus points), so you never lose it by accident.
+    if (atTree(game.playerX, game.playerY)){
+      if (moonStick && carryN() === 0){
+        setTimeout(() => beep(659, 0.10, "sine", 0.08), 60);
+        setTimeout(() => beep(880, 0.14, "sine", 0.09), 170);
+        setHud("🌳 Press Pick/Drop to offer the moon stick");
+        logEvent("bonus", "🌳 The Tree senses the moon stick. Press Pick/Drop to offer it for bonus points.");
+      } else {
+        useTree();
+      }
     }
     
     // Lavender sparkle trail on Sparkle Stick!
@@ -27114,6 +27119,86 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     updateUI();
   }
 
+  // v7.89: using the Mystery Tree (free). Walking into it does this automatically; Pick/Drop there still works too.
+  function useTree(){
+      // Free: no Action spent at the Tree.
+
+      // Special case: moon blessing at tree with empty carry
+      if (moonStick && game.carry.length === 0){
+        const bonusPoints = moonStick.value || 25;
+        moonStick = null;
+        game.score += bonusPoints;
+        game.treePhase = 2;
+        game.treePhaseTimer = 90;
+        setHud(`🌙 Tree blessing! +${bonusPoints}`);
+        logEvent("bonus", `🌙 Moon blessing offered to the Tree! +${bonusPoints} points.`);
+        spawnSparks(game.treeX, game.treeY, 26);
+        sfxDeposit();
+        commitScoreToLeaderboard();
+        clearTree();
+        logEvent("info","🌳 Tree vanished.");
+        updateUI();
+        return;
+      }
+
+      if (carryN() === 0){   // v7.75: Bigfoot's floating stick doesn't count
+        // Fill from tree
+        const cap = carryCap();
+        // (Bug fix: this used to call randColor(), which doesn't exist, so the game
+        //  crashed silently and nothing happened when you used the Tree empty-handed.)
+        const makeColor = ()=> STICK_COLORS[randInt(0, STICK_COLORS.length - 1)];
+        for(let i=0;i<cap;i++) game.carry.push({ color: makeColor(), value:1 });
+        setHud(`🌳 FULL LOAD! (${cap} sticks)`);
+        logEvent("bonus",`🌳 Tree filled you to ${cap}.`);
+        sfxBonus();
+        spawnSparks(game.treeX, game.treeY, 22);
+        clearTree();
+        logEvent("info","🌳 Tree vanished.");
+        updateUI();
+        return;
+      }
+
+      // Feed one stick to the tree: v7.75, the same rule as the extra-life square: your cheapest plain stick first,
+      // so your power sticks, bonus sticks and Bigfoot's stick are kept (it used to take whatever you picked up last)
+      const st = game.carry.splice(carryDropIndex(), 1)[0];
+      sfxDeposit();
+      logEvent("bonus","Fed 1 stick to the Tree." );
+      setHud("Tree fed (+life/points)!");
+      spawnSparks(game.treeX, game.treeY, 14);
+
+      // Reward: life if not max, otherwise points
+      if (game.lives < MAX_LIVES){
+        game.lives++;
+        setHud("+1 LIFE");
+        logEvent("bonus","Tree grants +1 life.");
+        sfxExtraLife();
+        talkLifeCut("THE TREE GAVE YOU A LIFE!");   // v4.29
+      } else {
+        // v3.79 bug fix: this used TREE_MAXLIFE_POINTS, which didn't exist, so at full lives the game crashed
+        // quietly here (the stick was lost, no points, and the tree stayed). The constant is TREE_FEED_MAX_POINTS.
+        // v3.80: it's a MYSTERY tree: a random 10-50 points (steps of 5) when your lives are already full
+        const treePts = maxLifeBonusRoll();
+        game.score += treePts;
+        const jackpot = treePts >= 40;
+        setHud(jackpot ? `🌳 JACKPOT! +${treePts} pts` : `🌳 +${treePts} pts (max lives)`);
+        logEvent("bonus", jackpot ? `🌳 Mystery Tree JACKPOT! +${treePts} points (max lives).` : `🌳 The Mystery Tree grants +${treePts} points (max lives).`);
+        try { sfxLifeTileMaxBonus(); if (jackpot) startCelebrationMusic(5000); } catch(_){}
+        commitScoreToLeaderboard();
+      }
+
+      clearTree();
+      logEvent("info","🌳 Tree vanished.");
+
+      // Check if this was the last stick - advance level if board and carry are empty
+      blessingHint();
+      if (game.sticks.length === 0 && game.carry.length === 0 && !moonStick){
+        logEvent("level","Cleared the field!");
+        newLevel();
+      } else {
+        updateUI();
+      }
+      return;
+    }
   function pickOrDrop(){
     if (typeof atl !== "undefined" && atlOn() && (atl.inside || atl.beam)){ setHud(atl.beam ? "✨ Transporting..." : "🔱 Walk to the pedestal to take the golden stick"); return; }   // v5.58
     markLearnActivity();
@@ -27250,85 +27335,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     }
 
     // 2) TREE: always an action (fill, feed, or moon blessing)
-    if (onTree){
-      // Free: no Action spent at the Tree.
-
-      // Special case: moon blessing at tree with empty carry
-      if (moonStick && game.carry.length === 0){
-        const bonusPoints = moonStick.value || 25;
-        moonStick = null;
-        game.score += bonusPoints;
-        game.treePhase = 2;
-        game.treePhaseTimer = 90;
-        setHud(`🌙 Tree blessing! +${bonusPoints}`);
-        logEvent("bonus", `🌙 Moon blessing offered to the Tree! +${bonusPoints} points.`);
-        spawnSparks(game.treeX, game.treeY, 26);
-        sfxDeposit();
-        commitScoreToLeaderboard();
-        clearTree();
-        logEvent("info","🌳 Tree vanished.");
-        updateUI();
-        return;
-      }
-
-      if (carryN() === 0){   // v7.75: Bigfoot's floating stick doesn't count
-        // Fill from tree
-        const cap = carryCap();
-        // (Bug fix: this used to call randColor(), which doesn't exist, so the game
-        //  crashed silently and nothing happened when you used the Tree empty-handed.)
-        const makeColor = ()=> STICK_COLORS[randInt(0, STICK_COLORS.length - 1)];
-        for(let i=0;i<cap;i++) game.carry.push({ color: makeColor(), value:1 });
-        setHud(`🌳 FULL LOAD! (${cap} sticks)`);
-        logEvent("bonus",`🌳 Tree filled you to ${cap}.`);
-        sfxBonus();
-        spawnSparks(game.treeX, game.treeY, 22);
-        clearTree();
-        logEvent("info","🌳 Tree vanished.");
-        updateUI();
-        return;
-      }
-
-      // Feed one stick to the tree: v7.75, the same rule as the extra-life square: your cheapest plain stick first,
-      // so your power sticks, bonus sticks and Bigfoot's stick are kept (it used to take whatever you picked up last)
-      const st = game.carry.splice(carryDropIndex(), 1)[0];
-      sfxDeposit();
-      logEvent("bonus","Fed 1 stick to the Tree." );
-      setHud("Tree fed (+life/points)!");
-      spawnSparks(game.treeX, game.treeY, 14);
-
-      // Reward: life if not max, otherwise points
-      if (game.lives < MAX_LIVES){
-        game.lives++;
-        setHud("+1 LIFE");
-        logEvent("bonus","Tree grants +1 life.");
-        sfxExtraLife();
-        talkLifeCut("THE TREE GAVE YOU A LIFE!");   // v4.29
-      } else {
-        // v3.79 bug fix: this used TREE_MAXLIFE_POINTS, which didn't exist, so at full lives the game crashed
-        // quietly here (the stick was lost, no points, and the tree stayed). The constant is TREE_FEED_MAX_POINTS.
-        // v3.80: it's a MYSTERY tree: a random 10-50 points (steps of 5) when your lives are already full
-        const treePts = maxLifeBonusRoll();
-        game.score += treePts;
-        const jackpot = treePts >= 40;
-        setHud(jackpot ? `🌳 JACKPOT! +${treePts} pts` : `🌳 +${treePts} pts (max lives)`);
-        logEvent("bonus", jackpot ? `🌳 Mystery Tree JACKPOT! +${treePts} points (max lives).` : `🌳 The Mystery Tree grants +${treePts} points (max lives).`);
-        try { sfxLifeTileMaxBonus(); if (jackpot) startCelebrationMusic(5000); } catch(_){}
-        commitScoreToLeaderboard();
-      }
-
-      clearTree();
-      logEvent("info","🌳 Tree vanished.");
-
-      // Check if this was the last stick - advance level if board and carry are empty
-      blessingHint();
-      if (game.sticks.length === 0 && game.carry.length === 0 && !moonStick){
-        logEvent("level","Cleared the field!");
-        newLevel();
-      } else {
-        updateUI();
-      }
-      return;
-    }
+    if (onTree){ useTree(); return; }   // v7.89: the tree logic lives in useTree() (also runs by itself when you walk in)
 
     // 3) PICK UP a stick (including cursed/special)
     if (stickIdx >= 0){
@@ -27401,8 +27408,8 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
         try { setTimeout(() => chord([660,880,990],0.12,0.06,"triangle"), 120); } catch(e) {}
       } else {
         const cupcakeBonus = cupcakeMode > 0 ? " 🧁×2" : "";
-        logEvent("pickup",`Picked up a stick. (${game.carry.length}/${cap})`);
-        if (!bonusMsg) setHud(`Picked up${cupcakeBonus} (${game.carry.length}/${cap})`);
+        logEvent("pickup",`Picked up a stick. (${carryN()}/${cap})`);
+        if (!bonusMsg) setHud(`Picked up${cupcakeBonus} (${carryN()}/${cap})`);   // v7.90: floating sticks don't count
       }
 
       updateUI();
@@ -27411,7 +27418,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     }
 
     // 4) DROP a carried stick (or trigger life tile)
-    if (game.carry.length > 0){
+    if (carryN() > 0){   // v7.90: floating sticks (moon, Bigfoot, cassette, champion...) are never dropped or given away here
       if (isOccupiedByStick(px, py)){
         sfxError();
         setHud("Tile already has a stick.");
@@ -27478,6 +27485,11 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     }
 
     // No-op: don't spend actions
+    if (game.carry.length > 0 || moonStick){   // v7.91: only floating sticks: they can't be dropped, so say so instead of "No stick here"
+      try { beep(784, 0.10, "sine", 0.07); } catch(_){}
+      setHud("\u2728 Floating stick stays with you. Cash in at the hole!");   // (you only ever hold one floating stick at a time)
+      return;
+    }
     sfxError();
     setHud("No stick here.");
   }
@@ -28275,17 +28287,9 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     const t = performance.now() / 1000, n = carryN();
     if (game.treeActive && !(game.treePhase === "blinking" && (Math.floor(game.treePhaseTimer / 10) % 2))){
       const cx = game.treeX * TILE + TILE / 2, cy = game.treeY * TILE + TILE / 2, on = atTree(game.playerX, game.playerY);   // v7.87
-      if (on && !treeTipSeen.includes(treeSpawnSeq) && treeTipSeen.length < TREE_TIP_TREES) treeTipSeen.push(treeSpawnSeq);   // v7.85
-      if (on && treeTipSeen.includes(treeSpawnSeq)){
-        if (moonStick && n === 0) hintBubble(cx, cy - TILE * 0.38 - 20 * TREE_SCALE, "heart", "PICK/DROP: offer the moon stick", "for bonus points", cy + TILE * 0.55);
-        else if (n > 0) hintBubble(cx, cy - TILE * 0.38 - 20 * TREE_SCALE, "heart", game.lives >= MAX_LIVES ? "DROP a stick = mystery points" : "DROP a stick = +1 LIFE", "press Pick/Drop (free)", cy + TILE * 0.55);
-        else hintBubble(cx, cy - TILE * 0.38 - 20 * TREE_SCALE, "sticks", "PICK = a full load of sticks", "press Pick/Drop (free)", cy + TILE * 0.55);
-      }
+      if (on && moonStick && n === 0) hintBubble(cx, cy - TILE * 0.38 - 20 * TREE_SCALE, "heart", "PICK/DROP: offer the moon stick", "for bonus points", cy + TILE * 0.55);   // v7.89: the only tree tag left
     }
-    if (!game.lifeTileUsed && game.playerX === game.lifeTileX && game.playerY === game.lifeTileY && game.lifeTileFound){
-      const cx = game.lifeTileX * TILE + TILE / 2, cy = game.lifeTileY * TILE + TILE / 2;
-      hintBubble(cx, cy - TILE * 0.9, "heart", n > 0 ? "DROP a stick = +1 LIFE" : "Bring a stick here for +1 LIFE", n > 0 ? "press Pick/Drop" : "");
-    }
+    // v7.89: no tag on the hidden extra-life square: it's an easter egg for players to discover
   }
   function drawLifeHint(theme){
     if (game.lifeTileUsed) return;
@@ -31524,7 +31528,7 @@ function drawMysteryTreeArt(P,t,lines){P.save();mtBark(P);mtCanopy(P,t);mtLabel(
     if (th === "Night Stick" && ns && ns.cows){
       let mooed = false;
       for (const c of ns.cows){ if (c.held || (ufo && c === ufo.liftCow) || !inT(c.x, c.y)) continue;
-        const spot = away(c.x, c.y).find(([x, y]) => x >= 1 && y >= 2 && x <= GRID_W - 2 && y <= GRID_H - 2 && !isHole(x, y) && !inT(x, y) && !ns.cows.some(o => o !== c && o.x === x && o.y === y) && !(sargeParked() && sargePark.x === x && sargePark.y === y));
+        const spot = away(c.x, c.y).find(([x, y]) => x >= 1 && y >= 2 && x <= GRID_W - 2 && y <= GRID_H - 2 && !isHole(x, y) && !inT(x, y) && !treeCovers(x, y) && !ns.cows.some(o => o !== c && o.x === x && o.y === y) && !(sargeParked() && sargePark.x === x && sargePark.y === y));
         if (!spot) continue;
         const ddx = spot[0] - c.x, ddy = spot[1] - c.y;
         c.ox = c.x; c.oy = c.y; c.fx = c.x; c.fy = c.y; c.x = spot[0]; c.y = spot[1]; c.walkT = 15; c.mode = "walk"; c.next = randInt(240, 600);
