@@ -1033,7 +1033,7 @@
 
       <div class="headerBlock">
         <div class="title">
-          <div>STICKS <span class="badge">v7.93</span></div>
+          <div>STICKS <span class="badge">v8.06</span></div>
           <div class="titleBtns">
             <button id="btnSkipLevel" class="btn-mini" aria-label="Skip to Level" title="Skip to Level" style="background:linear-gradient(180deg,#3aa7ff,#2d8ccc); color:#fff;">Level</button>
             <button class="btn-info btn-mini" id="btnInfo" title="How to Play">Info</button>
@@ -10733,12 +10733,30 @@ function initWildHorse(){
     const toLX = (x) => ((x0 + x - m.e) / m.a - pp.x) / U, toLY = (y) => ((y0 + y - m.f) / m.d - pp.y) / U;
     return { pts: cols.map(x => [toLX(x), toLY(eff[x]) + 0.5]), minX: toLX(cols[0]), maxX: toLX(cols[cols.length - 1]) };
   }
+  // v7.95/v7.96: in the Forest fog your stick figure is half-hidden by the mist (fades in and out smoothly)
+  let _fogLayer = null, _fogK = 0;
+  function drawPlayerFogged(){
+    let inFog = false; try { inFog = isForest() && forestFogAt(game.playerX, game.playerY); } catch(_){}
+    _fogK += ((inFog ? 1 : 0) - _fogK) * 0.12;
+    if (_fogK < 0.02 || !ctx.getTransform) return false;
+    const main = ctx, cv = main.canvas;
+    if (!_fogLayer) _fogLayer = document.createElement("canvas");
+    if (_fogLayer.width !== cv.width || _fogLayer.height !== cv.height){ _fogLayer.width = cv.width; _fogLayer.height = cv.height; }
+    const L = _fogLayer.getContext("2d");
+    L.setTransform(1, 0, 0, 1, 0, 0); L.clearRect(0, 0, _fogLayer.width, _fogLayer.height); L.setTransform(main.getTransform());
+    try { ctx = L; drawPlayer(); } finally { ctx = main; }
+    L.setTransform(1, 0, 0, 1, 0, 0); L.globalCompositeOperation = "source-atop";
+    L.fillStyle = "rgba(196,208,204," + (0.6 * _fogK).toFixed(3) + ")"; L.fillRect(0, 0, _fogLayer.width, _fogLayer.height);   // v7.96/7.97: washed out by the fog, not black
+    L.globalCompositeOperation = "source-over";
+    main.save(); main.setTransform(1, 0, 0, 1, 0, 0); main.drawImage(_fogLayer, 0, 0); main.restore();
+    return true;
+  }
   function drawPlayerCharred(){
     const zk = (typeof talk !== "undefined" && talk.cut && talk.cut.kind === "zapped" && talkZooming);
     const zt = (performance.now() - zapAt) / 1000, a = zk ? 1 : (zt < 3.5 ? Math.max(0, 1 - zt / 3.5) : 0);
     let pp = null; try { pp = fxPlayerPx(); } catch(_){}
     if (!zk || !pp || !ctx.getTransform){
-      drawPlayer();
+      if (!drawPlayerFogged()) drawPlayer();
       if (a > 0 && pp){ ctx.save(); ctx.translate(pp.x, pp.y); ctx.scale(1.45, 1.45); try { drawCooked(ctx, game.playerSkin || "classic", a, performance.now() / 1000); } catch(_){} ctx.restore(); }
       return;
     }
@@ -11564,7 +11582,8 @@ function initWildHorse(){
     empty:  ["Bah! Empty hands?", "Nothin'? Get outta my forest!", "Not even a twig? Pathetic."],
     scared: ["Yikes! Bigfoot's stick!", "Nope. Not messin' with that.", "That's HIS stick?! I'm out!"],
     shield: ["Ow! What IS that thing?", "Hey! No fair!"],
-    timber: ["TIMBERRR!", "Watch yer head!", "Heads up, twig!"]
+    timber: ["TIMBERRR!", "Watch yer head!", "Heads up, twig!"],
+    bored:  ["Bah! Fine, keep your twigs!", "I got trees to chop anyway.", "Hidin' in a hole? Pfft.", "You can't stay there forever, twig!"]   // v7.95
   };
   function jackSay(j, kind){ const L = JACK_LINES[kind]; j.say = { text: L[randInt(0, L.length - 1)], t: 0 }; }
   function updateForestJacks(){
@@ -11588,6 +11607,11 @@ function initWildHorse(){
         if (j.chopT <= 0){ j.state = "walk"; j.tree = null; j.cool = 900 + randInt(0, 600); j.moveT = 60; j.swing = 0; }
         continue;
       }
+      // v7.95: he won't camp the hole. Wait near it for ~3 s while you're safe in it and he gives up and wanders off
+      if (inSanctuary() && dist <= 3 && j.flee <= 0){
+        if ((j.camp = (j.camp || 0) + 1) > 180){ j.camp = 0; j.flee = 420; j.bored = 900; j.moveT = 20; jackSay(j, "bored"); }
+      } else if (j.camp) j.camp = Math.max(0, j.camp - 2);
+      if (j.bored > 0) j.bored--;   // then ~15 s of wandering before he gets interested again
       if (--j.moveT > 0) continue;
       j.moveT = j.flee > 0 ? 45 : 80;
       const scared = bigfootProtected() && dist <= 5;
@@ -11599,7 +11623,7 @@ function initWildHorse(){
       let opts;
       if (j.flee > 0 || scared){
         opts = [[Math.sign(-dx) || (Math.random() < .5 ? 1 : -1), 0], [0, Math.sign(-dy) || (Math.random() < .5 ? 1 : -1)]];
-      } else if (dist <= 10){
+      } else if (dist <= 10 && !(j.bored > 0) && carryN() > 0){   // v7.96: only comes after you when you hold a stick
         opts = Math.abs(dx) >= Math.abs(dy) ? [[Math.sign(dx), 0], [0, Math.sign(dy)]] : [[0, Math.sign(dy)], [Math.sign(dx), 0]];
       } else {
         opts = [[1,0],[-1,0],[0,1],[0,-1]].sort(() => Math.random() - .5);
@@ -11608,10 +11632,10 @@ function initWildHorse(){
         if (!mx && !my) continue;
         const nx = j.x + mx, ny = j.y + my;
         if (nx < 0 || ny < 1 || nx >= GRID_W || ny >= GRID_H || forestTreeAt(nx, ny) || forestDozerAt(nx, ny) || (nx === game.holeX && ny === game.holeY)) continue;   // v5.21: and never into the sacred hole
-        j.x = nx; j.y = ny; if (mx) j.face = mx; break;
+        j.x = nx; j.y = ny; if (mx) j.face = mx; j.dy = my; break;   // v7.98: remember which way he walked
       }
       if (j.flee > 0) j.flee = Math.max(0, j.flee - 45);
-      if (!F.saidJack && dist <= 8){ F.saidJack = true; logEvent("info", "🪓 A lumberjack is after your sticks! He gets distracted by trees, though."); }
+      if (!F.saidJack && dist <= 8 && carryN() > 0){ F.saidJack = true; logEvent("info", "🪓 A lumberjack is after your sticks! He gets distracted by trees, though."); }
     }
     // caught you?
     for (const j of F.jacks){
@@ -11620,9 +11644,9 @@ function initWildHorse(){
         j.flee = 300; jackSay(j, "scared"); setHud("🪓 He's scared of Bigfoot's stick!"); logEvent("info", "🦶 The lumberjack took one look at Bigfoot's golden stick and ran!");
       } else if (activeShield > 0){
         j.flee = 300; jackSay(j, "shield"); setHud("SHIELD!"); logEvent("info", "🛡️ Your shield bounced the lumberjack away!");
-      } else if (game.carry.length){
+      } else if (carryN() > 0){   // v7.95: he only grabs a stick from your hands, never a floating one
         // he grabs one stick (never Bigfoot's) and tosses it into the woods; it keeps its value
-        const pickFrom = game.carry.map((s, i) => i);
+        const pickFrom = game.carry.map((s, i) => i).filter(i => !floatsOverHead(game.carry[i]));
         const i = pickFrom[randInt(0, pickFrom.length - 1)], st = game.carry.splice(i, 1)[0];
         const pos = randomEmptyTile();
         const keep = (st.value > 1 || st.feather || st.bigfoot) ? Object.assign({}, st) : null;
@@ -11877,10 +11901,36 @@ function initWildHorse(){
       }
     }
   }
-  function drawLumberjack(x, y, s, face, swing, alpha){
+  function drawLumberjack(x, y, s, face, swing, alpha, view){   // v7.98: view = "front" (walking down) | "back" (walking up) | "side" (walking across, a 3/4 turn)
+    const BACK = view === "back", SIDE = view === "side";
     // v3.23: a more realistic lumberjack: real face, bushy beard and brows, knit beanie, plaid sleeves, axe over the shoulder
     ctx.save(); ctx.globalAlpha = alpha == null ? 1 : alpha; ctx.translate(x, y); ctx.scale(s * face, s); ctx.lineCap = "round"; ctx.lineJoin = "round";
     const SKIN = "#e7b189", SKIN_D = "#b8825c", BEARD = "#6e4121", BEARD_D = "#4a2a12", BEARD_L = "#8a5a33";
+    // v8.04: big cartoon hands (bare, like the classic lumberjack pictures): a fist around the axe handle and a fist on his hip
+    const HAND_L = "#f3c39b";
+    const fist = (hx, hy, a) => {   // v8.06: softer cartoon fist: light outline, faint finger creases, thumb shaded rather than outlined
+      ctx.save(); ctx.translate(hx, hy); ctx.rotate(a + Math.PI / 2);   // local y runs along the handle
+      const soft = "rgba(150,95,60,0.55)";
+      const hand = ctx.createLinearGradient(-1.3, 0, 1.4, 0); hand.addColorStop(0, "#f2c29a"); hand.addColorStop(1, SKIN);
+      ctx.fillStyle = hand; ctx.strokeStyle = soft; ctx.lineWidth = 0.18;
+      ctx.beginPath(); ctx.moveTo(-1.25, -0.9); ctx.quadraticCurveTo(-1.4, 0.9, -0.6, 1.15); ctx.lineTo(1.0, 1.1);
+      ctx.quadraticCurveTo(1.55, 0.3, 1.3, -0.95); ctx.quadraticCurveTo(0, -1.35, -1.25, -0.9); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = "rgba(150,95,60,0.4)"; ctx.lineWidth = 0.13;                                      // two faint finger creases
+      for (const yy of [-0.05, 0.5]){ ctx.beginPath(); ctx.moveTo(0.75, yy); ctx.quadraticCurveTo(1.05, yy + 0.04, 1.32, yy - 0.04); ctx.stroke(); }
+      ctx.fillStyle = "rgba(255,225,200,0.6)"; ctx.beginPath(); ctx.ellipse(-0.3, 0.15, 0.6, 0.38, 0, 0, Math.PI * 2); ctx.fill();   // soft light on the back of the hand
+      ctx.fillStyle = "#e9b58c";                                                                          // thumb: a shaded curl, no hard outline
+      ctx.beginPath(); ctx.moveTo(-1.2, -0.75); ctx.quadraticCurveTo(-0.2, -1.5, 0.75, -0.95); ctx.quadraticCurveTo(0.95, -0.55, 0.5, -0.45); ctx.quadraticCurveTo(-0.3, -0.72, -1.0, -0.3); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = "rgba(150,95,60,0.35)"; ctx.lineWidth = 0.12; ctx.beginPath(); ctx.moveTo(-1.0, -0.32); ctx.quadraticCurveTo(-0.3, -0.72, 0.5, -0.46); ctx.stroke();   // thin line under the thumb
+      ctx.restore();
+    };
+    const hipFist = (hx, hy) => {   // fist resting on the hip, knuckles out
+      ctx.save(); ctx.translate(hx, hy);
+      ctx.fillStyle = SKIN; ctx.strokeStyle = SKIN_D; ctx.lineWidth = 0.3;
+      ctx.beginPath(); ctx.ellipse(0, 0, 1.15, 1.0, 0.3, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.lineWidth = 0.22; for (const yy of [-0.35, 0.15]){ ctx.beginPath(); ctx.moveTo(-0.9, yy); ctx.quadraticCurveTo(-0.4, yy + 0.12, 0.1, yy + 0.05); ctx.stroke(); }
+      ctx.fillStyle = HAND_L; ctx.beginPath(); ctx.ellipse(0.3, -0.4, 0.4, 0.25, 0.3, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    };
     ctx.fillStyle = "rgba(0,0,0,0.3)"; ctx.beginPath(); ctx.ellipse(0, 12.2, 6.2, 1.8, 0, 0, Math.PI * 2); ctx.fill();
     // jeans
     const jean = ctx.createLinearGradient(-4, 0, 4, 0); jean.addColorStop(0, "#2a4a7e"); jean.addColorStop(0.5, "#3a62a0"); jean.addColorStop(1, "#28467a");
@@ -11895,16 +11945,42 @@ function initWildHorse(){
       ctx.fillStyle = "#1d130b"; ctx.fillRect(sd < 0 ? -5.4 : 1.2, 11.7, 4.2, 0.6);
       ctx.fillStyle = "#c9a26a"; ctx.fillRect(sd < 0 ? -4.4 : 2.2, 10.5, 1.6, 0.35);   // laces
     }
-    // the axe, resting over his shoulder BEHIND his head (it swings when he chops)
-    ctx.save(); ctx.translate(3.2, -1.2); ctx.rotate(swing * 0.9); ctx.translate(-3.2, 1.2);
-    ctx.strokeStyle = "#5c3a1c"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(5.2, 3); ctx.lineTo(-2.6, -12.4); ctx.stroke();
-    ctx.strokeStyle = "#9a6a3a"; ctx.lineWidth = 0.5; ctx.beginPath(); ctx.moveTo(5, 2.6); ctx.lineTo(-2.5, -12); ctx.stroke();
-    ctx.save(); ctx.translate(-2.4, -12.2); ctx.rotate(-1.1);
-    const ax = ctx.createLinearGradient(0, -3, 0, 3); ax.addColorStop(0, "#e6e9ee"); ax.addColorStop(1, "#8d949e");
-    ctx.fillStyle = ax; ctx.strokeStyle = "#3d434b"; ctx.lineWidth = 0.4;
-    ctx.beginPath(); ctx.moveTo(-1, -1.2); ctx.lineTo(3.2, -2.8); ctx.quadraticCurveTo(4.6, 0, 3.2, 2.8); ctx.lineTo(-1, 1.2); ctx.closePath(); ctx.fill(); ctx.stroke();
-    ctx.restore();
-    ctx.restore();
+    // v7.99: a proper felling axe held in his right hand, up over the shoulder beside his head (visible from every side)
+    // v8.02: axe held across his body in BOTH hands (left low near the knob, right higher up), head up past his right shoulder
+    const AX0 = [-3.6, 6.3], AX1 = [6.9, -6.6];   // v8.05: held across his body in both hands (like the photo): low hand at the knob, high hand under the head                      // knob end -> top of the handle
+    const ang = Math.atan2(AX1[1] - AX0[1], AX1[0] - AX0[0]);          // handle direction
+    const alongH = (t) => [AX0[0] + (AX1[0] - AX0[0]) * t, AX0[1] + (AX1[1] - AX0[1]) * t];
+    const HL = alongH(0.09), HR = alongH(0.78);                          // where each hand grips
+    const PIV = [1.0, 0.2];                                             // chop swing pivots at his chest
+    const rotP = (p) => { const c = Math.cos(swing * 0.9), sn = Math.sin(swing * 0.9), dx = p[0] - PIV[0], dy = p[1] - PIV[1]; return [PIV[0] + dx * c - dy * sn, PIV[1] + dx * sn + dy * c]; };
+    const drawAxe = () => {
+      ctx.save(); ctx.lineCap = "round";
+      const nx = -Math.sin(ang) * 0.5, ny = Math.cos(ang) * 0.5;       // slight bow in the hickory
+      const mx = (AX0[0] + AX1[0]) / 2 + nx, my = (AX0[1] + AX1[1]) / 2 + ny;
+      const handle = () => { ctx.beginPath(); ctx.moveTo(AX0[0], AX0[1]); ctx.quadraticCurveTo(mx, my, AX1[0], AX1[1]); };
+      ctx.strokeStyle = "#3d2410"; ctx.lineWidth = 1.75; handle(); ctx.stroke();
+      const hg = ctx.createLinearGradient(AX0[0] + nx * 2, AX0[1] + ny * 2, AX0[0] - nx * 2, AX0[1] - ny * 2); hg.addColorStop(0, "#6b3f1a"); hg.addColorStop(0.5, "#c08a4e"); hg.addColorStop(1, "#7a4b22");
+      ctx.strokeStyle = hg; ctx.lineWidth = 1.2; handle(); ctx.stroke();
+      ctx.strokeStyle = "rgba(255,225,170,0.45)"; ctx.lineWidth = 0.3;   // grain shine
+      ctx.beginPath(); ctx.moveTo(AX0[0] - nx * 0.5, AX0[1] - ny * 0.5); ctx.quadraticCurveTo(mx - nx * 0.5, my - ny * 0.5, AX1[0] - nx * 0.5, AX1[1] - ny * 0.5); ctx.stroke();
+      ctx.fillStyle = "#3d2410"; ctx.beginPath(); ctx.ellipse(AX0[0], AX0[1], 0.95, 0.6, ang, 0, Math.PI * 2); ctx.fill();   // knob
+      // head: forged steel, blade facing out to his right
+      ctx.translate(AX1[0], AX1[1]); ctx.rotate(ang + Math.PI / 2); ctx.translate(0, 1.1);
+      ctx.fillStyle = "#2b2f35"; ctx.beginPath(); ctx.roundRect(-2.7, -1.25, 2.3, 2.5, 0.5); ctx.fill();   // poll
+      const cheek = ctx.createLinearGradient(0, -3.6, 0, 3.6); cheek.addColorStop(0, "#7d8894"); cheek.addColorStop(0.5, "#4f5964"); cheek.addColorStop(1, "#353d46");
+      ctx.fillStyle = cheek; ctx.strokeStyle = "#1c2127"; ctx.lineWidth = 0.35;
+      ctx.beginPath(); ctx.moveTo(-0.6, -1.3); ctx.lineTo(2.6, -2.3); ctx.quadraticCurveTo(3.2, -3.5, 4.2, -3.7); ctx.lineTo(4.2, 3.7); ctx.quadraticCurveTo(3.2, 3.5, 2.6, 2.3); ctx.lineTo(-0.6, 1.3); ctx.closePath(); ctx.fill(); ctx.stroke();
+      const edge = ctx.createLinearGradient(3.2, 0, 4.9, 0); edge.addColorStop(0, "#9aa3ad"); edge.addColorStop(0.6, "#eef2f6"); edge.addColorStop(1, "#ffffff");
+      ctx.fillStyle = edge; ctx.beginPath(); ctx.moveTo(3.3, -3.6); ctx.quadraticCurveTo(5.3, 0, 3.3, 3.6); ctx.lineTo(4.2, 3.7); ctx.lineTo(4.2, -3.7); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = "rgba(255,255,255,0.9)"; ctx.lineWidth = 0.25; ctx.beginPath(); ctx.moveTo(4.4, -3.3); ctx.quadraticCurveTo(5.6, 0, 4.4, 3.3); ctx.stroke();
+      ctx.strokeStyle = "rgba(220,228,236,0.35)"; ctx.lineWidth = 0.2;
+      for (const yy of [-1.6, -0.5, 0.6, 1.7]){ ctx.beginPath(); ctx.moveTo(0, yy * 0.8); ctx.lineTo(3.0, yy * 1.25); ctx.stroke(); }
+      ctx.fillStyle = "#c9a14a"; ctx.beginPath(); ctx.arc(1.0, 0.9, 0.38, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#3d2410"; ctx.beginPath(); ctx.ellipse(-0.6, 0, 0.45, 1.1, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    };
+    const swingAxe = (fn) => { ctx.save(); ctx.translate(PIV[0], PIV[1]); ctx.rotate(swing * 0.9); ctx.translate(-PIV[0], -PIV[1]); fn(); ctx.restore(); };
+    if (BACK) swingAxe(drawAxe);   // from behind, the axe is in front of him, so mostly hidden by his body: just the head shows past his shoulder
     // plaid shirt
     ctx.save();
     ctx.beginPath(); ctx.moveTo(-4.2, -0.6); ctx.quadraticCurveTo(-4.2, -2.6, -2, -2.8); ctx.lineTo(2, -2.8); ctx.quadraticCurveTo(4.2, -2.6, 4.2, -0.6);
@@ -11915,25 +11991,43 @@ function initWildHorse(){
     ctx.strokeStyle = "rgba(255,190,170,0.25)"; ctx.lineWidth = 0.25;
     for (let i = -5; i <= 5; i += 2.6){ ctx.beginPath(); ctx.moveTo(i + 1.8, -3); ctx.lineTo(i + 1.8, 6); ctx.stroke(); }
     ctx.restore();
-    // suspenders + belt
+    // suspenders + belt (from behind: they cross in an X, no buckle)
     ctx.strokeStyle = "#3f2a16"; ctx.lineWidth = 0.9;
-    ctx.beginPath(); ctx.moveTo(-2, -2.6); ctx.lineTo(-1.6, 4.8); ctx.moveTo(2, -2.6); ctx.lineTo(1.6, 4.8); ctx.stroke();
-    ctx.fillStyle = "#3f2a16"; ctx.fillRect(-3.9, 4.6, 7.8, 1); ctx.fillStyle = "#c9a26a"; ctx.fillRect(-0.6, 4.65, 1.2, 0.9);
+    if (BACK){ ctx.beginPath(); ctx.moveTo(-2, -2.6); ctx.lineTo(1.6, 4.8); ctx.moveTo(2, -2.6); ctx.lineTo(-1.6, 4.8); ctx.stroke(); }
+    else { ctx.beginPath(); ctx.moveTo(-2, -2.6); ctx.lineTo(-1.6, 4.8); ctx.moveTo(2, -2.6); ctx.lineTo(1.6, 4.8); ctx.stroke(); }
+    ctx.fillStyle = "#3f2a16"; ctx.fillRect(-3.9, 4.6, 7.8, 1); if (!BACK){ ctx.fillStyle = "#c9a26a"; ctx.fillRect(-0.6, 4.65, 1.2, 0.9); }
     // arms in plaid sleeves, with hands
     const sleeve = (pts) => {
       ctx.strokeStyle = "#8f1f19"; ctx.lineWidth = 2.4; ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]); pts.slice(1).forEach(p => ctx.lineTo(p[0], p[1])); ctx.stroke();
       ctx.strokeStyle = "rgba(25,8,8,0.5)"; ctx.lineWidth = 0.5; ctx.setLineDash([0.6, 0.9]); ctx.stroke(); ctx.setLineDash([]);
     };
-    sleeve([[-3.7, -1.6], [-5, 1.4], [-4.6, 3.8]]);
-    ctx.fillStyle = SKIN; ctx.beginPath(); ctx.arc(-4.6, 4.3, 0.95, 0, Math.PI * 2); ctx.fill();
-    ctx.save(); ctx.translate(3.2, -1.2); ctx.rotate(swing * 0.9); ctx.translate(-3.2, 1.2);
-    sleeve([[3.7, -1.6], [5.4, 0.6], [4.6, 2.2]]);
-    ctx.fillStyle = SKIN; ctx.beginPath(); ctx.arc(4.6, 2.4, 0.95, 0, Math.PI * 2); ctx.fill();
-    ctx.restore();
+    const gL = rotP(HL), gR = rotP(HR);
+    if (BACK){   // from behind: both arms reach forward around the handle
+      sleeve([[-3.7, -1.6], [-5.0, 1.8], [-4.0, 3.6]]); sleeve([[3.7, -1.6], [5.6, 0.6], [4.8, -1.0]]);
+    } else {
+      sleeve([[-3.7, -1.6], [-5.2, 2.0], [gL[0] - 0.3, gL[1] - 0.7]]);   // left arm hangs down to the knob end
+      sleeve([[3.7, -1.6], [6.1, 1.0], [gR[0] + 0.4, gR[1] + 0.8]]);     // right arm bent up, hand under the axe head
+    }
+    if (!BACK) swingAxe(() => { drawAxe(); fist(HL[0], HL[1], ang); fist(HR[0], HR[1], ang); });   // v8.05: drawn before his head so the beard hangs over the handle
+    if (BACK){   // v8.00: the back of his head: short cropped hair under the beanie, skin at the nape, just a hint of beard by the jaw
+      ctx.fillStyle = SKIN; ctx.strokeStyle = SKIN_D; ctx.lineWidth = 0.35;
+      ctx.beginPath(); ctx.arc(-4.1, -6.8, 0.9, 0, Math.PI * 2); ctx.arc(4.1, -6.8, 0.9, 0, Math.PI * 2); ctx.fill();   // ears
+      ctx.beginPath(); ctx.ellipse(0, -7, 4, 4.3, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();                          // head
+      ctx.fillStyle = BEARD_D; ctx.beginPath(); ctx.ellipse(-3.6, -3.9, 0.7, 0.9, 0.4, 0, Math.PI * 2); ctx.ellipse(3.6, -3.9, 0.7, 0.9, -0.4, 0, Math.PI * 2); ctx.fill();   // beard edge by the jaw
+      ctx.save(); ctx.beginPath(); ctx.ellipse(0, -7, 4, 4.3, 0, 0, Math.PI * 2); ctx.clip();
+      const hg = ctx.createLinearGradient(0, -11, 0, -3.5); hg.addColorStop(0, BEARD_L); hg.addColorStop(1, BEARD_D);
+      ctx.fillStyle = hg; ctx.beginPath(); ctx.moveTo(-4.2, -12); ctx.lineTo(4.2, -12); ctx.lineTo(4.2, -4.6);
+      ctx.quadraticCurveTo(2.4, -3.5, 1.2, -3.6); ctx.lineTo(0, -3.2); ctx.lineTo(-1.2, -3.6); ctx.quadraticCurveTo(-2.4, -3.5, -4.2, -4.6); ctx.closePath(); ctx.fill();   // short hair, tapered hairline at the nape
+      ctx.strokeStyle = "rgba(30,15,5,0.45)"; ctx.lineWidth = 0.22;
+      for (let xx = -3.4; xx <= 3.4; xx += 0.85){ ctx.beginPath(); ctx.moveTo(xx, -9.6); ctx.lineTo(xx * 0.9, -4.0 + Math.abs(xx) * 0.2); ctx.stroke(); }
+      ctx.restore();
+      ctx.strokeStyle = "rgba(150,95,65,0.5)"; ctx.lineWidth = 0.3; ctx.beginPath(); ctx.moveTo(-0.8, -2.95); ctx.quadraticCurveTo(0, -2.7, 0.8, -2.95); ctx.stroke();   // neck crease
+    } else {
     // head: real face
     ctx.fillStyle = SKIN; ctx.strokeStyle = SKIN_D; ctx.lineWidth = 0.35;
     ctx.beginPath(); ctx.arc(-4.1, -6.8, 0.9, 0, Math.PI * 2); ctx.arc(4.1, -6.8, 0.9, 0, Math.PI * 2); ctx.fill();   // ears
     ctx.beginPath(); ctx.ellipse(0, -7, 4, 4.3, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.save(); if (SIDE) ctx.translate(1.1, 0);   // 3/4 turn: features shift toward where he's heading
     ctx.fillStyle = "rgba(220,90,80,0.35)"; ctx.beginPath(); ctx.ellipse(-2.4, -6.1, 1.1, 0.7, 0, 0, Math.PI * 2); ctx.ellipse(2.4, -6.1, 1.1, 0.7, 0, 0, Math.PI * 2); ctx.fill();
     // bushy beard with strands, wavy bottom
     const bg = ctx.createLinearGradient(0, -6, 0, 0); bg.addColorStop(0, BEARD_L); bg.addColorStop(1, BEARD);
@@ -11957,6 +12051,8 @@ function initWildHorse(){
     ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(-1.4, -7.9, 0.17, 0, Math.PI * 2); ctx.arc(1.7, -7.9, 0.17, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = BEARD_D; ctx.lineWidth = 0.75;
     ctx.beginPath(); ctx.moveTo(-2.7, -8.5); ctx.quadraticCurveTo(-1.6, -9.2, -0.6, -8.45); ctx.moveTo(2.7, -8.5); ctx.quadraticCurveTo(1.6, -9.2, 0.6, -8.45); ctx.stroke();
+    ctx.restore();
+    }
     // hair tufts under the hat
     ctx.fillStyle = BEARD; ctx.beginPath(); ctx.ellipse(-3.9, -8.8, 0.9, 1.3, 0.3, 0, Math.PI * 2); ctx.ellipse(3.9, -8.8, 0.9, 1.3, -0.3, 0, Math.PI * 2); ctx.fill();
     // knit beanie: rounded dome, ribbed rolled cuff, fluffy pom-pom
@@ -12140,6 +12236,16 @@ function initWildHorse(){
     ctx.restore();
   }
 
+  function forestDozerHaze(bx, by, haze, d, time){   // v7.94
+    const T = TILE, view = d.dir && d.dir[1] > 0 ? "front" : d.dir && d.dir[1] < 0 ? "rear" : "side";
+    ctx.save();
+    ctx.save(); ctx.translate(bx, by - T * 0.2); ctx.scale(1, 0.62);
+    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, T * 2.9);
+    g.addColorStop(0, `rgba(198,209,205,${haze})`); g.addColorStop(0.8, `rgba(194,206,202,${haze})`); g.addColorStop(1, "rgba(185,198,194,0)");
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, T * 2.9, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+    // v7.95: no headlights, just swallowed by the fog
+    ctx.restore();
+  }
   function forestDrawMid(){
     if (!isForest()) return;
     const F = forest, T = TILE, time = performance.now() * 0.001;
@@ -12163,7 +12269,8 @@ function initWildHorse(){
     // lumberjacks
     for (const j of F.jacks){
       const x = (j.px + .5) * T, y = (j.py + .5) * T - 3, bob = j.state === "walk" ? Math.abs(Math.sin(time * 6)) * 0.8 : 0;
-      drawLumberjack(x, y - 3 - bob, 1.5, j.face, j.state !== "walk" ? j.swing : 0, 1);   // v3.22: player-sized
+      const jview = j.state !== "walk" ? "side" : j.dy < 0 ? "back" : j.dy > 0 ? "front" : "side";   // v7.98: faces the way he walks
+      drawLumberjack(x, y - 3 - bob, 1.5, j.face, j.state !== "walk" ? j.swing : 0, 1, jview);   // v3.22: player-sized
       if (j.say){
         const a = Math.min(1, j.say.t / 8, (150 - j.say.t) / 20);
         ctx.save(); ctx.globalAlpha = a; ctx.font = "bold 10px Arial"; const w = ctx.measureText(j.say.text).width + 14, bx = Math.max(w / 2 + 3, Math.min(GRID_W * TILE - w / 2 - 3, x)), by = y - 40;
@@ -12212,12 +12319,24 @@ function initWildHorse(){
         ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill(); ctx.restore();
       }
     }
+    // v7.96: sticks deeper in the fog are half-hidden by it (like the bulldozer), not dark outlines
+    for (const st of game.sticks){
+      if (Math.max(Math.abs(st.x - game.playerX), Math.abs(st.y - game.playerY)) <= 1 || !forestFogAt(st.x, st.y)) continue;
+      ctx.save(); ctx.globalAlpha = 0.42; try { drawStick(st); } catch(_){} ctx.restore();
+    }
     // ...but anything right next to you shows through
     for (const st of game.sticks) if (Math.max(Math.abs(st.x - game.playerX), Math.abs(st.y - game.playerY)) <= 1 && forestFogAt(st.x, st.y)) drawStick(st);
     if (Math.max(Math.abs(game.holeX - game.playerX), Math.abs(game.holeY - game.playerY)) <= 1 && forestFogAt(game.holeX, game.holeY)) drawHole(currentLevelTheme());
     // the bulldozer (always visible: it's the one that can squish you)
     const d = F.dozer;
-    if (d) drawBulldozer((d.px + .5) * T, (d.py + .5) * T, 1.5, d.face, d.warn, !(d.pause > 0), d.dir);   // v5.19: bigger than the lumberjacks
+    if (d){
+      const bx = (d.px + .5) * T, by = (d.py + .5) * T;
+      drawBulldozer(bx, by, 1.5, d.face, d.warn, !(d.pause > 0), d.dir);   // v5.19: bigger than the lumberjacks
+      // v7.94: in fog it's a dark shape in the mist with its headlights cutting through; within 1 square it comes out clear
+      const dist = Math.max(Math.abs(d.px - game.playerX), Math.abs(d.py - game.playerY));
+      const haze = !forestFogAt(d.px, d.py) || dist <= 1 ? 0 : dist === 2 ? 0.55 : 0.9;
+      if (haze > 0) forestDozerHaze(bx, by, haze, d, time);
+    }
   }
   const BIGFOOT_BYE = [["HRRMM!", "(take good care of it)"], ["HRRMM...", "(don't tell anyone I'm real)"], ["HRRMM.", "(shh... you never saw me)"]];
   function forestDrawTop(){
@@ -35194,16 +35313,16 @@ ctx.restore();
       const armWave = Math.sin(time * 2) * 1.5;
       
       ctx.beginPath();
-      ctx.arc(0, -7, 7, 0, Math.PI*2);
+      ctx.arc(0, -6, 6, 0, Math.PI*2);   // v7.95: head r7 -> r6, a touch smaller
       ctx.stroke();
 
       // Antenna bob
       const antennaBob = Math.sin(time * 3) * 1.3;   // v2.64: was 0.5
       ctx.beginPath();
-      ctx.moveTo(-3, -14);
-      ctx.lineTo(-6, -19 + antennaBob);
-      ctx.moveTo(3, -14);
-      ctx.lineTo(6, -19 - antennaBob);
+      ctx.moveTo(-2.6, -11.8);
+      ctx.lineTo(-5.4, -16.3 + antennaBob);
+      ctx.moveTo(2.6, -11.8);
+      ctx.lineTo(5.4, -16.3 - antennaBob);
       ctx.stroke();
 
       // v3.37: neon green glowing antenna tips (were yellow)
@@ -35212,13 +35331,13 @@ ctx.restore();
       ctx.shadowColor = "#39ff14"; ctx.shadowBlur = 6 + tipGlow * 6;
       ctx.fillStyle = "#5dff3a";
       ctx.beginPath();
-      ctx.arc(-6, -20 + antennaBob, 1.7, 0, Math.PI*2);
-      ctx.arc(6, -20 - antennaBob, 1.7, 0, Math.PI*2);
+      ctx.arc(-5.4, -17.1 + antennaBob, 1.6, 0, Math.PI*2);
+      ctx.arc(5.4, -17.1 - antennaBob, 1.6, 0, Math.PI*2);
       ctx.fill();
       ctx.fillStyle = "rgba(230,255,220,0.9)";
       ctx.beginPath();
-      ctx.arc(-6.4, -20.4 + antennaBob, 0.55, 0, Math.PI*2);
-      ctx.arc(5.6, -20.4 - antennaBob, 0.55, 0, Math.PI*2);
+      ctx.arc(-5.8, -17.5 + antennaBob, 0.5, 0, Math.PI*2);
+      ctx.arc(5.0, -17.5 - antennaBob, 0.5, 0, Math.PI*2);
       ctx.fill();
       ctx.restore();
       ctx.strokeStyle = strokeBase;
@@ -35700,7 +35819,7 @@ ctx.restore();
       let hy = -6;
       if (skin === "rex") hy = -10;
       else if (skin === "robot") hy = -8;
-      else if (skin === "alien") hy = -7;
+      else if (skin === "alien") hy = -6.5;   // v7.95
       else if (skin === "sally") hy = -8 + swayHat;
       else if (skin === "angel") hy = -6 + headBobHat;
       else if (skin === "rick") hy = -6;
