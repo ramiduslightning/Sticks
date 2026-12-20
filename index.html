@@ -1033,7 +1033,7 @@
 
       <div class="headerBlock">
         <div class="title">
-          <div>STICKS <span class="badge">v8.06</span></div>
+          <div>STICKS <span class="badge">v8.07</span></div>
           <div class="titleBtns">
             <button id="btnSkipLevel" class="btn-mini" aria-label="Skip to Level" title="Skip to Level" style="background:linear-gradient(180deg,#3aa7ff,#2d8ccc); color:#fff;">Level</button>
             <button class="btn-info btn-mini" id="btnInfo" title="How to Play">Info</button>
@@ -8854,7 +8854,7 @@ function initWildHorse(){
     if (b.phase === "here"){
       // reach the summit while he's there: he hands you the stick
       if (!b.given && game.playerX === b.m.summit.x && game.playerY === b.m.summit.y){
-        if (game.carry.length < carryCap()){
+        if (true){   // v8.07: his stick floats above your head (like the eagle's bundle, v7.76), so a full load doesn't matter
           b.given = true;
           game.carry.push({ color: "#8a5a30", value: BIGFOOT_VALUE, fromPeak: true, bigfoot: true });
           logEvent("bonus", `🦶 Bigfoot gave you his stick (x${BIGFOOT_VALUE})! Rams and lightning can't hurt you until you deposit it.`);
@@ -19810,19 +19810,31 @@ function updateSpiderWebs(){
 
   // v4.05: the named special sticks (Bigfoot, eagle bundle, unicorn horn, gold cassette, Champion's) each
   // float above your head with their own art. Higher-value sticks (summit peaks, monster wins) are ordinary sticks.
-  // v5.06: the golden cassette is grabbed the moment you step on its square, no pick-up needed
-  function g80AutoGrabCassette(){
-    const i = game.sticks.findIndex(s => s && s.keep && s.keep.cassette && s.x === game.playerX && s.y === game.playerY);
+  // v8.07: the house rule. Floating sticks (they ride above your head) are grabbed the moment you step on
+  // their square, no button needed. Power sticks (speed, vision, shield) and ordinary sticks still take Pick/Drop,
+  // because they use a carry slot and picking them is a choice.
+  function announceKeepPickup(k){
+    if (!k) return;
+    if (k.champion){ logEvent("bonus", "🏆 You've got the CHAMPION'S STICK (x100)! Drop it in the hole for 100 points, or walk it into a drone or the tank to blow it up!");
+      setHud("🏆 CHAMPION'S STICK x100! HOLE = 100 PTS · DRONE/TANK = 💥");
+      try { [523, 659, 784, 1047, 1319, 1568].forEach((f, k) => setTimeout(() => beep(f, 0.12, "triangle", 0.06), k * 80)); } catch(e){} }
+    if (k.cassette){ logEvent("bonus", `📼 Golden cassette! It's a Throwback Stick (x${k.value}). The shadow monsters can't stand the music. Rewind it to the hole!`); setHud(`📼 THROWBACK STICK x${k.value}!`);
+      try { [523, 659, 784, 1047, 1319].forEach((f, k) => setTimeout(() => beep(f, 0.09, "square", 0.04), k * 70)); } catch(e){} }
+    if (k.horn){ logEvent("bonus", `🌈 You got the unicorn's rainbow stick (x${k.value})! Rainbows chase away storm clouds, so the grumpy cloud can't rain on you until you deposit it.`); setHud(`🌈 RAINBOW STICK x${k.value}!`); }
+  }
+  function autoGrabFloatingStick(){
+    const i = game.sticks.findIndex(s => s && s.keep && floatsOverHead(s.keep) && s.x === game.playerX && s.y === game.playerY);
     if (i < 0) return false;
     const s = game.sticks.splice(i, 1)[0];
     game.carry.push(Object.assign({}, s.keep));
-    logEvent("bonus", `📼 Golden cassette! It's a Throwback Stick (x${s.keep.value}). The shadow monsters can't stand the music. Rewind it to the hole!`);
-    setHud(`📼 THROWBACK STICK x${s.keep.value}!`);
-    try { [523, 659, 784, 1047, 1319].forEach((f, k) => setTimeout(() => beep(f, 0.09, "square", 0.04), k * 70)); } catch(e){}
+    announceKeepPickup(s.keep);
+    if (s.keep.feather) logEvent("bonus", `🦅 Got the golden bundle back (x${s.keep.value})!`);
+    try { sfxPickup(); } catch(e){}
     try { spawnSparks(game.playerX, game.playerY, 14); } catch(e){}
     updateUI();
     return true;
   }
+  function g80AutoGrabCassette(){ return autoGrabFloatingStick(); }   // v8.07: kept for old calls; covers every floating stick now
   function isSpecialCarry(s){ return !!(s && (s.bigfoot || s.feather || s.horn || s.cassette || s.champion || s.ember || s.power || s.atlantis)); }
   // v4.04: specials get cashed in on the level where you found them. Only skipping a level credits them for you.
   function cashInSpecials(reason){
@@ -27072,7 +27084,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
     try { sargeShooAnimals(dx, dy); } catch(e){ console.warn(e); }   // v6.06
     try { atlAfterMove(); } catch(e){ console.warn(e); }   // v5.55: portals and the pedestal
     tutorialEvent("move");
-    try { g80AutoGrabCassette(); } catch(e){ console.warn(e); }   // v5.06
+    try { autoGrabFloatingStick(); } catch(e){ console.warn(e); }   // v8.07: every floating stick grabs itself (was cassette only, v5.06)
     try { if (mountains.length) mtnAfterMove(); } catch(_){}
     if (wadeCreek){ try { fxPop("Splash!", "#7fd8ff", 11); } catch(_){} [700, 500].forEach((f, k) => setTimeout(() => beep(f, 0.05, "triangle", 0.05), k * 50)); }
     beep(220,0.03,"triangle",0.02);
@@ -27496,12 +27508,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
         game.carry.push(Object.assign({}, s.keep));
         if (s.keep.feather) logEvent("bonus", `🦅 Got the golden bundle back (x${s.keep.value})!`);
         else if (!s.keep.champion && !s.keep.cassette && !s.keep.horn && (s.keep.value || 1) > 1) logEvent("bonus", `Got your x${s.keep.value} stick back!`);   // v6.68
-        if (s.keep.champion){ logEvent("bonus", "🏆 You've got the CHAMPION'S STICK (x100)! Drop it in the hole for 100 points, or walk it into a drone or the tank to blow it up!");
-          setHud("🏆 CHAMPION'S STICK x100! HOLE = 100 PTS · DRONE/TANK = 💥");
-          try { [523, 659, 784, 1047, 1319, 1568].forEach((f, k) => setTimeout(() => beep(f, 0.12, "triangle", 0.06), k * 80)); } catch(e){} }
-        if (s.keep.cassette){ logEvent("bonus", `📼 Golden cassette! It's a Throwback Stick (x${s.keep.value}). The shadow monsters can't stand the music. Rewind it to the hole!`); setHud(`📼 THROWBACK STICK x${s.keep.value}!`);
-          try { [523, 659, 784, 1047, 1319].forEach((f, k) => setTimeout(() => beep(f, 0.09, "square", 0.04), k * 70)); } catch(e){} }
-        if (s.keep.horn){ logEvent("bonus", `🌈 You got the unicorn's rainbow stick (x${s.keep.value})! Rainbows chase away storm clouds, so the grumpy cloud can't rain on you until you deposit it.`); setHud(`🌈 RAINBOW STICK x${s.keep.value}!`); }
+        announceKeepPickup(s.keep);   // v8.07: shared with the walk-over auto-grab
       } else game.carry.push({ color:s.color, value:stickValue });
 
       if(cupcakeMode > 0 && stickValue === 2 && !s.keep){
