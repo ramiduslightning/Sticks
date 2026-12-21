@@ -1033,7 +1033,7 @@
 
       <div class="headerBlock">
         <div class="title">
-          <div>STICKS <span class="badge">v8.07</span></div>
+          <div>STICKS <span class="badge">v8.09</span></div>
           <div class="titleBtns">
             <button id="btnSkipLevel" class="btn-mini" aria-label="Skip to Level" title="Skip to Level" style="background:linear-gradient(180deg,#3aa7ff,#2d8ccc); color:#fff;">Level</button>
             <button class="btn-info btn-mini" id="btnInfo" title="How to Play">Info</button>
@@ -12503,6 +12503,23 @@ function initWildHorse(){
     snowman = { x, y, moveTimer: 90, bobTimer: 0 };
   }
   
+  // v8.09: no shared squares with the snowman. You can't walk into him (like the reindeer and the demon), and when he
+  // catches you he hops straight back off your square instead of sitting on top of you while he backs away.
+  function snowmanBlocks(x, y){
+    return currentLevelTheme().name === "Ice Stick" && !!snowman && !snowman.melt && !snowman.smash && snowman.x === x && snowman.y === y;
+  }
+  function snowmanBounceOff(){
+    if (!snowman) return;
+    let best = null, bd = -1;
+    for (const [mx, my] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]]){
+      const nx = snowman.x + mx, ny = snowman.y + my;
+      if (nx < 0 || ny < 0 || nx >= GRID_W || ny >= GRID_H) continue;
+      if ((nx === game.holeX && ny === game.holeY) || deerAt(nx, ny) || (nx === game.playerX && ny === game.playerY)) continue;
+      const d = Math.abs(nx - game.playerX) + Math.abs(ny - game.playerY) + Math.random() * 0.1;
+      if (d > bd){ bd = d; best = { x: nx, y: ny }; }
+    }
+    if (best){ snowman.x = best.x; snowman.y = best.y; }
+  }
   function updateSnowman(){
     if (!snowman || game.pendingMonster) return;
     snowman.bobTimer = (snowman.bobTimer + (snowman.waiting ? 0.04 : 0.1 + 0.12 * snowmanUrgency())) % (Math.PI * 2);   // v4.14: bobs faster as he speeds up
@@ -12561,7 +12578,7 @@ function initWildHorse(){
         updateUI();
         return;
       }
-      const backOff = () => { snowman.retreat = 5; snowman.moveTimer = 25; };
+      const backOff = () => { snowman.retreat = 5; snowman.moveTimer = 25; snowmanBounceOff(); };   // v8.09: he steps off your square right away
       if (activeShield > 0){
         logEvent("info", "Shield blocked the snowman! He's backing off.");
         setHud("SHIELD!");
@@ -21946,6 +21963,16 @@ async function playBgTrack(fromStart=false){
 
   // v6.76 NEON CUPCAKE: replaces the 🧁 emoji. A pink paper cup with a lavender frosting swirl and stick arms and legs;
   // your stick's own head sits in the frosting (opt.head draws it), and the candle in its hand is the timer (life 1 -> 0).
+// v8.08: how far Stinky's frosting lid is lifted in cupcake mode: up and peeking most of the time, then he ducks
+// down inside and pops back up, like he does in his can
+function stinkyCupLift(t){
+  const c = t % 7;
+  if (c < 4.6) return 3.2 + 0.3 * Math.sin(t * 1.7);
+  if (c < 5.0){ const u = (c - 4.6) / 0.4; return (3.2 + 0.3 * Math.sin(t * 1.7)) * (1 - u * u); }
+  if (c < 6.2) return 0;
+  if (c < 6.45){ const u = (c - 6.2) / 0.25; return 4.4 * u; }
+  const u = Math.min(1, (c - 6.45) / 0.55); return 4.4 - 1.2 * u + 0.3 * Math.sin(t * 1.7) * u;
+}
 function drawNeonCupcake(P, x, y, s, t, skin, life, opt){
   opt = opt || {};
   const T = Math.PI * 2, bob = Math.sin(t * 5) * 0.8;
@@ -21956,8 +21983,47 @@ function drawNeonCupcake(P, x, y, s, t, skin, life, opt){
   // stick legs + arms (white neon, behind the cup)
   const sw = Math.sin(t * 6);
   P.save(); P.shadowColor = "rgba(255,255,255,0.9)"; P.shadowBlur = 3; P.strokeStyle = "#ffffff"; P.lineWidth = 1.7;
-  P.beginPath(); P.moveTo(-2.5, 7); P.lineTo(-4.5 - sw * 0.6, 13); P.moveTo(2.5, 7); P.lineTo(4.5 - sw * 0.6, 13);   // legs
-  P.moveTo(-6.8, 1.5); P.lineTo(-11.5, -1.5 + sw * 1.2); P.moveTo(6.8, 1.5); P.lineTo(11.5, -1.5 - sw * 1.2); P.stroke();   // arms out, waving
+  if (skin === "rex"){
+    // v8.08: Rex stays a dog: his two little stub legs (like his normal look) trotting under the cup, no arms,
+    // and his wagging tail out the back; no hands, so his candle stands in the frosting
+    const tr = Math.sin(t * 9);
+    P.lineWidth = 1.5; P.beginPath();
+    P.moveTo(-2.2, 7.6); P.lineTo(-2.2 + tr * 0.5, 11.8); P.moveTo(2.2, 7.6); P.lineTo(2.2 - tr * 0.5, 11.8); P.stroke();
+    const wag = Math.sin(t * 14) * 2.2;   // his tail sticks out the back of the cup and wags fast
+    P.lineWidth = 1.5; P.beginPath(); P.moveTo(6.6, 3.2); P.quadraticCurveTo(10.4, 2.6 + wag * 0.3, 11.6 + wag * 0.4, -1.8 + wag); P.stroke();
+  } else if (skin === "fish"){
+    // v8.08: Fish Stick keeps his arms, but a merman tail curls out of the bottom of the cup instead of legs
+    P.beginPath(); P.moveTo(-6.8, 1.5); P.lineTo(-11.5, -1.5 + sw * 1.2); P.moveTo(6.8, 1.5); P.lineTo(11.5, -1.5 - sw * 1.2); P.stroke();
+    P.restore(); P.save();
+    // v8.08: the tail sweeps down and out to the side with the fin to the right, like his normal look
+    const sw2 = Math.sin(t * 4), ex = 9.4, ey = 11.2 + sw2 * 1.0;
+    const bz = (u) => { const a = (1 - u) * (1 - u), b2 = 2 * u * (1 - u), c = u * u;
+      return { x: a * 0 + b2 * 0.4 + c * ex, y: a * 7.4 + b2 * 14.4 + c * ey,
+               dx: 2 * (1 - u) * (0.4 - 0) + 2 * u * (ex - 0.4), dy: 2 * (1 - u) * (14.4 - 7.4) + 2 * u * (ey - 14.4) }; };
+    const L = [], R = [];
+    for (let k = 0; k <= 14; k++){ const u = k / 14, q = bz(u), n = Math.hypot(q.dx, q.dy) || 1, w = 4.3 * (1 - u) + 0.9 * u;
+      L.push([q.x + (-q.dy / n) * w, q.y + (q.dx / n) * w]); R.push([q.x - (-q.dy / n) * w, q.y - (q.dx / n) * w]); }
+    const tailPath = () => { P.beginPath(); P.moveTo(L[0][0], L[0][1]); L.forEach(([a, b3]) => P.lineTo(a, b3)); for (let k = R.length - 1; k >= 0; k--) P.lineTo(R[k][0], R[k][1]); P.closePath(); };
+    const tg = P.createLinearGradient(-3, 7, ex, ey); tg.addColorStop(0, "#43e0cf"); tg.addColorStop(1, "#1a86a6");
+    tailPath(); P.fillStyle = tg; P.shadowColor = "rgba(80,240,220,0.8)"; P.shadowBlur = 3; P.fill();
+    P.shadowBlur = 0; P.strokeStyle = "#ffffff"; P.lineWidth = 0.55; P.stroke();   // white edge, like his in-game tail
+    P.save(); tailPath(); P.clip(); P.strokeStyle = "rgba(255,255,255,0.45)"; P.lineWidth = 0.35;   // scale shimmer
+    for (let k = 1; k < 12; k++){ const q = bz(k / 13), n = Math.hypot(q.dx, q.dy) || 1, w = 4.3 * (1 - k / 13);
+      for (let m = -1; m <= 1; m++){ const ox = q.x + (-q.dy / n) * w * 0.55 * m, oy = q.y + (q.dx / n) * w * 0.55 * m;
+        P.beginPath(); P.arc(ox, oy, 0.7, Math.atan2(q.dy, q.dx) - 1.2, Math.atan2(q.dy, q.dx) + 1.2); P.stroke(); } }
+    P.restore();
+    // the fin: two flukes fanning out from the tip, across the tail's direction
+    const q1 = bz(1), ang = Math.atan2(q1.dy, q1.dx);
+    P.save(); P.translate(q1.x, q1.y); P.rotate(ang);
+    const fg = P.createLinearGradient(0, 0, 4, 0); fg.addColorStop(0, "#5ff2de"); fg.addColorStop(1, "#b98cff");
+    P.fillStyle = fg; P.shadowColor = "rgba(120,240,230,0.9)"; P.shadowBlur = 3;
+    P.beginPath(); P.moveTo(0, 0); P.quadraticCurveTo(1.2, -2.2, 4.2, -3.6 - sw2 * 0.4); P.quadraticCurveTo(2.6, -1, 2.4, 0);
+    P.quadraticCurveTo(2.6, 1, 4.2, 3.6 + sw2 * 0.4); P.quadraticCurveTo(1.2, 2.2, 0, 0); P.fill();
+    P.shadowBlur = 0; P.strokeStyle = "#ffffff"; P.lineWidth = 0.45; P.stroke(); P.restore();
+  } else {
+    P.beginPath(); P.moveTo(-2.5, 7); P.lineTo(-4.5 - sw * 0.6, 13); P.moveTo(2.5, 7); P.lineTo(4.5 - sw * 0.6, 13);   // legs
+    P.moveTo(-6.8, 1.5); P.lineTo(-11.5, -1.5 + sw * 1.2); P.moveTo(6.8, 1.5); P.lineTo(11.5, -1.5 - sw * 1.2); P.stroke();   // arms out, waving
+  }
   P.restore();
   // the paper cup: pleated, pink/lavender stripes
   P.save(); P.beginPath(); P.moveTo(-7.4, 0); P.lineTo(7.4, 0); P.lineTo(5.6, 8); P.lineTo(-5.6, 8); P.closePath(); P.clip();
@@ -21965,6 +22031,27 @@ function drawNeonCupcake(P, x, y, s, t, skin, life, opt){
   for (let i = -6; i <= 6; i += 2){ P.fillStyle = "rgba(255,255,255,0.28)"; P.beginPath(); P.moveTo(i - 0.35, 0); P.lineTo(i + 0.35, 0); P.lineTo(i * 0.76 + 0.3, 8); P.lineTo(i * 0.76 - 0.3, 8); P.closePath(); P.fill(); }
   P.restore();
   P.strokeStyle = "rgba(120,30,90,0.55)"; P.lineWidth = 0.5; P.beginPath(); P.moveTo(-7.4, 0); P.lineTo(7.4, 0); P.lineTo(5.6, 8); P.lineTo(-5.6, 8); P.closePath(); P.stroke();
+  // v8.08: Stinky's frosting is his lid: it lifts so his eyes can peek out of the dark cupcake, then drops shut
+  const stinkyLid = skin === "stinky" && !opt.noStinkyLid, useHead = opt.head && !stinkyLid;
+  let lidG = 0;
+  if (stinkyLid){
+    lidG = stinkyCupLift(t);
+    if (lidG > 0.25){
+      P.fillStyle = "#07090c"; P.beginPath(); P.moveTo(-7.3, 0.4); P.lineTo(-6.7, 1.3 - lidG); P.lineTo(6.7, 1.3 - lidG); P.lineTo(7.3, 0.4); P.closePath(); P.fill();
+      if (lidG > 0.9){
+        const look = Math.sin(t * 0.7) > 0.55 ? 1 : Math.sin(t * 0.7) < -0.6 ? -1 : 0, blink = ((t % 4.3) / 4.3) > 0.955 ? 0.15 : 1;
+        const ey = 0.5 - Math.min(lidG, 3.4) * 0.45;
+        [-1.9, 1.9].forEach(ex => {
+          const gl = P.createRadialGradient(ex, ey, 0, ex, ey, 1.7); gl.addColorStop(0, "rgba(255,255,220,0.25)"); gl.addColorStop(1, "rgba(255,255,220,0)"); P.fillStyle = gl; P.beginPath(); P.arc(ex, ey, 1.7, 0, T); P.fill();
+          P.fillStyle = "#f4f1e4"; P.beginPath(); P.ellipse(ex, ey, 1.1, 0.66 * blink, 0, 0, T); P.fill();
+          if (blink > 0.5){ P.fillStyle = "#111"; P.beginPath(); P.arc(ex + look * 0.45, ey + 0.05, 0.38, 0, T); P.fill();
+            P.fillStyle = "#fff"; P.beginPath(); P.arc(ex + look * 0.45 + 0.12, ey - 0.12, 0.1, 0, T); P.fill(); }
+          P.fillStyle = "rgba(7,9,12,0.9)"; P.beginPath(); P.ellipse(ex, ey - 0.58, 1.25, 0.36, 0, 0, T); P.fill();   // heavy lid, like his can look
+        });
+      }
+    }
+    P.save(); P.translate(-7.6, 0); P.rotate(-0.05 * Math.min(lidG, 4.2) + Math.sin(t * 1.7) * 0.012 * Math.min(lidG, 1)); P.translate(7.6, -lidG);   // hinged a little at the left, like a lid
+  }
   // frosting swirl: three soft tiers of lavender
   const tier = (cy, rx, ry, c1, c2) => { const gg = P.createLinearGradient(0, cy - ry, 0, cy + ry); gg.addColorStop(0, c1); gg.addColorStop(1, c2);
     P.fillStyle = gg; P.beginPath(); P.ellipse(0, cy, rx, ry, 0, 0, T); P.fill(); };
@@ -21972,15 +22059,22 @@ function drawNeonCupcake(P, x, y, s, t, skin, life, opt){
   P.fillStyle = "#c9a7ff"; P.beginPath(); P.moveTo(-8.4, 0.4);
   for (let i = 0; i <= 8; i++){ const xx = -8.4 + i * 2.1; P.quadraticCurveTo(xx - 1.05, 2.4, xx, 0.6); } P.lineTo(8.4, -2); P.lineTo(-8.4, -2); P.closePath(); P.fill();
   tier(-1.8, 8.2, 3.4, "#f1e4ff", "#c4a2ff");
-  if (opt.head){ opt.head(P); tier(-4.6, 6.6, 2.6, "#f6ecff", "#cdb0ff"); }   // the stick's own head sits IN the frosting
+  if (useHead){ opt.head(P); tier(-4.6, 6.6, 2.6, "#f6ecff", "#cdb0ff"); }   // the stick's own head sits IN the frosting
   else { tier(-5.4, 6.4, 3.0, "#f6ecff", "#cdb0ff");
   tier(-8.4, 4.2, 2.4, "#fbf5ff", "#d6bdff"); }
   // swirl lines
   P.strokeStyle = "rgba(150,110,220,0.45)"; P.lineWidth = 0.4;
-  P.beginPath(); P.ellipse(0, -3.6, 7.2, 1.6, 0, 0.15, Math.PI - 0.15); if (!opt.head){ P.moveTo(5.3, -7); P.ellipse(0, -7, 5.3, 1.3, 0, 0.15, Math.PI - 0.15); } P.stroke();
+  P.beginPath(); P.ellipse(0, -3.6, 7.2, 1.6, 0, 0.15, Math.PI - 0.15); if (!useHead){ P.moveTo(5.3, -7); P.ellipse(0, -7, 5.3, 1.3, 0, 0.15, Math.PI - 0.15); } P.stroke();
   // sprinkles
   const sp = [[-5,-2.5,"#ff6fae",0.6],[3.6,-1.4,"#5fd4ff",-0.5],[-1.6,-6.4,"#ffd84a",0.2],[4.4,-5.6,"#7dff9a",1.1],[-4.2,-5,"#5fd4ff",-0.9],[1.4,-9,"#ff6fae",0.8],[6,-2.8,"#ffd84a",0.3],[-6.6,-1,"#7dff9a",-0.3]];
-  sp.filter(q => !opt.head || q[1] > -6.2).forEach(([sx, sy, c, r]) => { P.save(); P.translate(sx, sy); P.rotate(r); P.fillStyle = c; P.fillRect(-0.7, -0.22, 1.4, 0.44); P.restore(); });
+  sp.filter(q => !useHead || q[1] > -6.2).forEach(([sx, sy, c, r]) => { P.save(); P.translate(sx, sy); P.rotate(r); P.fillStyle = c; P.fillRect(-0.7, -0.22, 1.4, 0.44); P.restore(); });
+  if (stinkyLid){
+    P.restore();
+    if (lidG > 0.6){   // a little green stink drifting out of the gap
+      for (let i = 0; i < 5; i++){ const ph = (t * 0.45 + i / 5) % 1, sd = i % 2 ? 1 : -1, wx = sd * (6.6 + ph * 3.2) + Math.sin(t * 1.3 + i) * 0.5, wy = 0.6 - lidG * 0.5 - ph * 4.5;   // puffs out the sides of the gap
+        P.fillStyle = `rgba(150,210,90,${(0.28 * (1 - ph) * Math.min(1, lidG / 2)).toFixed(3)})`; P.beginPath(); P.arc(wx, wy, 1.1 + ph * 1.6, 0, T); P.fill(); }
+    }
+  }
   // the stick's face on the frosting
   if (!opt.noFace){ P.save(); P.strokeStyle = "#3a2366"; P.fillStyle = "#3a2366"; P.lineWidth = 0.6;
   if (skin === "robot"){ P.fillStyle = `rgba(255,${60 + 40 * Math.sin(t * 6)|0},60,1)`; P.shadowColor = "#ff3030"; P.shadowBlur = 3; P.fillRect(-3, -4.6, 1.8, 1.3); P.fillRect(1.2, -4.6, 1.8, 1.3); P.shadowBlur = 0;
@@ -21996,7 +22090,7 @@ function drawNeonCupcake(P, x, y, s, t, skin, life, opt){
   if (skin === "robot"){ P.beginPath(); P.moveTo(3.4, -9.4); P.lineTo(5, -13.4); P.stroke(); P.fillStyle = "#ff3a3a"; P.shadowColor = "#ff3030"; P.beginPath(); P.arc(5, -13.8, 0.9, 0, T); P.fill(); }
   P.restore(); }
   // the candle: a striped candle whose height IS the timer
-  const ch = 1.2 + 6.4 * Math.max(0, life), cx = opt.candleHand ? 11.6 : 0, cyTop = (opt.candleHand ? -1.8 - Math.sin(t * 6) * 1.2 : -10.4) - ch;
+  const ch = 1.2 + 6.4 * Math.max(0, life), rexCandle = opt.candleHand && skin === "rex", cx = rexCandle ? -7.4 : opt.candleHand ? 11.6 : 0, cyTop = (rexCandle ? -1.6 : opt.candleHand ? -1.8 - Math.sin(t * 6) * 1.2 : -10.4) - ch;   // v8.08: no hands for Rex, so his candle stands in the frosting
   if (opt.noTop) { P.restore(); return; }
   P.fillStyle = "#fff6fb"; P.fillRect(cx - 0.75, cyTop, 1.5, ch);
   P.save(); P.beginPath(); P.rect(cx - 0.75, cyTop, 1.5, ch); P.clip(); P.strokeStyle = "#ff6fae"; P.lineWidth = 0.45;
@@ -22607,6 +22701,9 @@ function sfxMonsterVictoryStreak(){
     const g = document.getElementById("skinGrid"); if (!g) return;
     for (const b of g.children){ const on = b.dataset.skin === skin; b.classList.toggle("on", on); b.setAttribute("aria-selected", on ? "true" : "false"); }
   }
+  // v8.08: the stick picker always shows each stick's normal look. Cupcake mode from the last game was
+  // still running while you picked, so every stick showed up as a cupcake.
+  function pickerDrawPlayer(){ const cm = cupcakeMode; cupcakeMode = 0; try { drawPlayer(); } finally { cupcakeMode = cm; } }
   // Draw every tile with the real drawPlayer(). The first frames redraw all of them while each stick's
   // size settles (skinPickFit measures a few poses); after that the tiles stay still so phones stay smooth.
   let skinGridFrames = 0;
@@ -22625,7 +22722,7 @@ function sfxMonsterVictoryStreak(){
         const fit = skinPickFit(id), k = fit.k * 0.5;
         pc.setTransform(k, 0, 0, k, cv.width / 2 - k * fit.cx, cv.height / 2 - k * fit.cy);
         ctx = pc; fxNoSmooth = true; game.playerX = 0; game.playerY = 0;
-        try { drawPlayer(); } catch(_){}
+        try { pickerDrawPlayer(); } catch(_){}
         if (!skinUnlocked(id)){   // v7.20: a dark silhouette with a lock
           pc.setTransform(1, 0, 0, 1, 0, 0); pc.globalCompositeOperation = "source-atop"; pc.fillStyle = "#263247"; pc.fillRect(0, 0, cv.width, cv.height);
           pc.globalCompositeOperation = "source-over";
@@ -22688,7 +22785,7 @@ function sfxMonsterVictoryStreak(){
     // v2.64: each stick is measured once, then sized and centered so every one fills the box the same way
     const fit = skinPickFit(game.playerSkin || "classic");
     pctx.setTransform(fit.k, 0, 0, fit.k, cv.width / 2 - fit.k * fit.cx, cv.height / 2 - fit.k * fit.cy);
-    try { ctx = pctx; fxNoSmooth = true; game.playerX = 0; game.playerY = 0; drawPlayer(); }
+    try { ctx = pctx; fxNoSmooth = true; game.playerX = 0; game.playerY = 0; pickerDrawPlayer(); }
     catch(_){}
     finally { ctx = main; fxNoSmooth = false; game.playerX = sx; game.playerY = sy; pctx.setTransform(1, 0, 0, 1, 0, 0); }
     skinGridDraw();
@@ -22705,7 +22802,7 @@ function sfxMonsterVictoryStreak(){
     const M = 4, S = 720, sc = document.createElement("canvas"); sc.width = S; sc.height = S;   // v6.03: room for the full-size tank
     const sctx = sc.getContext("2d", { willReadFrequently: true }), main = ctx, sx = game.playerX, sy = game.playerY;   // v6.95: measured on the CPU (reading pixels back from the graphics card caused hitches)
     sctx.setTransform(M, 0, 0, M, S / 2 - M * TILE / 2, S / 2 - M * TILE / 2);
-    try { ctx = sctx; fxNoSmooth = true; skinMeasuring = true; game.playerX = 0; game.playerY = 0; drawPlayer(); }
+    try { ctx = sctx; fxNoSmooth = true; skinMeasuring = true; game.playerX = 0; game.playerY = 0; pickerDrawPlayer(); }
     catch(_){}
     finally { ctx = main; fxNoSmooth = false; skinMeasuring = false; game.playerX = sx; game.playerY = sy; }
     const d = sctx.getImageData(0, 0, S, S).data;
@@ -27012,6 +27109,7 @@ Clear all sticks to advance — watch out for obstacles.`;
     if (mtnSky(newX, newY)){ setHud("☁️ That's the sky up there!"); return; }
     // v4.27: you can't walk through a reindeer
     if (deerAt(newX, newY)){ setHud("🦌 A reindeer's in the way!"); return; }
+    if (snowmanBlocks(newX, newY)){ setHud("⛄ The snowman's in the way!"); return; }   // v8.09: no sharing his square
     if (currentLevelTheme().name === "Night Stick" && nsCowBlocks(newX, newY)){ setHud("🐄 A cow's in the way! Moo."); return; }   // v4.71: no walking through cows
     if (fireDemon.active && currentLevelTheme().name === "Fire Stick" && fireDemon.x === newX && fireDemon.y === newY){ setHud("😈 The demon's in the way!"); return; }   // v4.33: no walking through it
     // v3.20: the bulldozer is solid
@@ -28687,6 +28785,264 @@ function mtLabel(P,lines,t){
  P.restore();
 }
 function drawMysteryTreeArt(P,t,lines){P.save();mtBark(P);mtCanopy(P,t);mtLabel(P,lines,t);P.restore();}
+// v8.09: ICE STICK MYSTERY TREE: a snowy, decorated fir (Casey's design, built from his photos)
+function mtRand(i){ const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); }
+const PT_TIERS = [[6.6,10.8,0.2],[1.6,9.0,-4.2],[-3.2,7.1,-8.4],[-7.6,5.0,-12.2]];   // [bottom y, half width, top y]
+function ptApex(k){ return PT_TIERS[k][2] - 1.8; }
+function ptHalfW(k, y){ const [by, hw] = PT_TIERS[k], ay = ptApex(k); return Math.max(0, hw * (y - ay) / (by - ay)); }
+// v3: organic outline. Each tier gets its own seeded shape: bough ends poking out of the sides at uneven spacing,
+// and a bottom edge of drooping tips with different lengths, gaps and lean, so nothing looks ruled or mirrored.
+const PT_OUTLINE = [];
+function ptOutline(k){
+  if (PT_OUTLINE[k]) return PT_OUTLINE[k];
+  const [by, hw] = PT_TIERS[k], ay = ptApex(k), R = (i) => mtRand(k * 1000 + i), pts = [];
+  pts.push({ x: (R(1) - 0.5) * 0.4, y: ay, tip: true });
+  const side = (sg, seed) => { const out = []; const nb = 3 + Math.floor(R(seed) * 2);
+    for (let i = 1; i <= nb; i++){ const u = Math.min(0.97, (i - 0.25 + (R(seed + i) - 0.5) * 0.35) / nb), y = ay + (by - ay) * u;
+      out.push({ x: sg * (hw * u - 0.5 - R(seed + 10 + i) * 0.5), y: y - 0.2, tip: false });                     // notch
+      out.push({ x: sg * (hw * u + 0.35 + R(seed + 20 + i) * 0.9), y: y + 0.35 + R(seed + 30 + i) * 0.5, tip: true }); }   // bough end
+    return out; };
+  side(1, 100).forEach(p => pts.push(p));
+  // bottom, right to left
+  const nt = 7 + Math.floor(R(200) * 3); let x = hw + 0.2 + R(201) * 0.6;
+  pts.push({ x, y: by + 0.5 + R(202) * 0.4, tip: true });
+  for (let i = 1; i <= nt; i++){ const step = (2 * hw + 0.6) / nt * (0.75 + R(210 + i) * 0.5);
+    const vx = x - step * 0.5, tx = x - step; x = tx;
+    pts.push({ x: vx, y: by - 0.05 + R(220 + i) * 0.35, tip: false });
+    pts.push({ x: tx + (R(230 + i) - 0.5) * 0.4, y: by + 0.35 + R(240 + i) * 0.75, tip: true }); }
+  const left = side(-1, 300).reverse(); left.forEach(p => pts.push(p));
+  return (PT_OUTLINE[k] = pts);
+}
+function ptTierPath(P, k){
+  // v6: soft, rounded bough tips: the outline is a smooth curve through the midpoints, using each point as a bend
+  const pts = ptOutline(k), n = pts.length, mid = (a, b) => [(a.x + b.x) / 2, (a.y + b.y) / 2];
+  P.moveTo(pts[0].x, pts[0].y);
+  const m1 = mid(pts[0], pts[1]); P.lineTo(m1[0], m1[1]);
+  for (let i = 1; i < n; i++){ const p = pts[i], q = pts[(i + 1) % n], m = mid(p, q);
+    if ((i + 1) % n === 0){ P.quadraticCurveTo(p.x, p.y, m[0] * 0.3 + q.x * 0.7, m[1] * 0.3 + q.y * 0.7); P.lineTo(q.x, q.y); }
+    else P.quadraticCurveTo(p.x, p.y, m[0], m[1]); }
+  P.closePath();
+}
+function ptBulb(P, x, y, c, tw){
+  P.save();
+  const gl = P.createRadialGradient(x, y + 0.6, 0, x, y + 0.6, 2.6); gl.addColorStop(0, c + "aa"); gl.addColorStop(1, c + "00");
+  P.globalAlpha = tw; P.fillStyle = gl; P.beginPath(); P.arc(x, y + 0.6, 2.6, 0, MT_TAU); P.fill(); P.globalAlpha = 1;
+  P.fillStyle = "#1d3b22"; P.beginPath(); P.roundRect(x - 0.32, y - 0.25, 0.64, 0.55, 0.12); P.fill();          // socket
+  const bg = P.createRadialGradient(x - 0.2, y + 0.4, 0.05, x, y + 0.75, 0.9);
+  bg.addColorStop(0, "#ffffff"); bg.addColorStop(0.35, c); bg.addColorStop(1, c);
+  P.globalAlpha = 0.55 + 0.45 * tw; P.fillStyle = bg;
+  P.beginPath(); P.moveTo(x - 0.42, y + 0.25); P.bezierCurveTo(x - 0.7, y + 0.8, x - 0.3, y + 1.55, x, y + 1.7);
+  P.bezierCurveTo(x + 0.3, y + 1.55, x + 0.7, y + 0.8, x + 0.42, y + 0.25); P.closePath(); P.fill();
+  P.globalAlpha = 0.9 * tw; P.fillStyle = "#ffffff"; P.beginPath(); P.ellipse(x - 0.18, y + 0.65, 0.1, 0.28, 0.2, 0, MT_TAU); P.fill();
+  P.restore();
+}
+function ptBauble(P, x, y, c1, c2, t, i){
+  P.strokeStyle = "rgba(220,200,140,0.8)"; P.lineWidth = 0.12; P.beginPath(); P.moveTo(x, y - 1.6); P.lineTo(x, y - 1.05); P.stroke();
+  P.fillStyle = "#d9b45a"; P.beginPath(); P.roundRect(x - 0.32, y - 1.15, 0.64, 0.42, 0.1); P.fill();
+  const g = P.createRadialGradient(x - 0.35, y - 0.35, 0.1, x, y, 1.05); g.addColorStop(0, "#ffffff"); g.addColorStop(0.25, c1); g.addColorStop(1, c2);
+  P.fillStyle = g; P.beginPath(); P.arc(x, y, 0.95, 0, MT_TAU); P.fill();
+  P.strokeStyle = "rgba(255,255,255,0.35)"; P.lineWidth = 0.1; P.beginPath(); P.ellipse(x, y, 0.95, 0.3, 0, 0, MT_TAU); P.stroke();
+  const tw = Math.max(0, Math.sin(t * 2.3 + i * 2.1)); P.fillStyle = `rgba(255,255,255,${(0.5 + 0.5 * tw).toFixed(2)})`;
+  P.beginPath(); P.arc(x - 0.38, y - 0.4, 0.2, 0, MT_TAU); P.fill();
+}
+// v5: a smaller, believable light-up topper: a slim gold frame around a frosted, glowing star, sitting on the tip
+function ptStar(P, t){
+  const R = 2.05, r = 0.86, fl = 0.92 + 0.08 * Math.sin(t * 2.2) + 0.03 * Math.sin(t * 7.3);
+  const pt = (i, rad) => { const a = -Math.PI / 2 + i * Math.PI / 5; return [Math.cos(a) * rad, Math.sin(a) * rad]; };
+  const star = (rad1, rad2) => { P.beginPath(); for (let i = 0; i < 10; i++){ const [x, y] = pt(i, i % 2 ? rad2 : rad1); P.lineTo(x, y); } P.closePath(); };
+  P.save(); P.translate(0, -14.0); P.rotate(-0.05);
+  // the light it gives off: a warm halo and a few soft rays
+  const h = P.createRadialGradient(0, 0, 0, 0, 0, 6.5); h.addColorStop(0, `rgba(255,240,190,${(0.75 * fl).toFixed(2)})`); h.addColorStop(0.3, `rgba(255,214,120,${(0.28 * fl).toFixed(2)})`); h.addColorStop(1, "rgba(255,214,120,0)");
+  P.fillStyle = h; P.beginPath(); P.arc(0, 0, 6.5, 0, MT_TAU); P.fill();
+  P.save(); P.rotate(t * 0.15);
+  for (let i = 0; i < 8; i++){ const a = i * Math.PI / 4, L = (i % 2 ? 3.4 : 4.6) * fl;
+    const rg = P.createLinearGradient(0, 0, Math.cos(a) * L, Math.sin(a) * L); rg.addColorStop(0, "rgba(255,245,200,0.45)"); rg.addColorStop(1, "rgba(255,245,200,0)");
+    P.strokeStyle = rg; P.lineWidth = 0.12; P.beginPath(); P.moveTo(0, 0); P.lineTo(Math.cos(a) * L, Math.sin(a) * L); P.stroke(); }
+  P.restore();
+  // thin gold frame with a little depth (a dark back edge just behind it)
+  P.fillStyle = "#6b4204"; P.save(); P.translate(0.12, 0.16); star(R + 0.12, r + 0.08); P.fill(); P.restore();
+  const fg = P.createLinearGradient(-R, -R, R, R); fg.addColorStop(0, "#fff1b8"); fg.addColorStop(0.45, "#e2ac32"); fg.addColorStop(1, "#8c5a08");
+  P.fillStyle = fg; star(R + 0.12, r + 0.08); P.fill();
+  // the frosted glass panel inside, lit from within (white-hot center fading to warm gold at the points)
+  const gg = P.createRadialGradient(-0.15, -0.2, 0, 0, 0, R);
+  gg.addColorStop(0, `rgba(255,255,248,${fl.toFixed(2)})`); gg.addColorStop(0.45, `rgba(255,238,175,${(0.95 * fl).toFixed(2)})`); gg.addColorStop(1, "rgba(250,196,90,0.9)");
+  P.fillStyle = gg; star(R - 0.18, r - 0.1); P.fill();
+  // faint ridges in the glass toward each point, and a bright rim glint
+  P.strokeStyle = "rgba(255,255,255,0.55)"; P.lineWidth = 0.06; P.beginPath();
+  for (let i = 0; i < 10; i += 2){ const [x, y] = pt(i, R - 0.35); P.moveTo(0, 0); P.lineTo(x, y); } P.stroke();
+  P.strokeStyle = "rgba(255,252,230,0.9)"; P.lineWidth = 0.07; P.beginPath(); const [ax, ay2] = pt(8, R + 0.1), [bx, by2] = pt(9, r + 0.07), [cx2, cy2] = pt(0, R + 0.1);
+  P.moveTo(ax, ay2); P.lineTo(bx, by2); P.lineTo(cx2, cy2); P.stroke();
+  P.restore();
+  // a little gold clip where it grips the tip
+  P.fillStyle = "#b07a12"; P.beginPath(); P.moveTo(-0.32, -12.2); P.lineTo(0.32, -12.2); P.lineTo(0.2, -13.1); P.lineTo(-0.2, -13.1); P.closePath(); P.fill();
+}
+const PT_GLOW = {};
+function ptGlowSprite(c){
+  if (PT_GLOW[c]) return PT_GLOW[c];
+  const cv = document.createElement("canvas"); cv.width = cv.height = 32; const g = cv.getContext("2d");
+  const gr = g.createRadialGradient(16, 16, 0, 16, 16, 16); gr.addColorStop(0, c + "cc"); gr.addColorStop(1, c + "00");
+  g.fillStyle = gr; g.fillRect(0, 0, 32, 32); return (PT_GLOW[c] = cv);
+}
+function mtPineCanopy(P, t, mode){
+  const pulse = 0.6 + 0.4 * Math.sin(t * 2.5), cols = ["#ff3d4f", "#ffcf3a", "#3cc8ff", "#6dff7e", "#ff8ff0", "#ff9a3a"];
+  if (mode === "glow"){
+  // the life glow (stronger than the leafy tree so it shows on ice)
+  P.save(); P.shadowColor = "rgba(70,255,120," + (0.65 * pulse + 0.3).toFixed(2) + ")"; P.shadowBlur = 24;
+  P.fillStyle = "#14713a"; P.beginPath(); PT_TIERS.forEach((_, k) => ptTierPath(P, k)); P.fill(); P.restore();
+  }
+  if (mode === "body"){
+  // v6: a deep-green core behind the tiers so no sky shows through the notches between them
+  const core = () => { P.beginPath(); P.moveTo(0, ptApex(3) + 0.6);
+    P.quadraticCurveTo(PT_TIERS[1][1] * 0.62, -2, PT_TIERS[0][1] * 0.72, PT_TIERS[0][0] - 0.2);
+    P.lineTo(-PT_TIERS[0][1] * 0.72, PT_TIERS[0][0] - 0.2); P.quadraticCurveTo(-PT_TIERS[1][1] * 0.62, -2, 0, ptApex(3) + 0.6); P.closePath(); };
+  const cg2 = P.createLinearGradient(-9, 0, 9, 0); cg2.addColorStop(0, "#073d1d"); cg2.addColorStop(0.45, "#0f5c2e"); cg2.addColorStop(1, "#06351a");
+  P.fillStyle = cg2; core(); P.fill();
+  for (let k = 0; k < PT_TIERS.length; k++){
+    const [by, hw, ty] = PT_TIERS[k], ay = ptApex(k);
+    // tier body: deep green with a lit left side
+    const g = P.createLinearGradient(-hw, 0, hw, 0); g.addColorStop(0, "#0b4d26"); g.addColorStop(0.32, "#1d8f4a"); g.addColorStop(0.55, "#18803f"); g.addColorStop(1, "#08401f");
+    P.fillStyle = g; P.beginPath(); ptTierPath(P, k); P.fill();
+    // needles: short strokes fanning out and down
+    P.save(); P.beginPath(); ptTierPath(P, k); P.clip();
+    for (let i = 0; i < 90; i++){ const u = mtRand(k * 500 + i), v = mtRand(k * 500 + i + 999);
+      const y = ay + 0.8 + (by + 1.2 - ay - 0.8) * Math.sqrt(v), w = ptHalfW(k, Math.min(y, by)) + 0.6, x = (u * 2 - 1) * w;
+      const ang = Math.PI / 2 + (x / (w + 0.01)) * 0.9, L = 0.9 + mtRand(i + k * 7) * 0.8;
+      P.strokeStyle = i % 3 === 0 ? "rgba(120,220,140,0.55)" : i % 3 === 1 ? "rgba(6,50,24,0.55)" : "rgba(40,150,80,0.6)"; P.lineWidth = 0.16;
+      P.beginPath(); P.moveTo(x, y); P.lineTo(x + Math.cos(ang) * L, y + Math.sin(ang) * L); P.stroke(); }
+    // shadow cast by the tier above
+    if (k < PT_TIERS.length - 1){ const ub = PT_TIERS[k + 1][0]; P.fillStyle = "rgba(3,30,14,0.45)"; P.beginPath(); P.ellipse(0, ub + 1.3, ptHalfW(k, ub + 1.3) * 0.95, 1.5, 0, 0, MT_TAU); P.fill(); }
+    P.restore();
+    // v7 (from the photo): real fir sprigs. Little twigs with needles on both sides fringe every edge and poke out
+    // across the lower boughs, so the outline is bristly and natural instead of a smooth shape.
+    const sprig = (x, y, ang, L, shade) => {
+      const dx = Math.cos(ang), dy = Math.sin(ang);
+      P.strokeStyle = shade < 0.33 ? "#0a4422" : shade < 0.66 ? "#17703a" : "#2a9a52"; P.lineWidth = 0.13;
+      P.beginPath(); P.moveTo(x, y); P.lineTo(x + dx * L, y + dy * L);
+      const nN = 5 + Math.floor(L * 3);
+      for (let j = 1; j <= nN; j++){ const u = j / (nN + 0.5), px = x + dx * L * u, py = y + dy * L * u, nl = 0.42 * (1 - u * 0.55);
+        for (const sg of [-1, 1]){ const na = ang + sg * 0.95; P.moveTo(px, py); P.lineTo(px + Math.cos(na) * nl + dx * nl * 0.35, py + Math.sin(na) * nl + dy * nl * 0.35); } }
+      P.stroke(); };
+    { const pts = ptOutline(k), n = pts.length, cy = (by + ay) / 2;
+      for (let i = 1; i < n; i++){ const p = pts[i], q = pts[(i + 1) % n];
+        for (let s2 = 0; s2 < 3; s2++){ const u = s2 / 3, x = p.x + (q.x - p.x) * u, y = p.y + (q.y - p.y) * u;
+          const out = Math.atan2(y - cy + 1.5, x), ang = out + (mtRand(k * 300 + i * 3 + s2) - 0.5) * 0.7;
+          sprig(x - Math.cos(out) * 0.4, y - Math.sin(out) * 0.4, ang, 0.9 + mtRand(k * 400 + i * 3 + s2) * 1.0, mtRand(k * 500 + i * 3 + s2)); } }
+      // sprigs inside, hanging over the tier below
+      P.save(); P.beginPath(); ptTierPath(P, k); P.clip();
+      for (let i = 0; i < 22; i++){ const v = mtRand(k * 600 + i), y = ay + 2 + (by - ay - 1.5) * v, w = ptHalfW(k, y) * 0.9, x = (mtRand(k * 700 + i) * 2 - 1) * w;
+        sprig(x, y, Math.PI / 2 + (x / (w + 0.1)) * 0.9 + (mtRand(k * 800 + i) - 0.5) * 0.5, 0.8 + mtRand(k * 900 + i) * 0.9, mtRand(k * 950 + i)); }
+      P.restore(); }
+    // v3: heavier, organic snow. Snow piles on top of each row of boughs (two or three rows per tier), in lumpy drifts
+    // of uneven length with bare patches, more on the windward left; caps on most bough tips; and loose clumps.
+    P.save(); P.beginPath(); ptTierPath(P, k); P.clip();
+    const R = (i) => mtRand(k * 777 + i), rows = k === 3 ? 2 : 3;
+    for (let r = 0; r < rows; r++){
+      const fy = (r + 1) / (rows + 0.35), yb = ay + (by - ay) * fy + (R(r) - 0.5) * 0.5, w = ptHalfW(k, yb) + 0.8;
+      let x = -w + R(r + 10) * 0.8;
+      while (x < w){
+        const len = 2.0 + R(x * 13 + r) * 4.2, gap = 0.2 + R(x * 17 + r) * 1.2, wind = 1 - (x + w) / (2 * w) * 0.55;
+        const th = (0.5 + R(x * 19 + r) * 0.75) * wind * (r === rows - 1 ? 1.3 : 0.85), x2 = Math.min(w, x + len), N = 14;
+        const top = [], bot = [];
+        for (let j = 0; j <= N; j++){ const u = j / N, xx = x + (x2 - x) * u, bump = Math.sin(u * Math.PI);
+          const lump = 0.18 * Math.sin(xx * 4.3 + r * 2 + k) + 0.1 * Math.sin(xx * 9.1 + k);
+          top.push([xx, yb - th * (Math.pow(bump, 0.6) + lump * bump)]);
+          bot.push([xx, yb + 0.15 + 0.35 * bump * (0.5 + 0.5 * Math.sin(xx * 2.7 + r)) ]); }
+        const path = (dy) => { P.beginPath(); top.forEach(([a1, b1], j) => j ? P.lineTo(a1, b1 + dy) : P.moveTo(a1, b1 + dy)); for (let j = N; j >= 0; j--) P.lineTo(bot[j][0], bot[j][1] + dy); P.closePath(); };
+        P.fillStyle = "#9dbfdc"; path(0.22); P.fill();
+        const sg = P.createLinearGradient(0, yb - th, 0, yb + 0.4); sg.addColorStop(0, "#ffffff"); sg.addColorStop(1, "#dcebf7");
+        P.fillStyle = sg; path(0); P.fill();
+        x = x2 + gap; }
+    }
+    P.restore();
+    // caps on most bough tips (not all), each a slightly different size
+    ptOutline(k).forEach((p, i) => { if (!p.tip || i === 0 || p.y < by - 0.2 || R(500 + i) < 0.3) return;   // bottom tips only, not every one
+      const sz = 0.35 + R(600 + i) * 0.4, cx = p.x * 0.94, cy = p.y - 0.55, tilt = (p.x / hw) * 0.35;
+      P.fillStyle = "#9dbfdc"; P.beginPath(); P.ellipse(cx + 0.06, cy + 0.14, sz * 1.05, sz * 0.38, tilt, 0, MT_TAU); P.fill();
+      P.fillStyle = "#fbfdff"; P.beginPath(); P.ellipse(cx, cy, sz, sz * 0.33, tilt, 0, MT_TAU); P.fill(); });
+  }
+  }
+  if (mode === "lights"){
+  // v4 (from Casey's photos): the tree glows from inside, covered in tiny fairy lights (mostly warm white, some
+  // colored), with red and gold ornaments, instead of a few big bulbs on wires
+  P.save(); P.beginPath(); PT_TIERS.forEach((_, k) => ptTierPath(P, k)); P.clip();
+  const ig = P.createRadialGradient(0, -3, 1, 0, -3, 13); ig.addColorStop(0, `rgba(255,180,70,${(0.2 + 0.04 * Math.sin(t * 1.3)).toFixed(3)})`); ig.addColorStop(0.6, "rgba(255,160,60,0.07)"); ig.addColorStop(1, "rgba(255,170,70,0)");
+  P.fillStyle = ig; P.fillRect(-13, -16, 26, 26);
+  // fairy lights: scattered through the branches (denser low, where the tree is wider)
+  const fcol = ["#ffe9b0", "#6dff7e", "#ffd24a", "#ffe9b0", "#ff5a5a", "#fff3d1", "#5ac8ff", "#6dff7e", "#ffe9b0", "#ffb34a"];
+  for (let i = 0; i < 150; i++){
+    const k = Math.min(3, Math.floor(mtRand(i * 3 + 1) * 4.6)), [by] = PT_TIERS[k], ay = ptApex(k);
+    const y = ay + 1.2 + (by - ay) * Math.sqrt(mtRand(i * 5 + 2)) * 0.95, w = ptHalfW(k, y) * 0.92, x = (mtRand(i * 7 + 3) * 2 - 1) * w;
+    const c = fcol[i % fcol.length], tw = 0.45 + 0.55 * Math.max(0, Math.sin(t * (1.5 + mtRand(i) * 2.5) + i * 2.4));
+    P.globalAlpha = 0.3 + 0.6 * tw; P.drawImage(ptGlowSprite(c), x - 1, y - 1, 2, 2);   // pre-drawn glow, cheap on phones
+    P.globalAlpha = 0.7 + 0.3 * tw; P.fillStyle = c === "#ffe9b0" || c === "#fff3d1" ? "#fff8e0" : c; P.beginPath(); P.arc(x, y, 0.22, 0, MT_TAU); P.fill();
+    P.fillStyle = "#ffffff"; P.beginPath(); P.arc(x - 0.05, y - 0.05, 0.08, 0, MT_TAU); P.fill(); }
+  P.globalAlpha = 1; P.globalCompositeOperation = "source-over"; P.restore();
+  }
+  if (mode === "orn"){
+  // red and gold ornaments (a few silver), different sizes, tucked all through the tree
+  const orn = [["#e8364a", "#6e0f1a"], ["#ffd35a", "#9a6a10"], ["#3c7cff", "#122f7a"], ["#e8364a", "#6e0f1a"], ["#b25cff", "#3e1170"], ["#ffd35a", "#9a6a10"], ["#c9d6e6", "#4b5a6e"]];
+  for (let i = 0; i < 20; i++){
+    const k = Math.min(3, Math.floor(mtRand(i * 11 + 4) * 4.3)), [by] = PT_TIERS[k], ay = ptApex(k);
+    const y = ay + 2.4 + (by - ay - 2.6) * mtRand(i * 13 + 5), w = ptHalfW(k, y) * 0.8, x = (mtRand(i * 17 + 6) * 2 - 1) * w;
+    const sc = (0.7 + mtRand(i * 19 + 7) * 0.45) * (k === 3 ? 0.65 : k === 2 ? 0.85 : 1), [c1, c2] = orn[i % orn.length];
+    P.save(); P.translate(x, y); P.scale(sc, sc); ptBauble(P, 0, 0, c1, c2, t, i); P.restore(); }
+  }
+  if (mode === "top"){
+  // v3: the star belongs to the tree: its warm light spills onto the top boughs, and it sits on a gold topper
+  // that the tip of the tree slides into
+  P.save(); P.beginPath(); PT_TIERS.forEach((_, k) => ptTierPath(P, k)); P.clip();
+  const wl = P.createRadialGradient(0, -14.0, 0.5, 0, -14.0, 7); wl.addColorStop(0, "rgba(255,214,110,0.55)"); wl.addColorStop(0.5, "rgba(255,200,90,0.18)"); wl.addColorStop(1, "rgba(255,200,90,0)");
+  P.fillStyle = wl; P.fillRect(-12, -20, 24, 16); P.restore();
+  ptStar(P, t);
+  // sparkles in the snow
+  for (let i = 0; i < 7; i++){ const s = Math.max(0, Math.sin(t * 1.9 + i * 2.3)); if (s < 0.6) continue;
+    const k = i % 4, [by, hw] = PT_TIERS[k], x = (mtRand(i * 3) * 2 - 1) * hw * 0.8, y = by + 0.6, L = (s - 0.6) * 2.2;
+    P.strokeStyle = "rgba(255,255,255,0.95)"; P.lineWidth = 0.12; P.beginPath(); P.moveTo(x - L, y); P.lineTo(x + L, y); P.moveTo(x, y - L); P.lineTo(x, y + L); P.stroke(); }
+  }
+}
+// v5: a real pine trunk (straight, reddish-brown, plated bark, a small flare at the base) and the tree sits lower,
+// so only a short stretch of trunk shows under the branches, like your photos
+const PT_DROP = 3.2;
+function mtPineBark(P){
+  P.fillStyle = "rgba(60,90,120,0.18)"; P.beginPath(); P.ellipse(0, 14, 4.6, 0.9, 0, 0, MT_TAU); P.fill();
+  const top = 6.8 + PT_DROP - 1.5, base = 13.6;
+  const g = P.createLinearGradient(-1.3, 0, 1.3, 0); g.addColorStop(0, "#3b1d10"); g.addColorStop(0.35, "#7a4027"); g.addColorStop(0.65, "#8e5034"); g.addColorStop(1, "#3a1c0e");
+  P.fillStyle = g; P.beginPath(); P.moveTo(-0.85, top); P.lineTo(0.85, top); P.lineTo(1.05, base - 1.0);
+  P.quadraticCurveTo(1.2, base - 0.2, 2.1, base); P.lineTo(-2.1, base); P.quadraticCurveTo(-1.2, base - 0.2, -1.05, base - 1.0); P.closePath(); P.fill();
+  // bark plates: short, slightly offset vertical cracks
+  P.strokeStyle = "rgba(30,12,5,0.7)"; P.lineWidth = 0.12;
+  for (let i = 0; i < 14; i++){ const x = -0.75 + (i % 5) * 0.38 + (mtRand(i * 3) - 0.5) * 0.15, y = top + 0.3 + mtRand(i * 7) * (base - top - 1.2), L = 0.6 + mtRand(i * 11) * 0.8;
+    P.beginPath(); P.moveTo(x, y); P.lineTo(x + (mtRand(i) - 0.5) * 0.12, y + L); P.stroke(); }
+  P.strokeStyle = "rgba(200,140,100,0.35)"; P.lineWidth = 0.1; P.beginPath(); P.moveTo(0.35, top + 0.2); P.lineTo(0.45, base - 0.8); P.stroke();   // light edge
+  P.fillStyle = "rgba(240,248,255,0.9)"; P.beginPath(); P.ellipse(0, base - 0.05, 2.9, 0.42, 0, 0, MT_TAU); P.fill();   // snow around the base
+}
+// The branches, snow and ornaments don't move, so they're drawn once into hidden canvases and reused every frame.
+// Only the glow pulse, the twinkling lights and the star are drawn live.
+const PT_CACHE = { body: null, orn: null, glow: null };
+const PT_BOX = { x: -15, y: -21, w: 30, h: 37, ppu: 14 };   // tree units covered, pixels per unit
+function ptLayer(fn){
+  const cv = document.createElement("canvas"); cv.width = PT_BOX.w * PT_BOX.ppu; cv.height = PT_BOX.h * PT_BOX.ppu;
+  const g = cv.getContext("2d"); g.setTransform(PT_BOX.ppu, 0, 0, PT_BOX.ppu, -PT_BOX.x * PT_BOX.ppu, -PT_BOX.y * PT_BOX.ppu);
+  g.lineCap = "round"; g.lineJoin = "round"; fn(g); return cv;
+}
+function ptBuildCache(){
+  PT_CACHE.glow = ptLayer(g => { g.translate(0, PT_DROP); mtPineCanopy(g, 0.63, "glow"); });   // glow at full strength
+  PT_CACHE.body = ptLayer(g => { mtPineBark(g); g.translate(0, PT_DROP); mtPineCanopy(g, 1.2, "body"); });
+  PT_CACHE.orn  = ptLayer(g => { g.translate(0, PT_DROP); mtPineCanopy(g, 1.2, "orn"); });
+}
+function drawMysteryPineArt(P, t){
+  if (!PT_CACHE.body) ptBuildCache();
+  const B = PT_BOX, pulse = 0.6 + 0.4 * Math.sin(t * 2.5);
+  P.save();
+  P.globalAlpha = 0.55 + 0.45 * pulse; P.drawImage(PT_CACHE.glow, B.x, B.y, B.w, B.h); P.globalAlpha = 1;   // the life glow, pulsing
+  P.drawImage(PT_CACHE.body, B.x, B.y, B.w, B.h);
+  P.translate(0, PT_DROP);
+  mtPineCanopy(P, t, "lights");
+  P.translate(0, -PT_DROP); P.drawImage(PT_CACHE.orn, B.x, B.y, B.w, B.h); P.translate(0, PT_DROP);
+  mtPineCanopy(P, t, "top");
+  P.restore();
+}
+
 
   const TREE_SCALE = 1.8;   // v7.86 (was 1.3)
   function drawTree(theme){
@@ -28710,7 +29066,12 @@ function drawMysteryTreeArt(P,t,lines){P.save();mtBark(P);mtCanopy(P,t);mtLabel(
     ctx.scale(scale, scale);
 
     ctx.globalAlpha = 1;
-    drawMysteryTreeArt(ctx, t, []);   // v7.85: bark tree, no label
+    if (theme && theme.name === "Ice Stick"){   // v8.09: on Ice Stick it is a decorated Christmas fir
+      // same measured size as the leafy tree, but a cone looks smaller than a round crown, so it's drawn 20% bigger
+      // (grown up from its base, so the trunk stays on its square)
+      ctx.translate(0, 13.6); ctx.scale(1.2, 1.2); ctx.translate(0, -13.6); drawMysteryPineArt(ctx, t);
+    }
+    else drawMysteryTreeArt(ctx, t, []);   // v7.85: bark tree, no label
 
     ctx.restore();
     ctx.globalAlpha = 1;
@@ -35552,6 +35913,7 @@ ctx.restore();
       
       // Wagging tail! (wags left and right like a real dog!)
       const waggle = Math.sin(Date.now() / 150) * 0.8; // swings from -0.8 to +0.8
+      if (!cupHeadDrawing){   // v8.08: in cupcake mode the suit draws his tail; his own tail poked up into his head
       ctx.save();
       ctx.translate(0, -1);
       ctx.rotate(waggle);
@@ -35561,6 +35923,7 @@ ctx.restore();
       ctx.quadraticCurveTo(3, -1, 6, -4);
       ctx.stroke();
       ctx.restore();
+      }
       
       drawCarryDots();
     }
