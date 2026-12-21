@@ -29106,7 +29106,23 @@ function drawMysteryPineArt(P, t){
     ctx.globalAlpha = 1;
   }
 
-  function drawStick(s){   // v3.39b: wraps the stick drawing so magnet-pulled sticks can wiggle and slide
+  // v8.10: a stick lying on the rainbow gets a thicker dark outline, so a green stick on the
+  // green band (and so on) still stands out
+  function stickOnRainbow(s){
+    try {
+      if (currentLevelTheme().name !== "Sparkle Stick" || !rainbows || !rainbows.length) return false;
+      return rainbows.some(rb => !rb.hidden && s.x >= rb.x && s.x < rb.x + rb.width && s.y >= rb.y && s.y < rb.y + rb.height);
+    } catch(_){ return false; }
+  }
+  function drawStick(s){
+    if (stickOnRainbow(s)){
+      ctx.save(); try { ctx.filter = "drop-shadow(0 0 1px rgba(25,5,45,0.95)) drop-shadow(0 0 1.5px rgba(25,5,45,0.8))"; } catch(_){}
+      try { drawStickInner(s); } finally { ctx.restore(); }
+      return;
+    }
+    drawStickInner(s);
+  }
+  function drawStickInner(s){   // v3.39b: wraps the stick drawing so magnet-pulled sticks can wiggle and slide
     if (s.wig > 0 || s.mx || s.my){
       const cx = s.x * TILE + TILE / 2, cy = s.y * TILE + TILE / 2;
       ctx.save(); ctx.translate((s.mx || 0) + cx, (s.my || 0) + cy);
