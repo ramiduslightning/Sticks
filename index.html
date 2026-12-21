@@ -1033,7 +1033,7 @@
 
       <div class="headerBlock">
         <div class="title">
-          <div>STICKS <span class="badge">v8.09</span></div>
+          <div>STICKS <span class="badge">v8.10</span></div>
           <div class="titleBtns">
             <button id="btnSkipLevel" class="btn-mini" aria-label="Skip to Level" title="Skip to Level" style="background:linear-gradient(180deg,#3aa7ff,#2d8ccc); color:#fff;">Level</button>
             <button class="btn-info btn-mini" id="btnInfo" title="How to Play">Info</button>
@@ -22028,11 +22028,23 @@ function drawNeonCupcake(P, x, y, s, t, skin, life, opt){
   // the paper cup: pleated, pink/lavender stripes
   P.save(); P.beginPath(); P.moveTo(-7.4, 0); P.lineTo(7.4, 0); P.lineTo(5.6, 8); P.lineTo(-5.6, 8); P.closePath(); P.clip();
   g = P.createLinearGradient(-7, 0, 7, 0); g.addColorStop(0, "#d86fb0"); g.addColorStop(0.5, "#ff9fd6"); g.addColorStop(1, "#c15aa0"); P.fillStyle = g; P.fillRect(-8, 0, 16, 8);
-  for (let i = -6; i <= 6; i += 2){ P.fillStyle = "rgba(255,255,255,0.28)"; P.beginPath(); P.moveTo(i - 0.35, 0); P.lineTo(i + 0.35, 0); P.lineTo(i * 0.76 + 0.3, 8); P.lineTo(i * 0.76 - 0.3, 8); P.closePath(); P.fill(); }
+  for (let i = -6; i <= 6; i += 2){ if (skin === "lip" && !opt.noLipFace && Math.abs(i) < 5) continue;   // v8.10: smooth front behind her lips
+    P.fillStyle = "rgba(255,255,255,0.28)"; P.beginPath(); P.moveTo(i - 0.35, 0); P.lineTo(i + 0.35, 0); P.lineTo(i * 0.76 + 0.3, 8); P.lineTo(i * 0.76 - 0.3, 8); P.closePath(); P.fill(); }
   P.restore();
   P.strokeStyle = "rgba(120,30,90,0.55)"; P.lineWidth = 0.5; P.beginPath(); P.moveTo(-7.4, 0); P.lineTo(7.4, 0); P.lineTo(5.6, 8); P.lineTo(-5.6, 8); P.closePath(); P.stroke();
+  // v8.10: Lip Stick's cupcake IS her face: her lips are the cupcake's mouth on the front of the wrapper,
+  // and the frosting on top is her hairdo. Mostly a sassy smirk, with a pucker every few seconds.
+  const lipFace = skin === "lip" && !opt.noLipFace;
+  if (lipFace){
+    P.save(); P.beginPath(); P.moveTo(-7.4, 0); P.lineTo(7.4, 0); P.lineTo(5.6, 8); P.lineTo(-5.6, 8); P.closePath(); P.clip();
+    const sh = P.createRadialGradient(0, 5, 0.5, 0, 5, 5.5); sh.addColorStop(0, "rgba(255,190,228,0.9)"); sh.addColorStop(1, "rgba(255,170,220,0)");   // a soft sheen behind her mouth
+    P.fillStyle = sh; P.fillRect(-8, 0, 16, 8);
+    const c = t % 6.5, mood = c > 5.4 && c < 6.3 ? "kiss" : "smirk";
+    P.translate(0, 5.2); P.scale(0.74, 0.74); drawLipsArt(P, 0, 0, mood, t, true);
+    P.restore();
+  }
   // v8.08: Stinky's frosting is his lid: it lifts so his eyes can peek out of the dark cupcake, then drops shut
-  const stinkyLid = skin === "stinky" && !opt.noStinkyLid, useHead = opt.head && !stinkyLid;
+  const stinkyLid = skin === "stinky" && !opt.noStinkyLid, useHead = opt.head && !stinkyLid && !lipFace;
   let lidG = 0;
   if (stinkyLid){
     lidG = stinkyCupLift(t);
@@ -22105,10 +22117,11 @@ function drawNeonCupcake(P, x, y, s, t, skin, life, opt){
   P.restore();
 }
 
-  const CUPCAKE_HEAD_W = { angel: 18, romance: 14, rebikeah: 11, twin: 13, mystic: 9, rock: 8.5, wolf: 8.5, sarge: 8 };   // v7.77: wider heads, hats, wings and hair
-  const CUPCAKE_NECK = { rick: -1, robot: -3, twin: -3.2, classic: -1, angel: -1, law: -1, rock: -1, stinky: 6.8 };
+  const CUPCAKE_HEAD_W = { lip: 12.5, angel: 18, romance: 14, rebikeah: 11, twin: 13, mystic: 9, rock: 8.5, wolf: 8.5, sarge: 8 };   // v7.77: wider heads, hats, wings and hair
+  const CUPCAKE_NECK = { lip: -0.8, rick: -1, robot: -3, twin: -3.2, classic: -1, angel: -1, law: -1, rock: -1, stinky: 6.8 };
   const cupHead = { cv: null, Q: 3 };
   var cupHeadDrawing = false;   // v7.41: true while the cupcake-mode head is being drawn
+  const CUPCAKE_SOFT_HEAD = { lip: true };   // v8.10
   function cupcakeDrawHead(P){
     // draw your stick the normal way into a small hidden canvas, then keep only what's above its neck
     const Q = cupHead.Q, S = TILE * 3;
@@ -22124,8 +22137,24 @@ function drawNeonCupcake(P, x, y, s, t, skin, life, opt){
     const neck = CUPCAKE_NECK[sk] !== undefined ? CUPCAKE_NECK[sk] : ey + 5.3;
     const k = 1 / (1.45 * Q), ncx = (S / 2) * Q, ncy = (S / 2 + 1.45 * neck) * Q;
     const hw = CUPCAKE_HEAD_W[sk] || 7.5;   // v7.77: and only as wide as the head (no arms, hands, flags or props sticking out the sides)
+    if (CUPCAKE_SOFT_HEAD[sk]){
+      // v8.10: a head with a wide glow (Lip Stick's lips) fades out at the sides instead of being cut off in a hard box
+      const F = 8, W = Math.ceil(hw * 2 * F), H = Math.ceil(30 * F);
+      if (!cupHead.soft) cupHead.soft = document.createElement("canvas");
+      const sc = cupHead.soft; if (sc.width !== W || sc.height !== H){ sc.width = W; sc.height = H; }
+      const g2 = sc.getContext("2d"); g2.setTransform(1, 0, 0, 1, 0, 0); g2.clearRect(0, 0, W, H);
+      g2.setTransform(F, 0, 0, F, hw * F, 34.2 * F);   // covers x -hw..hw and y -34.2..-4.2 (the bottom edge is the frosting line, as before)
+      g2.drawImage(oc, -ncx * k, -5.2 - ncy * k, oc.width * k, oc.height * k);
+      g2.setTransform(1, 0, 0, 1, 0, 0); g2.globalCompositeOperation = "destination-in";
+      const mx = g2.createLinearGradient(0, 0, W, 0); mx.addColorStop(0, "rgba(0,0,0,0)"); mx.addColorStop(0.2, "rgba(0,0,0,1)"); mx.addColorStop(0.8, "rgba(0,0,0,1)"); mx.addColorStop(1, "rgba(0,0,0,0)");
+      g2.fillStyle = mx; g2.fillRect(0, 0, W, H);
+      const my = g2.createLinearGradient(0, 0, 0, H); my.addColorStop(0, "rgba(0,0,0,0)"); my.addColorStop(0.3, "rgba(0,0,0,1)"); my.addColorStop(1, "rgba(0,0,0,1)");
+      g2.fillStyle = my; g2.fillRect(0, 0, W, H); g2.globalCompositeOperation = "source-over";
+      P.drawImage(sc, -hw, -34.2, hw * 2, 30);
+    } else {
     P.save(); P.beginPath(); P.rect(-hw, -60, hw * 2, 60 - 4.2); P.clip();   // just the head, nothing below the neck
     P.drawImage(oc, -ncx * k, -5.2 - ncy * k, oc.width * k, oc.height * k); P.restore();
+    }
   }
   // "x2" popping off each stick you grab as a cupcake
   let cupX2Pops = [];
@@ -29438,7 +29467,7 @@ function drawMysteryPineArt(P, t){
 
   // ---------- LIP STICK ----------
   // mood: "smirk" | "kiss" | "gasp"
-  function drawLipsArt(P, cx, cy, mood, t){
+  function drawLipsArt(P, cx, cy, mood, t, noMark){
     P.save(); P.translate(cx, cy);
     const W = mood === "kiss" ? 4.6 : 7.2;
     // soft rosy glow so the lips read as her head
@@ -29476,7 +29505,7 @@ function drawMysteryPineArt(P, t){
     P.fillStyle = "rgba(255,255,255,0.55)"; P.beginPath(); P.ellipse(2.4, -2.3, 1.1, 0.4, 0.3, 0, Math.PI * 2); P.fill();
     const tw = 0.5 + 0.5 * Math.sin(t * 4); P.fillStyle = "rgba(255,255,255," + tw + ")"; P.beginPath(); P.arc(-2.7, 2.4 + open, 0.45, 0, Math.PI * 2); P.fill();
     // a beauty mark
-    P.fillStyle = "#2a0a12"; P.beginPath(); P.arc(W - 0.6, -2.8, 0.45, 0, Math.PI * 2); P.fill();
+    if (!noMark){ P.fillStyle = "#2a0a12"; P.beginPath(); P.arc(W - 0.6, -2.8, 0.45, 0, Math.PI * 2); P.fill(); }   // v8.10: not on the cupcake
     P.restore();
   }
   // pose: "sass" (hand on hip, other arm out) | "mirror" (admiring herself) | "kiss"
@@ -32271,6 +32300,20 @@ function drawMysteryPineArt(P, t){
     const R = GODDESS_REPLIES[sk] || GODDESS_REPLIES.classic, L = R[first ? 0 : 1];
     return L[randInt(0, L.length - 1)];
   }
+  // v8.10: her first-blessing line changes from game to game (never the same one twice in a row), always with the crescent warning
+  const GODDESS_FIRST_LINES = [
+    "Take this stick as a gift... and beware the crescent moon.",
+    "My light is yours, little stick. Only beware the crescent moon.",
+    "A gift from the night sky... but never carry it past the crescent moon.",
+    "Hold my light with care, little stick. The crescent moon will take it back.",
+    "For you, from the moon herself... Keep it far from the crescent.",
+  ];
+  let goddessFirstLast = -1;
+  function goddessFirstLine(){
+    let i = randInt(0, GODDESS_FIRST_LINES.length - 1);
+    if (i === goddessFirstLast) i = (i + 1 + randInt(0, GODDESS_FIRST_LINES.length - 2)) % GODDESS_FIRST_LINES.length;
+    goddessFirstLast = i; return GODDESS_FIRST_LINES[i];
+  }
   function goddessVisitStart(first){
     let best = null, bd = 1e9; const cx0 = Math.floor(GRID_W / 2), cy0 = Math.floor(GRID_H / 2);
     for (let y = 5; y <= GRID_H - 3; y++) for (let x = 3; x <= GRID_W - 4; x++){
@@ -32282,7 +32325,7 @@ function drawMysteryPineArt(P, t){
     const line = tb >= 1 ? ["You did not listen before, little stick. Cross my crescent with my light again, and it will cost you a life.",
                              "Once, I forgave you. Bring my light across the crescent again, and I will take a life with it.",
                              "I gave it, you lost it. Again I give... Cross my crescent once more, and you pay with a life."][randInt(0, 2)]
-               : first ? "Take this stick as a gift... and beware the crescent moon." : ["Take this stick as a gift.", "A gift for you, little stick.", "Take it, and carry it home."][randInt(0, 2)];
+               : first ? goddessFirstLine() : ["Take this stick as a gift.", "A gift for you, little stick.", "Take it, and carry it home."][randInt(0, 2)];
     const talkMs = Math.max(3000, line.length * 60);
     goddessVisit = { t0: performance.now(), x: best.x, y: best.y, line, talkMs, level: game.level, replied: false, first };
     try { talk.bubble = null; } catch(_){}
@@ -34062,7 +34105,10 @@ function drawMysteryPineArt(P, t){
       const bounce = Math.sin(time * 0.005) * 2; // Gentle bounce
       
       // v6.76: the neon cupcake suit with your own head in the frosting; the candle in its hand burns down as the timer
-      drawNeonCupcake(ctx, 0, 1.8 + bounce * 0.4, 1, time / 1000, game.playerSkin || "classic", cupcakeMode / 600, { noFace: true, candleHand: true, head: cupcakeDrawHead });
+      // v8.10: Lip Stick's cupcake has no head on top (her lips are on the wrapper), so it's drawn 18% bigger to stand as tall
+      // as everyone else's; it grows up from the feet so she stays on her square
+      const cupSc = (game.playerSkin === "lip") ? 1.18 : 1;
+      drawNeonCupcake(ctx, 0, 1.8 + bounce * 0.4 - 13 * (cupSc - 1), cupSc, time / 1000, game.playerSkin || "classic", cupcakeMode / 600, { noFace: true, candleHand: true, head: cupcakeDrawHead });
       // Carry dots for cupcake
       const cap = carryCap();
       const carried = carryN();
