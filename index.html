@@ -34455,6 +34455,10 @@ function drawMysteryPineArt(P, t){
       const lean = Math.sin(it * 1.7) * 0.045 + Math.sin(it * 0.9) * 0.02;
       ctx.translate(0, 15); ctx.rotate(lean); ctx.translate(0, -15 + Math.sin(it * 2.4) * 0.5);
     }
+    // v8.10: Rex is drawn ~18% smaller, scaled from the ground line, so his big head sits level with the other
+    // sticks' heads instead of towering over them (on the board and in the picker). Hats, eyes and anything else
+    // drawn on him scale with him. Not in cupcake mode, where every stick is the same cupcake.
+    if ((game.playerSkin || "classic") === "rex" && !(typeof cupcakeMode !== "undefined" && cupcakeMode > 0)){ ctx.translate(0, 15); ctx.scale(0.82, 0.82); ctx.translate(0, -15); }
     // v2.82 WADING: on Sea Stick, out in the water (not on an island or the hole) your stick is shown
     // waist-deep: everything below the waterline is hidden, with a ripple ring and a gentle bob.
     const wading = !fxNoSmooth && !talkZooming && ((currentLevelTheme().name === "Sea Stick" && !(typeof atl !== "undefined" && atl.inside) &&
