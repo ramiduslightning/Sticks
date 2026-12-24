@@ -1033,7 +1033,7 @@
 
       <div class="headerBlock">
         <div class="title">
-          <div>STICKS <span class="badge">v8.10</span></div>
+          <div>STICKS <span class="badge">v8.11</span></div>
           <div class="titleBtns">
             <button id="btnSkipLevel" class="btn-mini" aria-label="Skip to Level" title="Skip to Level" style="background:linear-gradient(180deg,#3aa7ff,#2d8ccc); color:#fff;">Level</button>
             <button class="btn-info btn-mini" id="btnInfo" title="How to Play">Info</button>
@@ -3530,6 +3530,7 @@
   function g80InBeam(sx, sy){
     // same shape as the drawn beam, in tile units, from the player's square
     const px = game.playerX, py = game.playerY, carry = (game.carry && game.carry.length) || 0;
+    if (game.playerSkin === "light") return Math.hypot(sx - px, sy - py) <= 3.4 + carry * 0.3;   // v8.11: Light Stick lights all the way round
     if (Math.hypot(sx - px, sy - py) <= 1.6) return true;
     let fx = playerFaceX, fy = playerFaceY; const fl = Math.hypot(fx, fy) || 1; fx /= fl; fy /= fl;
     const vx = sx - px, vy = sy - py, along = vx * fx + vy * fy, L = 6 + carry * 0.8;
@@ -4195,7 +4196,7 @@
   // v6.36: where each stick's eyes are (in the stick's own drawing units), so the dark twin can have glowing red ones
   const DARK_TWIN_EYES = {
     classic: [[-2, -6.3], [2, -6.3]], angel: [[-2, -6.3], [2, -6.3]], alien: [[-2.5, -7], [2.5, -7]], robot: [[-1.8, -8.7], [1.8, -8.7]],
-    rex: [[-2, -9.2], [2, -9.2]], rick: [[-2, -7.6], [2, -7.6]], sally: [[-1.8, -9], [1.8, -9]], sick: [[-2, -7.8], [2, -7.8]],
+    light: [[-2, -7.6], [2, -7.6]], rex: [[-2, -9.2], [2, -9.2]], rick: [[-2, -7.6], [2, -7.6]], sally: [[-1.8, -9], [1.8, -9]], sick: [[-2, -7.8], [2, -7.8]],
     super: [[-2, -7.4], [2, -7.4]], dip: [[-1.8, -7.8], [2, -7.8]], law: [[-2.2, -6.2], [2.2, -6.2]], jogger: [[0.4, -8], [3.6, -8]],
     mystic: [[-1.2, -8], [1.6, -8]], rock: [[-2, -6.3], [2, -6.3]], brick: [[-2, -8], [2, -8]], lip: [[-3, -9.2], [3, -9.2]],
     twin: [[-6.2, -10], [-3.2, -10], [6.4, -10], [9.4, -10]], stinky: [[-0.8, -1.6], [2.8, -1.6]], sarge: [[0, -18.6], [3.8, -18.6]], fish: [[-2, -8], [2, -8]], dribble: [[1.5, -6.9], [3.6, -6.9]], ninja: [[1.5, -7.0], [3.5, -7.0]], wolf: [[1.6, -6.9], [3.6, -6.9]], romance: [[1.6, -6.6], [3.6, -6.6]], rebikeah: [[1.8, -4.3], [3.4, -4.3]]
@@ -13551,7 +13552,9 @@ function initWildHorse(){
     monsterTauntAt = performance.now();
     setTimeout(() => { try {
       if (talk.cut || talkOverlayOpen() || levelIntro.active || game.lives <= 0) return;
-      talkStartCut("taunt");
+      // v8.11: a stick with "lost" lines answers back once the monster's done gloating
+      const comeback = () => { try { const L = (TALK_LINES[talkSkin()] || {}).lost; if (L && L.length){ talkSay("lost", { dur: 2800 }); talk.lastAt = performance.now(); } } catch(_){} };
+      talkStartCut("taunt", () => setTimeout(comeback, 250));
       if (talk.cut){ talk.cut.label = "THE STICK MONSTER WINS!"; talk.cut.monster = true; talk.cut.small = false; }
     } catch(_){} }, 900);   // after the losing sting lands
   }
@@ -22148,7 +22151,7 @@ function drawNeonCupcake(P, x, y, s, t, skin, life, opt){
   P.restore();
 }
 
-  const CUPCAKE_HEAD_W = { lip: 12.5, angel: 18, romance: 14, rebikeah: 11, twin: 13, mystic: 9, rock: 8.5, wolf: 8.5, sarge: 8 };   // v7.77: wider heads, hats, wings and hair
+  const CUPCAKE_HEAD_W = { light: 13, lip: 12.5, angel: 18, romance: 14, rebikeah: 11, twin: 13, mystic: 9, rock: 8.5, wolf: 8.5, sarge: 8 };   // v7.77: wider heads, hats, wings and hair
   const CUPCAKE_NECK = { lip: -0.8, rick: -1, robot: -3, twin: -3.2, classic: -1, angel: -1, law: -1, rock: -1, stinky: 6.8 };
   const cupHead = { cv: null, Q: 3 };
   var cupHeadDrawing = false;   // v7.41: true while the cupcake-mode head is being drawn
@@ -22201,7 +22204,7 @@ function drawNeonCupcake(P, x, y, s, t, skin, life, opt){
   }
   // what each stick says when it turns into a cupcake
   const CUPCAKE_LINES = {
-    classic: "I'm a cupcake! Sweet!", angel: "Heavenly frosting!", alien: "Earth snacks are the best.", robot: "CUPCAKE MODE: ENGAGED.",
+    classic: "I'm a cupcake! Sweet!", light: "A cupcake with a light on top? Birthday vibes!", angel: "Heavenly frosting!", alien: "Earth snacks are the best.", robot: "CUPCAKE MODE: ENGAGED.",
     rex: "Woof!|(translation: please don't eat me)", rick: "A cupcake? Lucky me!", sally: "Okay, this is adorable.", sick: "Sugar? Not on my diet. *cough*",
     super: "Super... sweet!", dip: "Wait, am I dessert now?", law: "Frosting is illegal. Probably.", jogger: "Great. Cardio AND carbs.",
     mystic: "I foresaw sprinkles.", rock: "Rock candy, baby.", brick: "Cupcakes? I'm bulking.", lip: "Sweet like my lip gloss.",
@@ -22707,7 +22710,7 @@ function sfxMonsterVictoryStreak(){
     if (raw === "rex") return "rex";
     if (raw === "angel") return "angel";
     if (raw === "sick") return "sick";
-    if (raw === "super" || raw === "dip" || raw === "law" || raw === "jogger" || raw === "mystic" || raw === "rock" || raw === "brick" || raw === "lip" || raw === "twin" || raw === "stinky" || raw === "sarge" || raw === "fish" || raw === "dribble" || raw === "ninja" || raw === "wolf" || raw === "romance" || raw === "rebikeah") return raw;
+    if (raw === "super" || raw === "dip" || raw === "law" || raw === "jogger" || raw === "mystic" || raw === "rock" || raw === "brick" || raw === "lip" || raw === "twin" || raw === "stinky" || raw === "sarge" || raw === "fish" || raw === "dribble" || raw === "ninja" || raw === "wolf" || raw === "romance" || raw === "rebikeah" || raw === "light") return raw;
     return "classic";
   }
   function setAndStoreSkin(s){
@@ -22799,7 +22802,7 @@ function sfxMonsterVictoryStreak(){
                      ["rex","Rex Stick"],["rick","Rick Stick"],["sally","Sally Stick"],["sick","Sick Stick"],
                      ["super","Super Stick"],["dip","Dip Stick"],["law","Law Stick"],
                      ["jogger","Jogger Stick"],["rock","Rock Stick"],
-                     ["brick","Brick Stick"],["lip","Lip Stick"],["twin","Twin Stick"],["stinky","Stinky Stick"],["dribble","Dribble Stick"],["romance","Romance Stick"],["rebikeah","Re-bike-ah Stick"],["ninja","Ninja Stick"],
+                     ["brick","Brick Stick"],["lip","Lip Stick"],["twin","Twin Stick"],["stinky","Stinky Stick"],["dribble","Dribble Stick"],["romance","Romance Stick"],["rebikeah","Re-bike-ah Stick"],["ninja","Ninja Stick"],["light","Light Stick"],
                      ["wolf","Wolf Stick"],["angel","Angel Stick"],["mystic","Mystic Stick"],["fish","Fish Stick"],["sarge","Sergeant Stick"]];   // v8.10: the five unlockables last, in unlock order   // v5.54: 20 sticks; v7.08: + Dribble
   // v7.20 UNLOCKABLE STICKS: beat the level to unlock the stick for your next game. Saved in this browser.
   // (Testing: add ?unlockall to the address to open them all.)
@@ -23108,7 +23111,7 @@ function sfxMonsterVictoryStreak(){
       const lv = LEVEL_LINES[theme.name], skinKey = talkSkin();
       const levelLine = lv && lv[skinKey];
       levelIntro.line = (levelLine && (levelIntro.longHold || Math.random() < 0.5)) ? levelLine : talkPick("start");
-      if (theme.name === "Glow Stick" && skinKey === "lip") levelIntro.line = LEVEL_LINES["Glow Stick"].lip;   // v5.06: always explains the phone light
+      if (theme.name === "Glow Stick" && (skinKey === "lip" || skinKey === "light")) levelIntro.line = LEVEL_LINES["Glow Stick"][skinKey];   // v8.11: Light Stick always explains he IS the light   // v5.06: always explains the phone light
       if (theme.name === "Spell Stick") levelIntro.line = skinKey === "mystic" ? WIZARD_INTRO_MYSTIC : WIZARD_INTRO;   // v4.74: the Wizard speaks on the card
       talkSound();
     } catch(e) { levelIntro.line = ""; }
@@ -26019,6 +26022,7 @@ Clear all sticks to advance — watch out for obstacles.`;
     ninja:   "The shadows bow to their king.",
     wolf:    "Leader of the pack! AWOOOO!",
     romance: "Our love conquered all!",
+    light:   "Brightest stick in the land!",
     rebikeah: "Victory lap! Ding ding!",
     law:     "Case closed. Long live the law!",
     mystic:  "I foresaw this crown. It still fits perfectly.",
@@ -26037,7 +26041,7 @@ Clear all sticks to advance — watch out for obstacles.`;
   const VCER_SONG_AT = 95.4;                   // v6.91: start the Winner Remix here so its beat drop (98.0 s) lands with the crown
   let vcer = null, vcerAudio = null, vcerDrawing = false;
   function vcerHeadTop(skin){                  // top of the head in the stick's own coordinates
-    const T = { rex:-16.6, robot:-14, alien:-12.2, sally:-13, angel:-11.6, dip:-13.6, sick:-12, jogger:-18.6,
+    const T = { light:-13.4, rex:-16.6, robot:-14, alien:-12.2, sally:-13, angel:-11.6, dip:-13.6, sick:-12, jogger:-18.6,
                 mystic:-15.4, rock:-14.2, brick:-17.5, super:-11.5, law:-14.4, rick:-13.4, lip:-13.4, twin:-15.4, stinky:-6.6, sarge:-10.2, fish:-19.8, dribble:-13.4, ninja:-13.0, wolf:-15.2, romance:-14.6, rebikeah:-12.0 };
     return T[skin] !== undefined ? T[skin] : -11.2;
   }
@@ -29784,6 +29788,7 @@ function drawMysteryPineArt(P, t){
       monkeylose: ["A monkey beat me. Delete that photo.", "I was distracted by my reflection."],
       robbed: ["Rude! I was mid-selfie!", "Did he at least get my good side?"],
       taunt: ["All gloss, no game.", "Pretty AND pretty bad at this."],
+      lost:   ["Ugh. I was NOT ready for that close-up.", "Not posting that one."],   // v8.11: comeback after the monster gloats
       life: ["Another life? I deserve it.", "Beauty sleep: complete."],
       start: ["Is my lipstick on? Okay, let's go.", "Ready for my close-up.", "Let's make this level gorgeous.", "Lights, camera... sticks."],
       win: ["Nailed it. And I look amazing.", "Flawless. As usual.", "Selfie with the hole? Iconic.", "Too pretty to lose."],
@@ -29803,6 +29808,7 @@ function drawMysteryPineArt(P, t){
       monkeylose: ["The monkey took the trash out. Rude.", "Lost to a monkey. Smelled better than me, too."],
       robbed: ["Hey! Those were MY scraps!", "Stealing from a trash can? New low, monkey."],
       taunt: ["You stink. And not the good kind.", "Back in the bin, trash."],
+      lost:   ["He'll be smelling me for weeks.", "Trash talk is MY department."],   // v8.11: comeback after the monster gloats
       life: ["One man's trash is another man's extra life.", "Found a life in the bin. Still works!"],
       start: ["Looks like trash day is here.", "Anyone got a garbage bag I can borrow?", "Fresh out of the dumpster. Let's go."],
       win: ["I'm not dirty. I'm vintage.", "Smells like victory. And old tuna.", "Garbage day, every day."],
@@ -29822,6 +29828,7 @@ function drawMysteryPineArt(P, t){
       monkeylose: ["Outflanked by a monkey. This stays off the record.", "Retreat! Regroup! ...Rematch."],
       robbed: ["Hey! Those are army supplies!", "Thief at six o'clock! Get back here!"],
       taunt: ["Nice tank. Shame about the driver.", "Permission to lose? Granted."],
+      lost:   ["Tactical retreat! That was the plan all along!", "Regroup, soldier. That's an order."],   // v8.11: comeback after the monster gloats
       life: ["Reinforcements have arrived!", "Extra life. Back in the fight."],
       start: ["Mount up. We roll out.", "Tank's fueled. Flag's up. Let's move.", "Eyes front, soldier. Go!"],
       win: ["Mission accomplished.", "Hole secured. Outstanding work.", "Victory, soldier. Hoo-ah!"],
@@ -29841,6 +29848,7 @@ function drawMysteryPineArt(P, t){
       monkeylose: ["Outsmarted by a monkey. That's a new low tide.", "Even the monkey swims better than this."],
       robbed: ["Hey! That's sunken treasure!", "Thief! Return my treasure!"],
       taunt: ["Nice tail. Shame about the legs.", "Back to the freezer, fish stick."],
+      lost:   ["Something's fishy about that win.", "Okay. I'll just... swim it off."],   // v8.11: comeback after the monster gloats
       life: ["Another life! Like a lucky pearl.", "Back from the deep!"],
       start: ["Atlantis is calling!", "King of the sea, reporting for duty.", "Let's make a splash."],
       win: ["Fin-tastic!", "That's how we do it in Atlantis.", "Another treasure for the kingdom."],
@@ -29860,6 +29868,7 @@ function drawMysteryPineArt(P, t){
       monkeylose: ["Good game, monkey! || I'm not talking about it.", "Rematch? || Never again."],
       robbed: ["Hey, come back! || I TOLD you to hold them tighter.", "Sharing is caring? || Not like THAT."],
       taunt: ["Two heads, zero brains.", "Double the heads, double the loss."],
+      lost:   ["You had ONE job! || YOU had one job!", "Rematch? || Rematch."],   // v8.11: comeback after the monster gloats
       life: ["Extra life! || We have to share it.", "TWINNING!"],
       start: ["Let's go! || Do we have to?", "Left! || RIGHT!", "This'll be fun! || Doubt it.", "Twin power, activate!"],
       win: ["TWINNING!", "We did it! || We did it.  ...TWINNING!", "Two heads are better than one!", "Told you we'd make it! || Lucky."],
@@ -29880,6 +29889,7 @@ function drawMysteryPineArt(P, t){
       monkeylose: ["Lost to a monkey. Don't tell anyone.", "Next time, I'm bringing a banana."],   // v4.59: losing a monkey battle (zoom-in)
       robbed: ["Hey! Those were mine!", "Monkey business. Literally."],   // v4.62: a monkey ran off with your sticks (quick bubble)
       taunt:  ["Plain old stick. Plain old loss.", "Back to basics? Back to zero."],   // v4.20: the Stick Monster gloating after it beats you
+      lost:   ["Hey, he's just a stick like me. A meaner stick.", "Okay. Rematch. Right now."],   // v8.11: comeback after the monster gloats
       life:   ["Extra life? I'll stick around.", "Back from the brink, baby."],   // v4.29: picking up an extra life (the tree or the secret tile)
       start:  ["I'll stick with it.", "Another day, another stick.", "Sticks won't pick themselves up!", "Ready, steady, stick!", "Let's do this. Team me!"],
       win:    ["One level down, a bunch to go!", "Stuck the landing!", "That's how you stick it!", "All in a day's work.", "Easy peasy, stick squeezy!"],
@@ -29898,6 +29908,7 @@ function drawMysteryPineArt(P, t){
       monkeylose: ["Even my halo slipped.", "Forgive me. I got monkeyed."],   // v4.59: losing a monkey battle (zoom-in)
       robbed: ["Thou shalt not steal! ...Anyone?", "I'll pray for that monkey."],   // v4.62: a monkey ran off with your sticks (quick bubble)
       taunt:  ["Pray harder next time, halo-head.", "Heaven can't help you down here."],   // v4.20: the Stick Monster gloating after it beats you
+      lost:   ["I forgive you. Barely.", "Bless his heart. Truly."],   // v8.11: comeback after the monster gloats
       life:   ["Heaven sent me back for more.", "A blessing, right on time."],   // v4.29: picking up an extra life (the tree or the secret tile)
       start:  ["Bless this level.", "Heaven sent, ready to go.", "Let there be sticks!", "Have faith, friend."],
       win:    ["A blessing in disguise!", "Hallelujah!", "Heaven smiles on us.", "Divine work, if I say so."],
@@ -29916,6 +29927,7 @@ function drawMysteryPineArt(P, t){
       monkeylose: ["Your primates are... surprisingly strong.", "Defeated by a distant cousin."],   // v4.59: losing a monkey battle (zoom-in)
       robbed: ["Earth primates have sticky hands.", "My specimens! Return them!"],   // v4.62: a monkey ran off with your sticks (quick bubble)
       taunt:  ["Take me to your leader? I AM the leader.", "Phone home. Tell them you lost."],   // v4.20: the Stick Monster gloating after it beats you
+      lost:   ["On my planet, that was a win.", "Noted. Probing him later."],   // v8.11: comeback after the monster gloats
       life:   ["Bonus life form acquired.", "My species regenerates. Kind of."],   // v4.29: picking up an extra life (the tree or the secret tile)
       start:  ["Greetings, Earth sticks.", "Take me to your hole.", "Earth level... fascinating.", "Beam me in."],
       win:    ["Mission report: crushed it.", "Earthlings, be amazed!", "Phoning home: we won!", "On Zorb this is easy."],
@@ -29934,6 +29946,7 @@ function drawMysteryPineArt(P, t){
       monkeylose: ["ERROR: OUT-MONKEYED.", "LOSS LOGGED. REVENGE QUEUED."],   // v4.59: losing a monkey battle (zoom-in)
       robbed: ["THEFT DETECTED. PURSUIT MODE.", "INVENTORY: ZERO. RAGE: RISING."],   // v4.62: a monkey ran off with your sticks (quick bubble)
       taunt:  ["ERROR 404: VICTORY NOT FOUND.", "Reboot all you want. Still mine."],   // v4.20: the Stick Monster gloating after it beats you
+      lost:   ["LOSS LOGGED. REVENGE SUBROUTINE: LOADING.", "ERROR: SMUG MONSTER DETECTED."],   // v8.11: comeback after the monster gloats
       life:   ["BATTERY RECHARGED. +1 LIFE.", "BACKUP COPY LOADED."],   // v4.29: picking up an extra life (the tree or the secret tile)
       start:  ["SYSTEMS ONLINE.", "STICK PROTOCOL ENGAGED.", "LOADING... DONE.", "BEEP. LET'S GO."],
       win:    ["MISSION COMPLETE.", "EFFICIENCY: 100%.", "VICTORY PROTOCOL RUNNING.", "ERROR: TOO GOOD."],
@@ -29952,6 +29965,7 @@ function drawMysteryPineArt(P, t){
       monkeylose: ["Yip!|(translation: that monkey cheated!)", "Whine...|(translation: I want a rematch.)"],   // v4.59: losing a monkey battle (zoom-in)
       robbed: ["BARK!|(translation: drop it! DROP IT!)", "Grr!|(translation: that's MY fetch stick!)"],   // v4.62: a monkey ran off with your sticks (quick bubble)
       taunt:  ["Bad dog. No stick for you.", "Fetch THIS. Oh wait, you can't."],   // v4.20: the Stick Monster gloating after it beats you
+      lost:   ["*growls at the monster*|(translation: bad monster. no treat.)", "*buries his face in his paws*|(translation: I'm not crying, you're crying.)"],   // v8.11: comeback after the monster gloats
       life:   ["Woof!|(translation: best treat EVER.)", "*happy tail wag*|(translation: I get to keep playing!)"],   // v4.29: picking up an extra life (the tree or the secret tile)
       start:  ["Sticks! Sticks! STICKS!|(translation: I like sticks!)", "Woof! Woof!|(translation: sticks! I love sticks!)", "*happy tail wag*|(translation: this is better than a trip to the vet!)", "Arf!|(translation: I was born for this.)", "*sniff sniff* WOOF!|(translation: sticks. I smell sticks.)", "Woof woof!|(translation: is it fetch time? it's fetch time.)"],
       win:    ["AROOOOO!|(translation: best. level. ever.)", "Woof!|(translation: who's a good boy? me. I am.)", "*happy tail wag*|(translation: treat now, please.)", "ARF ARF!|(translation: again! again!)"],
@@ -29970,6 +29984,7 @@ function drawMysteryPineArt(P, t){
       monkeylose: ["Lucky monkey! Good for him.", "Eh, I'll get him next time."],   // v4.59: losing a monkey battle (zoom-in)
       robbed: ["Hey! Oh well, plenty more sticks.", "Lucky monkey. Good one!"],   // v4.62: a monkey ran off with your sticks (quick bubble)
       taunt:  ["Your luck ran out, sunshine.", "Smile all you want, lucky boy."],   // v4.20: the Stick Monster gloating after it beats you
+      lost:   ["Even lucky guys get unlucky days.", "He got lucky. That's MY thing!"],   // v8.11: comeback after the monster gloats
       life:   ["An extra life? Luckiest stick alive!", "Lucky me, again!"],   // v4.29: picking up an extra life (the tree or the secret tile)
       start:  ["Feeling lucky!", "Today's gonna be a good day.", "Something good always happens!", "Lucky Rick, reporting for duty!"],
       win:    ["No idea how, but I'll take it!", "Lucky me!", "Told you it'd work out!", "What a great day!"],
@@ -29988,6 +30003,7 @@ function drawMysteryPineArt(P, t){
       monkeylose: ["Ugh. It pulled my hair.", "Rude. Absolutely bananas."],   // v4.59: losing a monkey battle (zoom-in)
       robbed: ["Excuse me?! Rude.", "Come back here, you little furball!"],   // v4.62: a monkey ran off with your sticks (quick bubble)
       taunt:  ["Sorry, Sally. This stick is mine now.", "Better luck next roll, sweetie."],   // v4.20: the Stick Monster gloating after it beats you
+      lost:   ["Well! Somebody needs a time-out, mister.", "That monster wasn't raised right, honey."],   // v8.11: comeback after the monster gloats
       life:   ["Ooh, a spare life. Don't mind if I do.", "Fresh start. Let's go."],   // v4.29: picking up an extra life (the tree or the secret tile)
       start:  ["Let's think this through.", "Slow and steady.", "Okay, plan first.", "Eyes open, everyone."],
       win:    ["That went to plan.", "See? Careful pays.", "Nicely done, team.", "Smart moves win."],
@@ -30006,6 +30022,7 @@ function drawMysteryPineArt(P, t){
       monkeylose: ["Sick before. Now sick AND sore.", "*cough* Great. Monkey germs."],   // v4.59: losing a monkey battle (zoom-in)
       robbed: ["I'm too sick to chase you!", "*cough* Thief! *cough*"],   // v4.62: a monkey ran off with your sticks (quick bubble)
       taunt:  ["You look sick. Oh wait, you always do.", "Take two losses and call me in the morning."],   // v4.20: the Stick Monster gloating after it beats you
+      lost:   ["I'd fight back, but... *cough*", "Beat by a monster AND a cold. Great day."],   // v8.11: comeback after the monster gloats
       life:   ["I feel... slightly less sick.", "Doctor says I'll live. Barely."],   // v4.29: picking up an extra life (the tree or the secret tile)
       start:  ["*cough* Ready...", "I should be in bed.", "Ugh... let's go.", "ACHOO! Okay, go.", "I think I'm catching a cold... again."],
       win:    ["Did we win? *sniff*", "Feeling better already!", "ACHOO! Victory!", "Time for a nap."],
@@ -30024,6 +30041,7 @@ function drawMysteryPineArt(P, t){
       monkeylose: ["Even heroes slip on a banana.", "My cape got tangled. That's my story."],   // v4.59: losing a monkey battle (zoom-in)
       robbed: ["Not on my watch! ...Okay, on my watch.", "A villain with a tail!"],   // v4.62: a monkey ran off with your sticks (quick bubble)
       taunt:  ["Faster than a speeding bullet? Not faster than me.", "Some hero. Zero."],   // v4.20: the Stick Monster gloating after it beats you
+      lost:   ["A hero never quits. He just... regroups.", "I'll be back. Stronger. With a cape."],   // v8.11: comeback after the monster gloats
       life:   ["Heroes always get back up.", "Powered up and ready."],   // v4.29: picking up an extra life (the tree or the secret tile)
       start:  ["Up, up, and stick!", "Have no fear!", "A hero is here!", "Cape on. Let's go!"],
       win:    ["Another day saved!", "The day is saved!", "Faster than a falling stick!", "Heroes never quit!"],
@@ -30042,6 +30060,7 @@ function drawMysteryPineArt(P, t){
       monkeylose: ["Wait, it was a contest?", "I think the monkey won? Neat!"],   // v4.59: losing a monkey battle (zoom-in)
       robbed: ["Oh cool, he's helping me carry them!", "Bye, sticks! Have fun!"],   // v4.62: a monkey ran off with your sticks (quick bubble)
       taunt:  ["Huh? HUH? Yeah, you lost.", "Duh. Monster wins."],   // v4.20: the Stick Monster gloating after it beats you
+      lost:   ["Wait, did I win? ...I didn't win.", "Huh. That one's got my number."],   // v8.11: comeback after the monster gloats
       life:   ["Wait, I have MORE lives? Cool!", "Huh. Neat. Extra me."],   // v4.29: picking up an extra life (the tree or the secret tile)
       start:  ["Wait, which way is up?", "I'm ready! For what?", "Is this the bathroom?", "Hi! I'm Dip!", "2 + 2 = 5. Here we go!"],
       win:    ["We won? I won!", "I meant to do that!", "Duh-winning!", "Did I do the thing?"],
@@ -30060,6 +30079,7 @@ function drawMysteryPineArt(P, t){
       monkeylose: ["The dice were not in my stars.", "I foresaw this. Didn't stop it."],   // v4.59: losing a monkey battle (zoom-in)
       robbed: ["I sensed a thief in my future.", "That monkey's aura is VERY guilty."],   // v4.62: a monkey ran off with your sticks (quick bubble)
       taunt:  ["Didn't see THAT coming, did you?", "Your crystal ball needs a refund."],   // v4.20: the Stick Monster gloating after it beats you
+      lost:   ["I foresaw this. I just hoped I was wrong.", "The stars said he'd win. The stars are rude."],   // v8.11: comeback after the monster gloats
       life:   ["I saw this coming.", "The spirits granted another."],   // v4.29: picking up an extra life (the tree or the secret tile)
       start:  ["I predicted this.", "Magic will reveal the way.", "The stars told me you'd come.", "I have foreseen this level."],
       win:    ["As I foresaw.", "My eyes see all.", "The prophecy is fulfilled.", "I knew it all along."],
@@ -30078,6 +30098,7 @@ function drawMysteryPineArt(P, t){
       monkeylose: ["Lost a rep. Not the set.", "That monkey's been lifting."],   // v4.59: losing a monkey battle (zoom-in)
       robbed: ["Hey! I was gonna lift those!", "You skip leg day, you don't skip ME."],   // v4.62: a monkey ran off with your sticks (quick bubble)
       taunt:  ["Big arms. Small luck.", "Knocked down a brick. Easy."],   // v4.20: the Stick Monster gloating after it beats you
+      lost:   ["I wasn't flexing. That's why.", "Leg day. I should've done leg day."],   // v8.11: comeback after the monster gloats
       life:   ["Rebuilt. Stronger.", "Another brick in the wall... of me."],   // v4.29: picking up an extra life (the tree or the secret tile)
       start:  ["I don't dodge. Things dodge me.", "Let's lay some foundation.", "Built for this.", "Time to put in work."],
       win:    ["Built different.", "Solid work.", "Another rep in the books.", "Brick by brick, baby."],
@@ -30096,6 +30117,7 @@ function drawMysteryPineArt(P, t){
       monkeylose: ["Monkey stole the show.", "Off-beat, off-balance, one life down."],   // v4.59: losing a monkey battle (zoom-in)
       robbed: ["Hey! You're stealing my encore!", "That's my stick! I need it for the solo!"],   // v4.62: a monkey ran off with your sticks (quick bubble)
       taunt:  ["Encore? Nah. You're done.", "That roll was off-key."],   // v4.20: the Stick Monster gloating after it beats you
+      lost:   ["Don't be cruel, man.", "Thank you... thank you very little."],   // v8.11: comeback after the monster gloats
       life:   ["Encore! Encore!", "The show goes on."],   // v4.29: picking up an extra life (the tree or the secret tile)
       start:  ["Oh, this ole song and dance.", "This looks like a new tune.", "One, two, three, four!", "Let's rock this joint.", "Hit it!"],
       win:    ["Thank you, goodnight!", "That's a hit record!", "Another chart-topper.", "Rock and roll, baby!"],
@@ -30114,6 +30136,7 @@ function drawMysteryPineArt(P, t){
       monkeylose: ["Out-sprinted by a monkey.", "Pulled a hamstring. And my pride."],   // v4.59: losing a monkey battle (zoom-in)
       robbed: ["Oh, it's a race now? Let's go!", "Catch you on the next lap, thief!"],   // v4.62: a monkey ran off with your sticks (quick bubble)
       taunt:  ["Run all you want. I'm faster.", "Out of breath AND out of luck."],   // v4.20: the Stick Monster gloating after it beats you
+      lost:   ["He just had fresher legs.", "That's fine. I'll run it back."],   // v8.11: comeback after the monster gloats
       life:   ["Second wind! Let's go!", "Fresh legs, baby.", "Extra lap? Don't mind if I do."],   // v4.29: picking up an extra life (the tree or the secret tile)
       start:  ["Jogging is fun!", "Let's go for a run!", "Stretch... and GO!", "Warm-up done!"],
       win:    ["Personal best!", "Jogging is fun!", "Finish line!", "Runner's high!"],
@@ -30133,6 +30156,7 @@ function drawMysteryPineArt(P, t){
       monkeylose: ["Got crossed up by a monkey.", "He stole the ball! And my dignity."],
       robbed: ["Steal! Hey, that's my ball!", "Turnover! Get back here!"],
       taunt:  ["Air ball!", "Put him on the bench."],
+      lost:   ["He traveled! Nobody saw that?", "Lucky shot. Run it back."],   // v8.11: comeback after the monster gloats
       life:   ["Overtime, baby!", "Back in the game!", "Coach, put me back in!"],
       start:  ["Tip-off! Let's go!", "I love game day!", "Ball is life.", "Game time!"],
       win:    ["Buzzer beater!", "Nothing but net!", "That's the W!", "Game, set... wait, wrong sport."],
@@ -30152,6 +30176,7 @@ function drawMysteryPineArt(P, t){
       monkeylose: ["Out-ninja'd by a monkey.", "A worthy opponent. With fur."],
       robbed: ["A thief? Stealing from a NINJA?", "Respect. That was very sneaky."],
       taunt:  ["I saw you. Everyone saw you.", "Some ninja.", "Your honor is mine now."],
+      lost:   ["...I let him have that one.", "A ninja never loses. He just... vanishes."],   // v8.11: comeback after the monster gloats
       life:   ["A ninja always has a second life.", "Back from the shadows.", "The shadows return me."],
       start:  ["Shhh. The mission begins.", "You didn't see me.", "Silent. Deadly. Stick.", "I move in shadows.", "You will see the ways of the Ninja Stick.", "It is an honor to fight."],
       win:    ["Mission complete.", "In and out. Nobody saw a thing.", "*vanishes*", "Stealth: perfect.", "One mission done. Many remain."],
@@ -30171,6 +30196,7 @@ function drawMysteryPineArt(P, t){
       monkeylose: ["Out-howled by a monkey.", "That monkey's wilder than me."],
       robbed: ["Hey! Drop that, you little monkey!", "The hunt is ON!"],
       taunt:  ["Bad dog. Sit. Stay. Lose.", "All bark, no bite."],
+      lost:   ["*low growl* This isn't over.", "Big bad wolf? More like big sad wolf."],   // v8.11: comeback after the monster gloats
       life:   ["Nine lives? Nah, that's cats. I'll take this one!", "Back on the prowl!"],
       start:  ["The hunt begins!", "Grr... I mean, hi there!", "I'm such an animal!", "Let's go wild!"],
       win:    ["AWOOO!", "Top dog!", "Howl yeah!", "Pack leader!"],
@@ -30190,6 +30216,7 @@ function drawMysteryPineArt(P, t){
       monkeylose: ["That monkey's got better balance.", "Outpedaled by a monkey!"],
       robbed: ["Hey! Those were in my basket!", "Come back, you little bike thief!"],
       taunt:  ["Eat my dust!", "On your left!"],
+      lost:   ["Ding... ding... *sad bell*", "He's lucky I left my bike parked."],   // v8.11: comeback after the monster gloats
       life:   ["Back in the saddle!", "Pumped up again!"],
       start:  ["Let's roll!", "Ding ding! Coming through!", "Wheel-y excited to be here!", "Pedal to the metal!"],
       win:    ["Wheelie good!", "Ding ding!", "Gear-ific!", "Smooth ride!"],
@@ -30197,6 +30224,26 @@ function drawMysteryPineArt(P, t){
       feed:   ["Special delivery!", "Delivered!", "Basket's empty, hole's full!"],
       pickup: ["Into the basket!", "Got it!", "One for the basket!"],
       idle:   ["*ding ding*", "*checks tire pressure*", "Nice day for a ride."]
+    },
+    light: {   // v8.11: Light Stick, all light puns
+      moontribute: ["Take it. I'll just glow brighter.", "Easy come, easy glow."],
+      beat:   ["Lights out, monster!", "That was light work.", "Outshined you.", "I'm the brightest stick here."],
+      smash:  ["Lights out... for good!", "Blinding!"],
+      frozen: ["Cold... my filament...", "Somebody turn on a warm light."],
+      zapped: ["Finally, a charge!", "Too many watts! TOO MANY WATTS!"],
+      bitten: ["Bugs always go for the light.", "Ow! A moth would've been nicer."],
+      banana: ["Lights... dimming... bananas.", "I've gone soft white."],
+      monkeylose: ["Not my brightest moment.", "That monkey dimmed my day."],
+      robbed: ["Hey! Bring back my sticks!", "Light-fingered monkey!"],
+      taunt:  ["Lights out, little bulb.", "Not so bright now, are you?"],
+      lost:   ["That guy needs to lighten up.", "Wow. Somebody's got a dim view of me.", "Rude. He could use a little light in his life."],   // v8.11: his comeback after the monster gloats
+      life:   ["Back on!", "Fresh bulb!"],
+      start:  ["Looks like a little light work for me.", "Let's light this place up!", "I'm the brightest stick here.", "Time to shine!"],
+      win:    ["Shine on!", "Brilliant!", "Lit!", "Now that's a bright idea!"],
+      hurt:   ["Ow! Watch the glass!", "*flicker*", "Don't burn me out!"],
+      feed:   ["Lighten the load!", "Bright idea!", "Watt a deposit!"],
+      pickup: ["Light work!", "Got it. Bright as day.", "Another one!"],
+      idle:   ["*bzzzz*", "*flickers*", "Did someone leave me on?"]
     },
     romance: {   // v7.45
       moontribute: ["For you, my lady... take it all.", "Love is worth any price."],
@@ -30209,6 +30256,7 @@ function drawMysteryPineArt(P, t){
       monkeylose: ["Outcharmed by a monkey.", "That monkey stole my thunder."],
       robbed: ["Thief! You stole my sticks... and my heart!", "Come back, my precious sticks!"],
       taunt:  ["You're not my type.", "Sorry, my heart belongs to the sticks."],
+      lost:   ["He's just jealous of the hair.", "Lost the battle. Never the hair."],   // v8.11: comeback after the monster gloats
       life:   ["A second chance at love!", "My heart beats again!"],
       start:  ["Our love story begins...", "The stars must be jealous of your eyes, my sweet.", "Hello, beautiful.", "Romance is in the air... can you feel it?", "Your beauty knows no bounds, my darling.", "Two hearts as one, my love.", "I smell romance in the air."],
       win:    ["Swoon!", "Romance wins!", "Be still my heart!", "Magnifique!"],
@@ -30227,6 +30275,7 @@ function drawMysteryPineArt(P, t){
       monkeylose: ["Assaulting an officer! A MONKEY!", "Filing this under 'bananas.'"],   // v4.59: losing a monkey battle (zoom-in)
       robbed: ["Stop, thief!", "You have the right to drop those sticks!"],   // v4.62: a monkey ran off with your sticks (quick bubble)
       taunt:  ["Arrest THIS, officer.", "You have the right to remain a loser."],   // v4.20: the Stick Monster gloating after it beats you
+      lost:   ["You have the right to remain smug. For now.", "I'll see you in court, pal."],   // v8.11: comeback after the monster gloats
       life:   ["Back on duty.", "Life restored. Order restored."],   // v4.29: picking up an extra life (the tree or the secret tile)
       start:  ["Nobody move.", "Sticks, you're under arrest.", "Stick 'em up!", "This level's on lockdown."],
       win:    ["Case closed.", "Justice is served.", "Book 'em.", "Crime doesn't pay."],
@@ -30255,6 +30304,7 @@ function drawMysteryPineArt(P, t){
     "ninja": "Night is a ninja's best friend.",
     "wolf": "Full moon! AWOOOO! My favorite night!",
     "romance": "A moonlit night... made for romance.",
+    "light": "A UFO? I'll be their landing light.",
     "rebikeah": "Moonlight ride! Don't mind the UFO.",
     "mystic": "The stars told me you'd come.",
     "rock": "Midnight show. My favorite kind.",
@@ -30282,6 +30332,7 @@ function drawMysteryPineArt(P, t){
     "ninja": "Too sparkly. Very hard to hide here.",
     "wolf": "Sparkles in my fur. Not cool.",
     "romance": "Sparkles? Darling, I AM the sparkle.",
+    "light": "Sparkles? Cute. I glow professionally.",
     "rebikeah": "Sparkles in my spokes! Love it!",
     "mystic": "I foresee frosting.",
     "rock": "Sugar, sprinkles and rock 'n' roll.",
@@ -30309,6 +30360,7 @@ function drawMysteryPineArt(P, t){
     "ninja": "The trees will hide me.",
     "wolf": "The hunt begins. And Bigfoot better watch out.",
     "romance": "A walk in the woods, just you and me.",
+    "light": "Dark woods? Good thing I'm a bright guy.",
     "rebikeah": "Trail ride! Watch out, Bigfoot!",
     "mystic": "The fog whispers secrets. And sticks.",
     "rock": "Nature's amphitheater. The acoustics are unreal.",
@@ -30336,6 +30388,7 @@ function drawMysteryPineArt(P, t){
     "ninja": "A ninja in the clouds. Nobody will look up.",
     "wolf": "Howling at the moon... from up close!",
     "romance": "Up here, the wind finally does my hair justice.",
+    "light": "Up here I'm basically a star.",
     "rebikeah": "A bike in the sky? Best ride ever!",
     "mystic": "I sensed a breeze coming.",
     "rock": "Finally, a stage dive with a parachute.",   // (Angel and Super fly in on their own, no parachute: v3.83)
@@ -30363,6 +30416,7 @@ function drawMysteryPineArt(P, t){
     "ninja": "Smoke? I brought my own.",
     "wolf": "Hot dog! Literally!",
     "romance": "Is it hot in here, or is it just me?",
+    "light": "Fire? Please. I've been running hot for years.",
     "rebikeah": "Hot pavement! Pedal fast!",
     "mystic": "The flames revealed this to me.",
     "rock": "This crowd is on FIRE tonight!",
@@ -30390,6 +30444,7 @@ function drawMysteryPineArt(P, t){
     "ninja": "Train in the mountains. Like the masters.",
     "wolf": "Wolf country. I'm home!",
     "romance": "I'd climb any mountain for you.",
+    "light": "A mountain top? Watch me be a beacon.",
     "rebikeah": "Uphill? My legs are ready!",
     "mystic": "The peak holds great value.",
     "rock": "Climbing the charts, baby.",
@@ -30417,6 +30472,7 @@ function drawMysteryPineArt(P, t){
     "ninja": "The shadows here are... unfriendly.",
     "wolf": "Spooky night? I'm the spooky one.",
     "romance": "Cursed? My only curse is being this handsome.",
+    "light": "Ghosts hate the light. Lucky me.",
     "rebikeah": "Spooky ride! Ring the bell, scare the ghosts!",
     "mystic": "I sense... another spirit.",
     "rock": "Ghosts? Tough crowd. Dead quiet.",
@@ -30444,6 +30500,7 @@ function drawMysteryPineArt(P, t){
     "ninja": "Monkeys. Worthy opponents.",
     "wolf": "Monkeys? Beast mode!",
     "romance": "Monkeys can look. But they can't touch the hair.",
+    "light": "Bright idea: stay away from the monkeys.",
     "rebikeah": "Bananas on the road? Steer clear!",
     "mystic": "I foresee... a slip.",
     "rock": "Monkeys love a good drum solo.",
@@ -30471,6 +30528,7 @@ function drawMysteryPineArt(P, t){
     "ninja": "Silent as falling snow.",
     "wolf": "Arctic wolf mode, activated.",
     "romance": "A Santa hat? And flatten THIS hair? Never.",
+    "light": "Cold? I've got a warm glow.",
     "rebikeah": "Ice? Who needs brakes anyway?",
     "mystic": "Ice cannot hide the future.",
     "rock": "Cool crowd tonight.",
@@ -30498,6 +30556,7 @@ function drawMysteryPineArt(P, t){
     "ninja": "Darkness. My home field.",
     "wolf": "Dark woods? Perfect for a wolf.",
     "romance": "Even in the dark, you can see my smile.",
+    "light": "A flashlight? Please. I AM the flashlight.",
     "rebikeah": "Lights on, let's roll!",
     "mystic": "My eyes see all. Even here.",
     "rock": "Lights down, glow sticks up!",
@@ -30525,6 +30584,7 @@ function drawMysteryPineArt(P, t){
     "ninja": "Magic? I prefer smoke.",
     "wolf": "Magic? I'm already cursed, buddy.",
     "romance": "No spell needed. I'm already enchanting.",
+    "light": "A wizard? I'm still the brightest one here.",
     "rebikeah": "A magic bike? I wish!",
     "mystic": "Finally. A level of magic.",
     "rock": "Magic? I just play by ear.",
@@ -30552,6 +30612,7 @@ function drawMysteryPineArt(P, t){
     "ninja": "A ninja does not swim. A ninja... wades.",
     "wolf": "Wet dog smell incoming.",
     "romance": "The sea breeze in my hair... perfection.",
+    "light": "Water and electricity... let's be careful.",
     "rebikeah": "Beach cruiser, at your service!",
     "mystic": "I foresaw fins.",
     "rock": "Gonna need a bigger amp.",
@@ -30579,6 +30640,7 @@ function drawMysteryPineArt(P, t){
     "ninja": "Snakes. Also silent. Also deadly.",
     "wolf": "Snakes. Well, this is a hairy situation.",
     "romance": "A cowboy hat? Not over this hair, partner.",
+    "light": "A cowboy hat? Just don't block my shine.",
     "rebikeah": "Snakes? I'm pedaling FAST.",
     "mystic": "I hear the hiss of fate.",
     "rock": "Rattlesnakes? Now that's a rhythm section.",
@@ -30606,6 +30668,7 @@ function drawMysteryPineArt(P, t){
     "ninja": "Webs. The spider's version of a ninja.",
     "wolf": "Spiders. I'm such an animal... but EW.",
     "romance": "Spiders. Just... don't touch the hair.",
+    "light": "Bugs love a light. Uh oh.",
     "rebikeah": "Spiders? Ding ding, out of my way!",
     "mystic": "The web of fate is literal here.",
     "rock": "Eight legs and no rhythm.",
@@ -30633,6 +30696,7 @@ function drawMysteryPineArt(P, t){
     "ninja": "The final mission. Stay hidden.",
     "wolf": "Leader of the pack. Let's finish this!",
     "romance": "The final chapter. The beauty of it takes my breath away.",
+    "light": "The final level. Time to shine!",
     "rebikeah": "Final lap! Ding ding!",
     "mystic": "This was always the ending.",
     "rock": "Thank you, goodnight!",
@@ -32348,6 +32412,7 @@ function drawMysteryPineArt(P, t){
     ninja:   [["*bows* I am honored.", "A gift from the moon. I will guard it."], ["Again? ...She sees me. Every time."]],
     wolf:    [["The moon herself! I'm your biggest fan!", "Thanks for the stick... but you took my wolf away!"], ["Again?! Best. Night. EVER."]],   // v7.44
     rebikeah: [["A moon stick? It'll fit right in my basket!", "Thanks! I wheel-y appreciate it!"], ["Again? Ding ding!"]],   // v7.56
+    light:   [["You light up my life, Moon Lady.", "Moonlight AND my light? Now that's bright!"], ["Back again? You must like the glow."]],   // v8.11
     romance: [["My lady of the moon... you're even lovelier up close.", "A gift? You shouldn't have, my moonlit love."], ["We meet again, my moonlit love."]],   // v7.45
     mystic:  [["I knew you'd say that.", "I predicted this outcome.", "Yes, yes. I foresaw the stick."], ["Again? Saw that coming too.", "Right on schedule.", "Called it."]],
     rock:    [["Thank you... thank you very much.", "Moonlight and a gift? Baby, you're a hit."], ["Uh-huh-huh. Twice now, darlin'."]],
@@ -34428,6 +34493,91 @@ function drawMysteryPineArt(P, t){
     c.restore();
   }
 
+  // ======= v8.11 LIGHT STICK =======
+  // A classic stick whose head and body are one light bulb: the glass globe is his head, the silver screw base his
+  // torso, stick arms off the base and stick legs straight out of its rounded metal bottom. on = 0..1.
+  function drawLightStickArt(c, t, on, W){
+    W = W || "#ffffff";
+    c.save(); c.lineCap = "round"; c.lineJoin = "round";
+    const gx = 0, gy = -6.4, R = 5.7;
+    const glass = () => { c.beginPath(); c.moveTo(-2.25, 0.8); c.bezierCurveTo(-2.35, -0.6, -R, -2.4, -R, gy); c.arc(gx, gy, R, Math.PI, 0); c.bezierCurveTo(R, -2.4, 2.35, -0.6, 2.25, 0.8); c.closePath(); };
+    if (on > 0){   // v8.11: a soft, natural aura of light around him (no rays), breathing gently
+      const br = 1 + Math.sin(t * 2.2) * 0.05, AR = 19 * br;
+      const g = c.createRadialGradient(gx, gy + 1.0, 0.5, gx, gy + 1.5, AR);
+      g.addColorStop(0, `rgba(255,238,180,${(0.7 * on).toFixed(3)})`); g.addColorStop(0.3, `rgba(255,214,120,${(0.34 * on).toFixed(3)})`);
+      g.addColorStop(0.65, `rgba(255,196,90,${(0.11 * on).toFixed(3)})`); g.addColorStop(1, "rgba(255,190,80,0)");
+      c.fillStyle = g; c.beginPath(); c.arc(gx, gy + 1.5, AR, 0, Math.PI * 2); c.fill();
+    }
+    // stick legs (joined up inside the metal bottom) and stick arms
+    c.strokeStyle = W; c.lineWidth = 2;
+    c.beginPath(); c.moveTo(-5.6, 15); c.lineTo(0, 7.9); c.lineTo(5.6, 15); c.stroke();
+    c.beginPath(); c.moveTo(-2.5, 3.8); c.lineTo(-7.2, 2.4); c.moveTo(2.5, 3.8); c.lineTo(7.2, 2.4); c.stroke();
+    // glass
+    const gf = c.createRadialGradient(gx - 1.2, gy - 1.2, 0.3, gx, gy + 0.6, R + 1.2);
+    if (on > 0){ gf.addColorStop(0, `rgba(255,253,235,${(0.5 + 0.5 * on).toFixed(3)})`); gf.addColorStop(0.45, `rgba(255,236,170,${(0.3 + 0.55 * on).toFixed(3)})`); gf.addColorStop(1, `rgba(255,196,90,${(0.25 + 0.55 * on).toFixed(3)})`); }
+    else { gf.addColorStop(0, "rgba(230,240,255,0.16)"); gf.addColorStop(0.75, "rgba(170,195,230,0.10)"); gf.addColorStop(1, "rgba(150,180,220,0.26)"); }
+    c.fillStyle = gf; glass(); c.fill();
+    c.save(); glass(); c.clip(); c.strokeStyle = on > 0 ? `rgba(255,210,120,${(0.35 + 0.3 * on).toFixed(3)})` : "rgba(200,220,245,0.35)"; c.lineWidth = 1.4; glass(); c.stroke(); c.restore();
+    // glass stem, exhaust tube and button, lead-in wires and support hooks
+    const stg = c.createLinearGradient(-1, 0, 1, 0); stg.addColorStop(0, "rgba(210,225,245,0.25)"); stg.addColorStop(0.5, "rgba(255,255,255,0.55)"); stg.addColorStop(1, "rgba(200,215,240,0.25)");
+    c.fillStyle = stg; c.beginPath(); c.moveTo(-1.6, 0.8); c.quadraticCurveTo(-0.7, 0.2, -0.55, -1.4); c.lineTo(-0.75, -2.2); c.lineTo(0.75, -2.2); c.lineTo(0.55, -1.4); c.quadraticCurveTo(0.7, 0.2, 1.6, 0.8); c.closePath(); c.fill();
+    c.strokeStyle = "rgba(255,255,255,0.5)"; c.lineWidth = 0.12; c.stroke();
+    c.strokeStyle = "rgba(255,255,255,0.55)"; c.lineWidth = 0.22; c.beginPath(); c.moveTo(0, -2.2); c.lineTo(0, -3.6); c.stroke();
+    c.fillStyle = "rgba(235,245,255,0.7)"; c.beginPath(); c.ellipse(0, -3.7, 0.42, 0.28, 0, 0, Math.PI * 2); c.fill();
+    c.strokeStyle = on > 0 ? "rgba(255,225,170,0.95)" : "rgba(190,195,205,0.95)"; c.lineWidth = 0.18;
+    c.beginPath(); c.moveTo(-0.35, -2.1); c.lineTo(-0.5, -3.0); c.lineTo(-2.05, -5.0); c.moveTo(0.35, -2.1); c.lineTo(0.5, -3.0); c.lineTo(2.05, -5.0); c.stroke();
+    c.lineWidth = 0.1; c.beginPath(); c.moveTo(0, -3.8); c.quadraticCurveTo(-0.5, -4.8, -0.75, -5.75); c.moveTo(0, -3.8); c.quadraticCurveTo(0.5, -4.8, 0.75, -5.75); c.stroke();
+    // coiled filament
+    const fp = (u) => [-2.05 + u * 4.1, -5.0 - Math.sin(u * Math.PI) * 0.85];
+    const coil = (lw, col) => { c.strokeStyle = col; c.lineWidth = lw; c.beginPath();
+      for (let k = 0; k <= 160; k++){ const u = k / 160, [x, y] = fp(u), [x2, y2] = fp(Math.min(1, u + 0.01)), dx = x2 - x, dy = y2 - y, L = Math.hypot(dx, dy) || 1;
+        const nx = -dy / L, ny = dx / L, a = Math.sin(u * Math.PI * 2 * 26) * 0.22; if (k) c.lineTo(x + nx * a, y + ny * a); else c.moveTo(x + nx * a, y + ny * a); }
+      c.stroke(); };
+    if (on > 0){
+      const hg = c.createRadialGradient(0, -5.6, 0.1, 0, -5.6, 3.2); hg.addColorStop(0, `rgba(255,255,240,${(0.95 * on).toFixed(3)})`); hg.addColorStop(0.35, `rgba(255,235,170,${(0.55 * on).toFixed(3)})`); hg.addColorStop(1, "rgba(255,210,120,0)");
+      c.fillStyle = hg; c.beginPath(); c.ellipse(0, -5.5, 3.4, 2.2, 0, 0, Math.PI * 2); c.fill();
+      coil(0.32, `rgba(255,${Math.round(180 + 50 * on)},${Math.round(90 + 80 * on)},1)`); coil(0.14, `rgba(255,255,${Math.round(200 + 55 * on)},${on.toFixed(3)})`);
+    } else coil(0.22, "rgba(120,110,100,0.95)");
+    // reflections
+    c.strokeStyle = "rgba(255,255,255,0.8)"; c.lineWidth = 0.55; c.beginPath(); c.arc(gx, gy, R - 1.1, Math.PI * 1.07, Math.PI * 1.40); c.stroke();
+    c.strokeStyle = "rgba(255,255,255,0.35)"; c.lineWidth = 0.3; c.beginPath(); c.arc(gx, gy, R - 1.9, Math.PI * 1.12, Math.PI * 1.30); c.stroke();
+    c.fillStyle = "rgba(255,255,255,0.85)"; c.beginPath(); c.ellipse(2.9, -9.3, 0.55, 0.32, -0.6, 0, Math.PI * 2); c.fill();
+    c.strokeStyle = "rgba(255,255,255,0.45)"; c.lineWidth = 0.3; c.beginPath(); c.moveTo(-1.95, -0.1); c.quadraticCurveTo(-2.3, -1.2, -3.4, -2.2); c.stroke();
+    c.strokeStyle = W; c.lineWidth = 1.7; glass(); c.stroke();   // the outline, like every stick's head
+    // base: cement line, threaded silver shell, rounded metal bottom
+    c.fillStyle = "#d9cfb8"; c.beginPath(); c.roundRect(-2.55, 0.55, 5.1, 0.7, 0.3); c.fill();
+    const bg = c.createLinearGradient(-2.7, 0, 2.7, 0);
+    bg.addColorStop(0, "#5f6875"); bg.addColorStop(0.18, "#aeb7c2"); bg.addColorStop(0.36, "#f4f7fa"); bg.addColorStop(0.55, "#c4ccd6"); bg.addColorStop(0.85, "#8a94a1"); bg.addColorStop(1, "#5a6370");
+    c.fillStyle = bg; c.beginPath(); c.moveTo(-2.65, 1.15); c.lineTo(2.65, 1.15); c.lineTo(2.55, 6.9); c.lineTo(-2.55, 6.9); c.closePath(); c.fill();
+    c.save(); c.beginPath(); c.rect(-2.7, 1.15, 5.4, 5.75); c.clip();
+    for (let y = 1.0; y < 7.4; y += 1.1){
+      c.strokeStyle = "rgba(40,46,56,0.75)"; c.lineWidth = 0.42; c.beginPath(); c.moveTo(-2.7, y + 0.55); c.quadraticCurveTo(0, y + 0.05, 2.7, y + 0.3); c.stroke();
+      c.strokeStyle = "rgba(255,255,255,0.75)"; c.lineWidth = 0.2; c.beginPath(); c.moveTo(-2.7, y + 0.15); c.quadraticCurveTo(0, y - 0.35, 2.7, y - 0.1); c.stroke(); }
+    c.restore();
+    c.strokeStyle = "rgba(60,66,76,0.9)"; c.lineWidth = 0.2; c.beginPath(); c.moveTo(-2.65, 1.15); c.lineTo(-2.55, 6.9); c.moveTo(2.65, 1.15); c.lineTo(2.55, 6.9); c.stroke();
+    const ig = c.createLinearGradient(-2.4, 0, 2.4, 0); ig.addColorStop(0, "#6c7682"); ig.addColorStop(0.35, "#e2e8ee"); ig.addColorStop(0.7, "#a9b2bd"); ig.addColorStop(1, "#5f6875");
+    c.fillStyle = ig; c.beginPath(); c.moveTo(-2.45, 6.85); c.lineTo(2.45, 6.85); c.quadraticCurveTo(2.0, 8.0, 1.2, 8.3); c.lineTo(-1.2, 8.3); c.quadraticCurveTo(-2.0, 8.0, -2.45, 6.85); c.fill();
+    c.restore();
+  }
+  // How lit he is right now. Normally he's OFF. Every 20-35 s he flickers on, glows for about 4 s, and flickers off
+  // again. Glow Stick: on the whole time. Picker: mostly off, lighting up for a moment every few seconds.
+  const lightFx = { next: 0, onAt: 0 };
+  const LIGHT_ON_MS = 4000;
+  function lightStickOn(glowLevel){
+    const now = Date.now();
+    if (glowLevel) return 1;
+    const flickIn = (k) => [0.15, 0.9, 0.05, 1, 0.4, 1][Math.floor(k / 70)] ?? 1;
+    const flickOut = (k) => [1, 0.15, 0.7, 0.05, 0][Math.floor(k / 80)] ?? 0;
+    if (fxNoSmooth){ const c = (now % 7000);
+      if (c < 4500) return 0; const k = c - 4500; if (k < 420) return flickIn(k); if (k < 2100) return 1; return flickOut(k - 2100); }
+    if (!lightFx.next) lightFx.next = now + 6000 + Math.random() * 6000;   // first light-up a few seconds in
+    if (now >= lightFx.next && (!lightFx.onAt || now - lightFx.onAt > LIGHT_ON_MS + 500)){ lightFx.onAt = now; lightFx.next = now + 20000 + Math.random() * 15000; }
+    const k = now - lightFx.onAt;
+    if (!lightFx.onAt || k > LIGHT_ON_MS + 420) return 0;
+    if (k < 420) return flickIn(k);
+    if (k < LIGHT_ON_MS) return 1;
+    return flickOut(k - LIGHT_ON_MS);
+  }
   function drawPlayer(){
     if (levelIntro.active && !fxNoSmooth && !talkZooming && !entranceDrawing){   // v2.84: your stick is on the level card; don't show a second one on the board
       fx.vx = game.playerX; fx.vy = game.playerY; return;
@@ -34571,7 +34721,7 @@ function drawMysteryPineArt(P, t){
     function drawCowboyHatV2(headY, headBob, skinName){
       // v3.76: a felt cattleman hat: creased crown, brim curled up at the sides, leather band with a silver
       // concho, soft shading (no hard outlines), seated on the head with a little shadow under the brim
-      const R = ({ rex: 6, robot: 5.4, mystic: 6.2, alien: 5.2, rock: 5.6, brick: 4.6 })[skinName] || 5;
+      const R = ({ light: 5.9, rex: 6, robot: 5.4, mystic: 6.2, alien: 5.2, rock: 5.6, brick: 4.6 })[skinName] || 5;
       const k = skinName === "rex" ? 0.82 : 1;
       const lift = ({ robot: 0.2, law: 0, mystic: 0.6 })[skinName]; const by = (headY ?? -6) + (headBob ?? 0) - R + (lift == null ? 1.3 : lift);   // brim line, at the top of the head
       const FELT = "#c99a5b", FELT_L = "#e6c08a", FELT_D = "#93683a";
@@ -36416,6 +36566,10 @@ ctx.restore();
       drawLipStickArt(ctx, 0, 0, tt, "sass", ouch ? "gasp" : undefined, raise, flash);
       drawCarryDots();
     }
+    else if (skin === "light"){   // v8.11 Light Stick
+      try { drawLightStickArt(ctx, Date.now() * 0.001, lightStickOn(theme.name === "Glow Stick"), strokeBase); } catch(e){ console.warn(e); }
+      drawCarryDots();
+    }
     else if (skin === "stinky"){   // v5.48
       try { drawStinky2(ctx, Date.now() * 0.001, stinkyPose()); } catch(e){ console.warn(e); }
       drawCarryDots();
@@ -36791,6 +36945,8 @@ ctx.restore();
       let ox = px, oy = py;
       const isLipPhone = (game.playerSkin === "lip");
       if (isLipPhone){ const lp = lipPhoneLightPos(px, py); ox = lp.x; oy = lp.y; }
+      const isLight = (game.playerSkin === "light");   // v8.11: Light Stick IS the light: a big glow all the way round him, no beam, no flashlight
+      if (isLight){ ox = px; oy = py - 6.4 * 1.45; }
       // v5.53: Sergeant's light comes from his tank's headlights (no flashlight in hand)
       const isSarge = (game.playerSkin === "sarge"); let sargeLamps = [];
       if (isSarge){
@@ -36810,7 +36966,7 @@ ctx.restore();
       const flen = Math.hypot(fx, fy) || 1; fx /= flen; fy /= flen;
       const beamLen = TILE * 6 + carry * TILE * 0.8;
       const beamHalfW = TILE * 2.1;
-      const ambientR = TILE * 2.2;
+      const ambientR = isLight ? TILE * (3.7 + carry * 0.3) : TILE * 2.2;
 
       // Build the darkness with the lit areas punched out, on an offscreen layer
       const oc = _getLightCanvas();
@@ -36827,6 +36983,8 @@ ctx.restore();
       amb.addColorStop(1,'rgba(0,0,0,0)');
       octx.fillStyle = amb;
       octx.beginPath(); octx.arc(px,py,ambientR,0,Math.PI*2); octx.fill();
+      if (isLight){ const lg = octx.createRadialGradient(ox, oy, 0, ox, oy, ambientR); lg.addColorStop(0, 'rgba(0,0,0,1)'); lg.addColorStop(0.55, 'rgba(0,0,0,0.85)'); lg.addColorStop(1, 'rgba(0,0,0,0)');
+        octx.fillStyle = lg; octx.beginPath(); octx.arc(ox, oy, ambientR, 0, Math.PI * 2); octx.fill(); }
       // the flashlight beam, a cone in the facing direction
       const ex = ox + fx*beamLen, ey = oy + fy*beamLen;
       const perpx = -fy, perpy = fx;
@@ -36841,7 +36999,7 @@ ctx.restore();
       beam.addColorStop(0,'rgba(0,0,0,0.95)');
       beam.addColorStop(1,'rgba(0,0,0,0)');
       octx.fillStyle = beam;
-      octx.fill();
+      if (!isLight) octx.fill();
       octx.globalCompositeOperation = 'source-over';
 
       // Lay the darkness over the scene
@@ -36932,7 +37090,12 @@ ctx.restore();
         ctx.restore();
       }
       // the flashlight itself, in the figure's hand, pointing the way he walks (not for Jogger, Lip Stick or Sergeant)
-      if (!isJog && !isLipPhone && !isSarge){
+      if (isLight){   // a warm bloom around his bulb
+        ctx.save(); ctx.globalCompositeOperation = 'lighter';
+        const lg2 = ctx.createRadialGradient(ox, oy, 0, ox, oy, TILE * 1.6); lg2.addColorStop(0, 'rgba(255,200,110,0)'); lg2.addColorStop(0.35, 'rgba(255,205,110,0.16)'); lg2.addColorStop(1, 'rgba(255,190,90,0)');   // a ring of warm light, kept off the bulb so his glass stays readable
+        ctx.fillStyle = lg2; ctx.beginPath(); ctx.arc(ox, oy, TILE * 1.6, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+      }
+      if (!isJog && !isLipPhone && !isSarge && !isLight){
       ctx.save();
       // offset to the hand so it isn't drawn over his face when facing up/down
       let _hx = px + fx*4, _hy = py + fy*4;
