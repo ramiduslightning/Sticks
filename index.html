@@ -33254,6 +33254,17 @@ function drawMysteryPineArt(P, t){
   // Ninja Stick v2: a white stick figure in ninja gear (hood + mask, wrap top, sash, wraps, sword)
   function drawNinjaArt(c, t, opt){
     opt = opt || {};
+    // v8.12: when he vanishes, draw him whole on a hidden layer and fade that, so he dissolves as one piece
+    // (fading each layer on its own let his white stick body show through the clothes first)
+    if ((opt.vanish || 0) > 0 && !opt._inner && c.canvas){
+      const cv = c.canvas; let oc = drawNinjaArt._oc; if (!oc) oc = drawNinjaArt._oc = document.createElement("canvas");
+      if (oc.width !== cv.width || oc.height !== cv.height){ oc.width = cv.width; oc.height = cv.height; }
+      const o2 = oc.getContext("2d"); o2.setTransform(1, 0, 0, 1, 0, 0); o2.clearRect(0, 0, oc.width, oc.height); o2.setTransform(c.getTransform());
+      drawNinjaArt(o2, t, Object.assign({}, opt, { vanish: 0, smoke: 0, _inner: true }));
+      c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = Math.max(0, 1 - opt.vanish); c.drawImage(oc, 0, 0); c.restore();
+      if ((opt.smoke || 0) > 0) drawNinjaArt(c, t, Object.assign({}, opt, { vanish: 1, _inner: true }));   // just the smoke on top
+      return;
+    }
     const W = opt.stroke || "#ffffff", GI = "#22283a", GI2 = "#333b55", EDGE = "#4b5570", RED = "#e0262f", REDD = "#a3141c", SKIN = "#f3e7d7";
     const pose = opt.pose || "ready", vanish = opt.vanish || 0;
     c.save(); c.lineCap = "round"; c.lineJoin = "round"; c.globalAlpha = 1 - vanish;
@@ -33275,15 +33286,51 @@ function drawMysteryPineArt(P, t){
     const lh = hipY + 0.6, lk = lh + (15 - lh) * 0.5;
     const legs = sneak ? [[[-0.7, hipY], [-3.3, hipY + 2.6], [-4.4, 14.5]], [[0.7, hipY], [3.4, hipY + 1.6], [3.3, 14.5]]]
                        : [[[0, lh], [-2.9, lk], [-5.4, 14.5]], [[0, lh], [2.9, lk], [5.4, 14.5]]];
-    legs.forEach((L, li) => { bone(L[0], L[1], [L[2][0], L[2][1] + 0.5]);   // v8.12: barefoot, the leg runs right down to the ground like a classic stick   // v7.22: the stick stops inside the slipper (no white peeking out)
+    legs.forEach(L => bone(L[0], L[1], [L[2][0], L[2][1] + 0.5]));   // v8.12: barefoot, the leg runs right down to the ground like a classic stick
+    { // v8.12: crotch of the pants, so no stick shows between the legs; a seam down the middle
+      const cg = c.createLinearGradient(0, hipY - 1, 0, hipY + 3); cg.addColorStop(0, "#272d40"); cg.addColorStop(1, "#151925");
+      c.fillStyle = cg; c.beginPath(); c.moveTo(-1.6, hipY - 1.0); c.lineTo(1.6, hipY - 1.0); c.quadraticCurveTo(2.0, hipY + 2.0, 1.25, hipY + 3.35);
+      c.quadraticCurveTo(0, hipY + 4.0, -1.25, hipY + 3.35); c.quadraticCurveTo(-2.0, hipY + 2.0, -1.6, hipY - 1.0); c.closePath(); c.fill();
+      c.strokeStyle = "rgba(6,8,12,0.6)"; c.lineWidth = 0.14; c.beginPath(); c.moveTo(0.05, hipY - 0.6); c.quadraticCurveTo(0.15, hipY + 1.6, 0, hipY + 3.2); c.stroke();
+    }
+    legs.forEach((L, li) => {   // v7.22: the stick stops inside the slipper (no white peeking out)
       // (no boots: bare stick feet)
-      // baggy pants over the thigh, gathered just below the knee (the lower leg is bare stick)
-      const kx = L[0][0] + (L[1][0] - L[0][0]) * 0.66, ky = L[0][1] + (L[1][1] - L[0][1]) * 0.66;   // cuff just above the knee
-      c.strokeStyle = "rgba(75,85,112,0.35)"; c.lineWidth = 3.3; c.beginPath(); c.moveTo(L[0][0], L[0][1] - 0.6); c.quadraticCurveTo((L[0][0] + kx) / 2 * 1.12, (L[0][1] + ky) / 2, kx, ky); c.stroke();
-      c.strokeStyle = GI; c.lineWidth = 3.0; c.beginPath(); c.moveTo(L[0][0], L[0][1] - 0.6); c.quadraticCurveTo((L[0][0] + kx) / 2 * 1.12, (L[0][1] + ky) / 2, kx, ky); c.stroke();
-      c.strokeStyle = "rgba(70,80,108,0.55)"; c.lineWidth = 0.8; c.beginPath(); c.moveTo(L[0][0] * 0.6, L[0][1]); c.quadraticCurveTo((L[0][0] + kx) / 2 * 1.2, (L[0][1] + ky) / 2 - 0.3, kx, ky - 0.4); c.stroke();   // soft fold highlight
-      c.strokeStyle = "rgba(120,132,160,0.35)"; c.lineWidth = 0.25; c.beginPath(); const a = Math.atan2(L[2][1] - L[1][1], L[2][0] - L[1][0]) + Math.PI / 2;
-      c.moveTo(kx - Math.cos(a) * 1.45, ky - Math.sin(a) * 1.45); c.lineTo(kx + Math.cos(a) * 1.45, ky + Math.sin(a) * 1.45); c.stroke();   // gathered cuff
+      // v8.12: baggy cloth pants: they billow over the thigh and gather into a wrapped band just above the knee, with folds
+      { const side = L[1][0] >= L[0][0] ? 1 : -1;
+        const K = [L[1][0] + (L[2][0] - L[1][0]) * 0.4, L[1][1] + (L[2][1] - L[1][1]) * 0.4];       // gathered at the shin, below the knee
+        const Tc = [L[0][0] + side * 0.75, hipY - 0.9];                                                // top of this leg at the waist, over the stick leg
+        const dx = K[0] - Tc[0], dy = K[1] - Tc[1], Ln = Math.hypot(dx, dy) || 1, ux = dx / Ln, uy = dy / Ln;
+        let nx = -uy, ny = ux; if (nx * side < 0){ nx = -nx; ny = -ny; }                               // n points to the outside of the leg
+        const P = (along, out) => [Tc[0] + ux * along * Ln + nx * out, Tc[1] + uy * along * Ln + ny * out];
+        const leg = () => { c.beginPath();
+          const t0 = P(0, 1.45), m1 = P(0.4, 1.6), m2 = P(0.75, 1.35), k0 = P(1, 1.1), k1 = P(1, -1.1), m3 = P(0.78, -1.55), m4 = P(0.35, -1.85), t1 = P(-0.05, -1.6);   // straighter, less puff
+          c.moveTo(t0[0], t0[1]);
+          c.bezierCurveTo(m1[0], m1[1], m2[0], m2[1], k0[0], k0[1]);                                  // outer edge billows out
+          c.lineTo(k1[0], k1[1]);                                                                       // across the gathered band
+          c.bezierCurveTo(m3[0], m3[1], m4[0], m4[1], t1[0], t1[1]);                                  // inner edge, a softer curve
+          c.closePath(); };
+        const pg = c.createLinearGradient(P(0.4, 2)[0], P(0.4, 2)[1], P(0.4, -1.6)[0], P(0.4, -1.6)[1]);
+        pg.addColorStop(0, "#161a26"); pg.addColorStop(0.45, "#2c3348"); pg.addColorStop(1, "#1b2030");
+        c.fillStyle = pg; leg(); c.fill();
+        c.save(); leg(); c.clip();
+        // folds: creases that fan out from the band, with a lit edge beside each
+        for (const [o, len] of [[0.6, 0.45], [0.0, 0.6], [-0.55, 0.4]]){
+          const a0 = P(0.97, o * 0.75), a1 = P(1 - len, o * 1.5 + side * 0.0), mid = P(1 - len * 0.5, o * 1.25 + 0.25);
+          c.strokeStyle = "rgba(6,8,12,0.55)"; c.lineWidth = 0.2; c.beginPath(); c.moveTo(a0[0], a0[1]); c.quadraticCurveTo(mid[0], mid[1], a1[0], a1[1]); c.stroke();
+          c.strokeStyle = "rgba(110,122,152,0.3)"; c.lineWidth = 0.12; c.beginPath(); c.moveTo(a0[0] + nx * 0.18, a0[1] + ny * 0.18); c.quadraticCurveTo(mid[0] + nx * 0.18, mid[1] + ny * 0.18, a1[0] + nx * 0.18, a1[1] + ny * 0.18); c.stroke(); }
+        // a soft highlight down the front of the thigh where the cloth catches the light
+        const h0 = P(0.12, 0.4), h1 = P(0.55, 0.9), h2 = P(0.85, 0.35);
+        c.strokeStyle = "rgba(120,132,165,0.22)"; c.lineWidth = 0.6; c.beginPath(); c.moveTo(h0[0], h0[1]); c.quadraticCurveTo(h1[0], h1[1], h2[0], h2[1]); c.stroke();
+        c.restore();
+        c.strokeStyle = "rgba(100,112,140,0.35)"; c.lineWidth = 0.12; leg(); c.stroke();
+        // the cloth blouses over a wrapped band just above the knee
+        const ba = Math.atan2(uy, ux);
+        c.save(); c.translate(K[0] + ux * 0.25, K[1] + uy * 0.25); c.rotate(ba - Math.PI / 2);
+        c.fillStyle = "#0f121a"; c.beginPath(); c.roundRect(-1.2, -0.32, 2.4, 0.7, 0.18); c.fill();
+        c.strokeStyle = "rgba(120,132,160,0.45)"; c.lineWidth = 0.08; c.beginPath(); c.moveTo(-1.15, -0.08); c.lineTo(1.15, 0.04); c.moveTo(-1.15, 0.15); c.lineTo(1.15, 0.27); c.stroke();
+        c.fillStyle = "#262c3f"; c.beginPath(); c.moveTo(-1.22, -0.3); c.quadraticCurveTo(0, -0.48, 1.22, -0.3); c.lineTo(1.2, -0.22); c.lineTo(-1.2, -0.22); c.closePath(); c.fill();   // a little fabric over the band
+        c.restore();
+      }
     });
     // body stick
     c.strokeStyle = W; c.lineWidth = 2; c.beginPath(); c.moveTo(hx * 0.4, -2.2 + dip * 0.6); c.lineTo(0, hipY - 1.0); c.stroke();
