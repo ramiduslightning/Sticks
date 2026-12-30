@@ -22882,29 +22882,11 @@ function sfxMonsterVictoryStreak(){
     const toU = (v) => (v - S / 2) / M + TILE / 2;
     const ut = toU(prev.t), ub = toU(prev.b), ul = toU(prev.l), ur = toU(prev.r);
     const w = Math.max(8, ur - ul), h = Math.max(8, ub - ut);
-    let k = Math.min(250 / w, 176 / h, 4.4);   // fill about 80% of the box, capped so short sticks don't balloon
-    // Mystic's pointed hood rises above a normal head; give it a little extra so its body matches the others
-    if (skin === "mystic") k = Math.min(k * 1.12, 204 / h);
-    // v5.49: Stinky is a short, wide can; bump him so he fills his box like the others
-    if (skin === "stinky") k = Math.min(k * 1.12, 186 / h);
-    // v5.53: Sergeant's tank is wide and low (flag on one side, gun on the other); let it use more of the box's width
+    // v8.12: every stick's body is drawn at the same size as Classic's (no more per-stick bumps), only shrinking when
+    // its hats, wings, props etc. wouldn't otherwise fit in the box. Sergeant's tank keeps its own, wider fit.
+    const PICK_K = 4.35;
+    let k = Math.min(PICK_K, 300 / w, 226 / h);
     if (skin === "sarge") k = Math.min(314 / w, 196 / h);
-    if (skin === "fish") k = Math.min(270 / w, 204 / h);   // v5.54: crown-to-fin is tall; let him fill more of the box
-    // v5.30: Angel's wings make her box big and shrink her; bump her so her body matches the others
-    if (skin === "angel") k = Math.min(k * 1.06, 204 / h);   // v7.14: was x1.22; she looked bigger than everyone
-    // Rock's guitar and pompadour widen his box; bump him so his body matches the others
-    if (skin === "rock") k = Math.min(k * 1.12, 204 / h);
-    // Brick's red spikes stand tall above his head; bump him so his body matches the others
-    if (skin === "brick") k = Math.min(k * 1.3, 226 / h);
-    // v4.02: Jogger's high-top fade adds height above his head; same idea
-    if (skin === "jogger") k = Math.min(k * 1.25, 222 / h);
-    if (skin === "ninja") k = Math.min(k * 1.2, 206 / h);   // v8.12: a touch smaller (was 1.3)
-    if (skin === "twin") k = Math.min(k * 1.18, 212 / h);   // v8.12: their ball caps made them shrink; bump them so their bodies match the others
-    if (skin === "wolf") k = Math.min(k * 1.15, 210 / h);
-    if (skin === "romance") k = Math.min(k * 1.3, 212 / h);
-    if (skin === "rebikeah") k = Math.min(k * 1.2, 212 / h);   // v7.56: her bike widens her box   // v7.45: his mane widens his box   // v7.29   // v7.24: his headband tails and sai widen his box; bump him to match the others
-    // v7.13: Dribble's ball (and its bounce) widens his box; bump him so his body matches the others
-    if (skin === "dribble") k = Math.min(k * 1.2, 204 / h);
     prev.fit = { k, cx: (ul + ur) / 2, cy: (ut + ub) / 2 - (skin === "brick" ? 1.2 : skin === "super" ? 1.6 : skin === "jogger" ? 1.0 : skin === "angel" ? -ANGEL_PICK_DROP : skin === "stinky" ? 2.2 : skin === "dribble" ? 1.4 : 0) };   // v3.98: Brick sits a touch lower so his spikes clear the top
     skinFitCache[key] = prev;
     return prev.fit;
