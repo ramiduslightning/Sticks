@@ -1033,7 +1033,7 @@
 
       <div class="headerBlock">
         <div class="title">
-          <div>STICKS <span class="badge">v8.11</span></div>
+          <div>STICKS <span class="badge">v8.12</span></div>
           <div class="titleBtns">
             <button id="btnSkipLevel" class="btn-mini" aria-label="Skip to Level" title="Skip to Level" style="background:linear-gradient(180deg,#3aa7ff,#2d8ccc); color:#fff;">Level</button>
             <button class="btn-info btn-mini" id="btnInfo" title="How to Play">Info</button>
@@ -22898,7 +22898,7 @@ function sfxMonsterVictoryStreak(){
     if (skin === "brick") k = Math.min(k * 1.3, 226 / h);
     // v4.02: Jogger's high-top fade adds height above his head; same idea
     if (skin === "jogger") k = Math.min(k * 1.25, 222 / h);
-    if (skin === "ninja") k = Math.min(k * 1.3, 214 / h);
+    if (skin === "ninja") k = Math.min(k * 1.2, 206 / h);   // v8.12: a touch smaller (was 1.3)
     if (skin === "wolf") k = Math.min(k * 1.15, 210 / h);
     if (skin === "romance") k = Math.min(k * 1.3, 212 / h);
     if (skin === "rebikeah") k = Math.min(k * 1.2, 212 / h);   // v7.56: her bike widens her box   // v7.45: his mane widens his box   // v7.29   // v7.24: his headband tails and sai widen his box; bump him to match the others
@@ -33261,7 +33261,7 @@ function drawMysteryPineArt(P, t){
     const dip = sneak ? 1.6 : 0.5;
     const hipY = 7.6 + dip, shY = 0.6 + dip * 0.7 + br * 0.3;
     const hx = sneak ? 1.4 : 0.5, hy = -7.2 + dip * 0.85 + br * 0.3;
-    const bone = (a, e, h, w) => { c.strokeStyle = W; c.lineWidth = w || 1.6; c.beginPath(); c.moveTo(a[0], a[1]);
+    const bone = (a, e, h, w) => { c.strokeStyle = W; c.lineWidth = w || 2; c.beginPath(); c.moveTo(a[0], a[1]);   // v8.12: classic thickness (was 1.6)
       c.quadraticCurveTo(e[0] + (a[0] - e[0]) * 0.2, e[1] + (a[1] - e[1]) * 0.2, e[0], e[1]);
       c.quadraticCurveTo(e[0] + (h[0] - e[0]) * 0.2, e[1] + (h[1] - e[1]) * 0.2, h[0], h[1]); c.stroke(); };
     const wrap = (e, h, from, to) => {   // cloth wrap on a forearm or shin, with a couple of binding lines
@@ -33271,18 +33271,12 @@ function drawMysteryPineArt(P, t){
       c.strokeStyle = EDGE; c.lineWidth = 0.28; c.beginPath();
       [0.3, 0.65].forEach(u => { const px = x1 + (x2 - x1) * u, py = y1 + (y2 - y1) * u; c.moveTo(px - nx + (x2 - x1) * 0.06, py - ny + (y2 - y1) * 0.06); c.lineTo(px + nx - (x2 - x1) * 0.06, py + ny - (y2 - y1) * 0.06); }); c.stroke(); };
     // legs: white sticks, dark shin wraps, soft split-toe boots
-    const legs = sneak ? [[[-0.7, hipY], [-3.3, hipY + 2.9], [-4.4, 15.7]], [[0.7, hipY], [3.4, hipY + 1.8], [3.3, 15.7]]]
-                       : [[[-0.7, hipY], [-2.9, hipY + 3.3], [-3.3, 15.7]], [[0.7, hipY], [2.9, hipY + 3.3], [3.3, 15.7]]];
-    legs.forEach(L => { bone(L[0], L[1], [L[2][0], L[2][1] - 0.9]);   // v7.22: the stick stops inside the slipper (no white peeking out)
-      { const f = L[2];   // v7.23 refined slipper: slim and low, soft toe, no outline, a faint sheen on top
-        const sl = () => { c.beginPath(); c.moveTo(f[0] - 0.75, f[1] + 0.35);
-          c.bezierCurveTo(f[0] - 0.95, f[1] - 0.35, f[0] - 0.45, f[1] - 0.95, f[0] + 0.25, f[1] - 0.8);
-          c.bezierCurveTo(f[0] + 1.1, f[1] - 0.65, f[0] + 1.95, f[1] - 0.35, f[0] + 2.05, f[1] + 0.1);
-          c.bezierCurveTo(f[0] + 2.1, f[1] + 0.4, f[0] + 1.7, f[1] + 0.5, f[0] + 1.2, f[1] + 0.5);
-          c.lineTo(f[0] - 0.4, f[1] + 0.5); c.quadraticCurveTo(f[0] - 0.75, f[1] + 0.5, f[0] - 0.75, f[1] + 0.35); c.closePath(); };
-        const sg2 = c.createLinearGradient(0, f[1] - 0.9, 0, f[1] + 0.5); sg2.addColorStop(0, "#30374b"); sg2.addColorStop(0.6, "#171b26"); sg2.addColorStop(1, "#0d1017");
-        c.fillStyle = sg2; sl(); c.fill();
-        c.strokeStyle = "rgba(170,182,210,0.22)"; c.lineWidth = 0.18; c.beginPath(); c.moveTo(f[0] - 0.2, f[1] - 0.7); c.quadraticCurveTo(f[0] + 0.9, f[1] - 0.62, f[0] + 1.6, f[1] - 0.2); c.stroke(); }   // sheen
+    // v8.12: standing, his legs are the classic stick's inverted V; the slipper soles sit on the ground line like everyone's feet
+    const lh = hipY + 0.6, lk = lh + (15 - lh) * 0.5;
+    const legs = sneak ? [[[-0.7, hipY], [-3.3, hipY + 2.6], [-4.4, 14.5]], [[0.7, hipY], [3.4, hipY + 1.6], [3.3, 14.5]]]
+                       : [[[0, lh], [-2.9, lk], [-5.4, 14.5]], [[0, lh], [2.9, lk], [5.4, 14.5]]];
+    legs.forEach((L, li) => { bone(L[0], L[1], [L[2][0], L[2][1] + 0.5]);   // v8.12: barefoot, the leg runs right down to the ground like a classic stick   // v7.22: the stick stops inside the slipper (no white peeking out)
+      // (no boots: bare stick feet)
       // baggy pants over the thigh, gathered just below the knee (the lower leg is bare stick)
       const kx = L[0][0] + (L[1][0] - L[0][0]) * 0.66, ky = L[0][1] + (L[1][1] - L[0][1]) * 0.66;   // cuff just above the knee
       c.strokeStyle = "rgba(75,85,112,0.35)"; c.lineWidth = 3.3; c.beginPath(); c.moveTo(L[0][0], L[0][1] - 0.6); c.quadraticCurveTo((L[0][0] + kx) / 2 * 1.12, (L[0][1] + ky) / 2, kx, ky); c.stroke();
@@ -33292,52 +33286,113 @@ function drawMysteryPineArt(P, t){
       c.moveTo(kx - Math.cos(a) * 1.45, ky - Math.sin(a) * 1.45); c.lineTo(kx + Math.cos(a) * 1.45, ky + Math.sin(a) * 1.45); c.stroke();   // gathered cuff
     });
     // body stick
-    c.strokeStyle = W; c.lineWidth = 1.6; c.beginPath(); c.moveTo(hx * 0.4, -2.2 + dip * 0.6); c.lineTo(0, hipY - 1.0); c.stroke();
+    c.strokeStyle = W; c.lineWidth = 2; c.beginPath(); c.moveTo(hx * 0.4, -2.2 + dip * 0.6); c.lineTo(0, hipY - 1.0); c.stroke();
     c.fillStyle = GI; c.beginPath(); c.moveTo(-2.4, hipY - 1.6); c.lineTo(2.4, hipY - 1.6); c.quadraticCurveTo(2.6, hipY + 0.8, 1.2, hipY + 1.4); c.lineTo(0, hipY + 0.6); c.lineTo(-1.2, hipY + 1.4); c.quadraticCurveTo(-2.6, hipY + 0.8, -2.4, hipY - 1.6); c.closePath(); c.fill();   // seat of the pants
     // arms (behind the top so they come out of the sleeves)
     const SHR = [1.7, shY + 0.2], SHL = [-1.7, shY + 0.2];
     let R1, R2, L1, L2;
-    if (sneak){ R1 = [3.6, shY + 3.0]; R2 = [6.3, shY + 2.2]; L1 = [-3.4, shY + 3.2]; L2 = [-5.9, shY + 2.4]; }
-    else { R1 = [3.2, shY + 3.4]; R2 = [5.7, shY + 1.5]; L1 = [-3.2, shY + 3.4]; L2 = [-5.7, shY + 1.5]; }
-    bone(SHR, R1, R2); bone(SHL, L1, L2);
+    // v8.12: arms relaxed at his sides, sai held blade-down (the classic way); sneaking, the front hand comes forward
+    if (sneak){ R1 = [4.0, shY + 3.2]; R2 = [6.2, shY + 5.0]; L1 = [-3.8, shY + 3.4]; L2 = [-5.4, shY + 5.9]; }
+    else { R1 = [3.9, shY + 3.4]; R2 = [5.4, shY + 6.0]; L1 = [-3.9, shY + 3.4]; L2 = [-5.4, shY + 6.0]; }   // hands a little out from his hips
+    const wristEnd = (e, h) => { const dx = e[0] - h[0], dy = e[1] - h[1], L = Math.hypot(dx, dy) || 1; return [h[0] + dx / L * 0.9, h[1] + dy / L * 0.9]; };   // v8.12: the arm ends inside the wrist cuff
+    bone(SHR, R1, wristEnd(R1, R2)); bone(SHL, L1, wristEnd(L1, L2));
     // twin sai, one in each fist
-    const sai = (h, ang) => {
+    const sai = (F, ang, el) => {   // F = centre of the fist; the handle runs through it
+      const ca = Math.cos(ang), sa = Math.sin(ang), h = [F[0] + 0.5 * sa, F[1] - 0.5 * ca];
       c.save(); c.translate(h[0], h[1]); c.rotate(ang);
-      const mg = c.createLinearGradient(-0.4, 0, 0.4, 0); mg.addColorStop(0, "#8d96a8"); mg.addColorStop(0.5, "#f1f4f9"); mg.addColorStop(1, "#7c8597");
-      c.fillStyle = "#2a2f3d"; c.beginPath(); c.roundRect(-0.36, -0.4, 0.72, 2.0, 0.3); c.fill();                // dark wrapped grip
-      c.strokeStyle = "#6b7389"; c.lineWidth = 0.16; c.beginPath(); for (let k = 0; k < 3; k++){ c.moveTo(-0.38, 0.25 + k * 0.7); c.lineTo(0.38, 0.55 + k * 0.7); } c.stroke();
-      c.fillStyle = "#c9ccd6"; c.beginPath(); c.arc(0, 1.75, 0.4, 0, Math.PI * 2); c.fill();                    // pommel
-      c.strokeStyle = mg; c.lineCap = "round"; c.lineWidth = 0.55;
-      c.beginPath(); c.moveTo(0, -0.9); c.lineTo(0, -6.4); c.stroke();                                            // main prong
-      c.lineWidth = 0.42; c.beginPath(); c.moveTo(-0.15, -1.0); c.quadraticCurveTo(-1.7, -1.2, -1.5, -2.9);      // side prongs curling up
-      c.moveTo(0.15, -1.0); c.quadraticCurveTo(1.7, -1.2, 1.5, -2.9); c.stroke();
-      c.fillStyle = "rgba(255,255,255,0.9)"; c.beginPath(); c.arc(0, -6.4, 0.22, 0, Math.PI * 2); c.fill();       // glint on the tip
+      // v8.12: a proper sai: cord-wrapped handle, steel hub, tapered octagonal blade with a ridge, forged side prongs (yoku)
+      const steel = (x0, x1) => { const g = c.createLinearGradient(x0, 0, x1, 0); g.addColorStop(0, "#6f788b"); g.addColorStop(0.42, "#f4f6fa"); g.addColorStop(0.58, "#c9cfdb"); g.addColorStop(1, "#5d6578"); return g; };
+      // handle with a criss-cross cord wrap
+      c.fillStyle = "#1c2030"; c.beginPath(); c.roundRect(-0.38, -0.55, 0.76, 1.8, 0.2); c.fill();
+      c.save(); c.beginPath(); c.roundRect(-0.38, -0.55, 0.76, 1.8, 0.2); c.clip();
+      c.strokeStyle = "#59617a"; c.lineWidth = 0.13;
+      for (let k = -1; k < 6; k++){ const y = -0.55 + k * 0.42; c.beginPath(); c.moveTo(-0.4, y); c.lineTo(0.4, y + 0.42); c.moveTo(0.4, y); c.lineTo(-0.4, y + 0.42); c.stroke(); }
       c.restore();
-      const glv = c.createRadialGradient(h[0] - 0.3, h[1] - 0.35, 0.1, h[0], h[1], 1.1); glv.addColorStop(0, "#3a4258"); glv.addColorStop(1, "#11141d");
-      c.fillStyle = glv; c.beginPath(); c.ellipse(h[0], h[1], 0.98, 0.88, 0, 0, Math.PI * 2); c.fill();          // black glove wrapped around the grip
-      c.strokeStyle = "rgba(140,150,175,0.35)"; c.lineWidth = 0.18; c.beginPath(); c.ellipse(h[0], h[1], 0.98, 0.88, 0, 0, Math.PI * 2); c.stroke();
-      c.strokeStyle = "rgba(150,160,185,0.35)"; c.lineWidth = 0.16; c.beginPath(); c.moveTo(h[0] - 0.6, h[1] - 0.1); c.lineTo(h[0] + 0.6, h[1] - 0.1); c.moveTo(h[0] - 0.55, h[1] + 0.35); c.lineTo(h[0] + 0.55, h[1] + 0.35); c.stroke();   // finger lines
+      // (held blade-down, the pommel sits inside his palm)
+      // side prongs: forged arms that sweep out from the hub and curl up to blunt tips
+      for (const d of [-1, 1]){
+        const yk = () => { c.beginPath(); c.moveTo(d * 0.3, -0.62);
+          c.bezierCurveTo(d * 1.35, -0.62, d * 1.95, -1.25, d * 1.85, -2.75);                  // outer edge
+          c.quadraticCurveTo(d * 1.78, -3.12, d * 1.55, -3.05);                                // rounded tip
+          c.bezierCurveTo(d * 1.55, -1.75, d * 1.15, -1.2, d * 0.3, -1.15); c.closePath(); };   // inner edge back to the hub
+        c.fillStyle = steel(d < 0 ? -1.9 : 0.3, d < 0 ? -0.3 : 1.9); yk(); c.fill();
+        c.strokeStyle = "rgba(40,46,60,0.7)"; c.lineWidth = 0.07; yk(); c.stroke();
+        c.strokeStyle = "rgba(255,255,255,0.8)"; c.lineWidth = 0.08; c.beginPath(); c.moveTo(d * 0.5, -0.82); c.bezierCurveTo(d * 1.3, -0.85, d * 1.72, -1.4, d * 1.7, -2.7); c.stroke();   // shine along the curve
+      }
+      // steel hub where the prongs join the handle
+      c.fillStyle = steel(-0.5, 0.5); c.beginPath(); c.moveTo(-0.45, -0.5); c.lineTo(0.45, -0.5); c.lineTo(0.36, -1.2); c.lineTo(-0.36, -1.2); c.closePath(); c.fill();
+      c.strokeStyle = "rgba(40,46,60,0.7)"; c.lineWidth = 0.07; c.stroke();
+      // main blade: tapers to a point, faceted with a bright centre ridge
+      c.fillStyle = steel(-0.32, 0.32); c.beginPath(); c.moveTo(-0.3, -1.15); c.lineTo(-0.2, -5.9); c.lineTo(0, -6.75); c.lineTo(0.2, -5.9); c.lineTo(0.3, -1.15); c.closePath(); c.fill();
+      c.strokeStyle = "rgba(40,46,60,0.65)"; c.lineWidth = 0.06; c.stroke();
+      c.strokeStyle = "rgba(255,255,255,0.9)"; c.lineWidth = 0.07; c.beginPath(); c.moveTo(-0.04, -1.25); c.lineTo(-0.02, -6.3); c.stroke();   // ridge
+      c.strokeStyle = "rgba(90,98,118,0.6)"; c.lineWidth = 0.05; c.beginPath(); c.moveTo(0.14, -1.25); c.lineTo(0.1, -5.9); c.stroke();      // far facet
+      // (no glint on the tip)
+      c.restore();
+      { // v8.12: gloved fist wrapped round the handle: four fingers stacked along it facing out, knuckles on the outer edge,
+        // the palm and wrist on the body side, the thumb tucked over the top
+        const inner = (F[0] > 0 ? -1 : 1) * (ca >= 0 ? 1 : -1);                 // which local x side faces his body
+        // wrist cuff, lined up with the forearm
+        if (el){ const dx = el[0] - F[0], dy = el[1] - F[1], L = Math.hypot(dx, dy) || 1, wx = F[0] + dx / L * 0.95, wy = F[1] + dy / L * 0.95;
+          c.save(); c.translate(wx, wy); c.rotate(Math.atan2(dy, dx) + Math.PI / 2);
+          c.fillStyle = "#11141d"; c.beginPath(); c.moveTo(-1.08, -0.5); c.lineTo(1.08, -0.5); c.quadraticCurveTo(1.0, 0.1, 0.78, 0.5); c.lineTo(-0.78, 0.5); c.quadraticCurveTo(-1.0, 0.1, -1.08, -0.5); c.closePath(); c.fill();   // cuff tapers into the glove
+          c.strokeStyle = "rgba(120,132,160,0.45)"; c.lineWidth = 0.08; c.beginPath(); c.moveTo(-1.0, -0.2); c.lineTo(1.0, -0.1); c.moveTo(-0.92, 0.12); c.lineTo(0.92, 0.22); c.stroke();
+          c.restore(); }
+        c.save(); c.translate(F[0], F[1]); c.rotate(ang);
+        // palm / back of the hand on the body side
+        c.fillStyle = "#1a1f2d"; c.beginPath(); c.roundRect(inner > 0 ? 0.15 : -0.85, -0.78, 0.7, 1.6, 0.35); c.fill();   // palm heel, just past the finger ends
+        // fingers: index at the top (pommel end) down to the pinky by the prongs
+        const RH = 0.45;
+        for (let k = 0; k < 4; k++){
+          const y = 0.95 - (k + 1) * RH, xi = inner * 0.45, xo = -inner * (k === 3 ? 0.72 : 0.9), xl = Math.min(xi, xo), w = Math.abs(xo - xi);
+          const g = c.createLinearGradient(0, y, 0, y + RH); g.addColorStop(0, "#4a5470"); g.addColorStop(0.5, "#272d40"); g.addColorStop(1, "#131722");
+          c.fillStyle = g; c.beginPath(); c.roundRect(xl, y + 0.02, w, RH - 0.04, 0.2); c.fill();
+          c.strokeStyle = "rgba(0,0,0,0.65)"; c.lineWidth = 0.06; c.stroke();
+          c.strokeStyle = "rgba(0,0,0,0.5)"; c.lineWidth = 0.05; c.beginPath(); const mx = -inner * 0.2; c.moveTo(mx, y + 0.06); c.quadraticCurveTo(mx - inner * 0.05, y + RH / 2, mx, y + RH - 0.06); c.stroke();   // middle-joint crease
+          c.strokeStyle = "rgba(185,195,220,0.42)"; c.lineWidth = 0.06; c.beginPath(); c.moveTo(xo + inner * 0.12, y + 0.08); c.quadraticCurveTo(xo + inner * 0.02, y + RH / 2, xo + inner * 0.12, y + RH - 0.1); c.stroke();   // big-knuckle shine on the outer edge
+        }
+        // thumb tucked over the top of the index finger, coming from the palm side
+        c.fillStyle = "#2c3348"; c.beginPath(); c.moveTo(inner * 0.95, 0.5); c.quadraticCurveTo(inner * 0.9, 1.05, inner * 0.2, 1.02);
+        c.quadraticCurveTo(-inner * 0.25, 1.0, -inner * 0.2, 0.82); c.quadraticCurveTo(inner * 0.2, 0.78, inner * 0.55, 0.5); c.closePath(); c.fill();
+        c.strokeStyle = "rgba(0,0,0,0.6)"; c.lineWidth = 0.06; c.stroke();
+        c.strokeStyle = "rgba(185,195,220,0.35)"; c.lineWidth = 0.06; c.beginPath(); c.moveTo(inner * 0.75, 0.95); c.quadraticCurveTo(inner * 0.3, 1.0, -inner * 0.05, 0.95); c.stroke();
+        c.restore();
+      }
     };
-    if (sneak){ sai(R2, 0.75); sai(L2, -0.35); } else { sai(R2, 0.12); sai(L2, -0.12); }   // blades up when ready; one forward when sneaking
+    if (sneak){ sai(R2, Math.PI - 0.95, R1); sai(L2, Math.PI + 0.6, L1); } else { sai(R2, Math.PI - 0.6, R1); sai(L2, Math.PI + 0.6, L1); }   // v8.12: blades point down and out, clear of his legs   // blades up when ready; one forward when sneaking
     // wrap top (short kimono jacket): soft shape, crossed-over front, short sleeves
     const gg = c.createLinearGradient(-3, 0, 3, 0); gg.addColorStop(0, GI); gg.addColorStop(0.5, GI2); gg.addColorStop(1, GI);
     const HEM = hipY - 0.4;
+    // v8.12: short sleeves follow the upper arm, so they drape over the shoulder and the arm comes out of the opening
+    const slv = (SH, E, side) => { const dx = E[0] - SH[0], dy = E[1] - SH[1], L = Math.hypot(dx, dy) || 1, ux = dx / L, uy = dy / L;
+      const nx = side > 0 ? uy : -uy, ny = side > 0 ? -ux : ux, S = [SH[0] + ux * 2.1, SH[1] + uy * 2.1], w = 1.2;
+      return { cap: [SH[0] + nx * 1.05 - ux * 0.2, SH[1] + ny * 1.05 - uy * 0.2], out: [S[0] + nx * w, S[1] + ny * w], inn: [S[0] - nx * w, S[1] - ny * w] }; };
+    const sR = slv(SHR, R1, 1), sL = slv(SHL, L1, -1);
     const top = () => { c.beginPath(); c.moveTo(-1.2, shY - 1.6); c.quadraticCurveTo(0, shY - 1.1, 1.2, shY - 1.6);
-      c.quadraticCurveTo(2.6, shY - 1.2, 3.2, shY + 1.4); c.lineTo(2.3, shY + 2.0);                 // right sleeve
-      c.quadraticCurveTo(2.7, (shY + HEM) / 2, 2.5, HEM); c.quadraticCurveTo(0, HEM + 0.5, -2.5, HEM);
-      c.quadraticCurveTo(-2.7, (shY + HEM) / 2, -2.3, shY + 2.0); c.lineTo(-3.2, shY + 1.4);        // left sleeve
-      c.quadraticCurveTo(-2.6, shY - 1.2, -1.2, shY - 1.6); c.closePath(); };
+      c.quadraticCurveTo(sR.cap[0] - 0.3, shY - 1.55, sR.cap[0], sR.cap[1]);                       // right shoulder, rounded
+      c.quadraticCurveTo(sR.out[0] + 0.15, (sR.cap[1] + sR.out[1]) / 2, sR.out[0], sR.out[1]);      // down the outside of the sleeve
+      c.lineTo(sR.inn[0], sR.inn[1]);                                                                // sleeve opening
+      c.quadraticCurveTo(2.35, sR.inn[1] + 0.2, 2.5, Math.max(sR.inn[1] + 0.6, shY + 2.6));         // underarm into the side
+      c.quadraticCurveTo(2.7, (shY + HEM) / 2 + 0.6, 2.5, HEM); c.quadraticCurveTo(0, HEM + 0.5, -2.5, HEM);
+      c.quadraticCurveTo(-2.7, (shY + HEM) / 2 + 0.6, -2.5, Math.max(sL.inn[1] + 0.6, shY + 2.6));
+      c.quadraticCurveTo(-2.35, sL.inn[1] + 0.2, sL.inn[0], sL.inn[1]);
+      c.lineTo(sL.out[0], sL.out[1]);
+      c.quadraticCurveTo(sL.out[0] - 0.15, (sL.cap[1] + sL.out[1]) / 2, sL.cap[0], sL.cap[1]);
+      c.quadraticCurveTo(sL.cap[0] + 0.3, shY - 1.55, -1.2, shY - 1.6); c.closePath(); };
     c.fillStyle = gg; top(); c.fill(); c.strokeStyle = "rgba(120,132,160,0.28)"; c.lineWidth = 0.25; top(); c.stroke();
+    for (const sv of [sR, sL]){ c.strokeStyle = "rgba(10,12,18,0.75)"; c.lineWidth = 0.35; c.beginPath(); c.moveTo(sv.out[0], sv.out[1]); c.lineTo(sv.inn[0], sv.inn[1]); c.stroke();   // sleeve hem
+      c.strokeStyle = "rgba(120,132,160,0.3)"; c.lineWidth = 0.12; c.beginPath(); c.moveTo(sv.cap[0] * 0.92, sv.cap[1] + 0.3); c.quadraticCurveTo((sv.cap[0] + sv.out[0]) / 2, (sv.cap[1] + sv.out[1]) / 2 + 0.2, (sv.out[0] + sv.inn[0]) / 2, (sv.out[1] + sv.inn[1]) / 2 - 0.3); c.stroke(); }   // fold
     c.strokeStyle = "rgba(120,132,160,0.4)"; c.lineWidth = 0.32; c.beginPath(); c.moveTo(-1.2, shY - 1.5); c.quadraticCurveTo(-0.1, shY + 1.0, 1.4, hipY - 2.0); c.moveTo(1.2, shY - 1.5); c.quadraticCurveTo(0.6, shY + 0.2, 0.2, shY + 1.0); c.stroke();   // crossed-over front
     // red front panel (like a ninja tabard) with a little throwing-star emblem, soft edges
     const tab = () => { c.beginPath(); c.moveTo(-1.35, shY - 1.0); c.quadraticCurveTo(0, shY - 0.2, 1.35, shY - 1.0);
       c.quadraticCurveTo(1.9, (shY + hipY) / 2, 1.75, hipY + 0.6); c.quadraticCurveTo(0, hipY + 2.3, -1.75, hipY + 0.6);
       c.quadraticCurveTo(-1.9, (shY + hipY) / 2, -1.35, shY - 1.0); c.closePath(); };
     const tg = c.createLinearGradient(-1.8, 0, 1.8, 0); tg.addColorStop(0, "#b8141c"); tg.addColorStop(0.5, "#ef3038"); tg.addColorStop(1, "#b8141c");
-    c.fillStyle = tg; tab(); c.fill(); c.strokeStyle = "rgba(90,10,14,0.5)"; c.lineWidth = 0.25; tab(); c.stroke();
-    { const ex = 0, ey = shY + 2.0, er = 0.95; c.save(); c.translate(ex, ey); c.rotate(t * 0.6);   // emblem slowly turning
-      c.fillStyle = "#1b1f2c"; c.beginPath(); for (let k = 0; k < 8; k++){ const r = k % 2 ? er * 0.32 : er, a = k * Math.PI / 4; c.lineTo(Math.cos(a) * r, Math.sin(a) * r); } c.closePath(); c.fill();
-      c.fillStyle = "#ef3038"; c.beginPath(); c.arc(0, 0, 0.18, 0, Math.PI * 2); c.fill(); c.restore(); }
+    // v8.12: all black now; the red tabard is gone and the throwing star is the one red mark on him
+    { const ex = 0, ey = shY + 2.0, er = 1.35; c.save(); c.translate(ex, ey); c.rotate(t * 0.6);   // red throwing star, slowly turning
+      c.shadowColor = "rgba(239,48,56,0.6)"; c.shadowBlur = 0.8;
+      c.fillStyle = "#ef3038"; c.beginPath(); for (let k = 0; k < 8; k++){ const r = k % 2 ? er * 0.32 : er, a = k * Math.PI / 4; c.lineTo(Math.cos(a) * r, Math.sin(a) * r); } c.closePath(); c.fill();
+      c.shadowBlur = 0; c.fillStyle = "#11141d"; c.beginPath(); c.arc(0, 0, 0.22, 0, Math.PI * 2); c.fill(); c.restore(); }
     // black belt with a knot
     c.fillStyle = "#11141d"; c.beginPath(); c.moveTo(-2.6, hipY - 2.0); c.quadraticCurveTo(0, hipY - 2.3, 2.6, hipY - 2.0); c.lineTo(2.6, hipY - 1.2); c.quadraticCurveTo(0, hipY - 1.45, -2.6, hipY - 1.2); c.closePath(); c.fill();
     c.fillStyle = "#11141d"; c.beginPath(); c.ellipse(-1.8, hipY - 1.6, 0.6, 0.5, 0, 0, Math.PI * 2); c.fill();
@@ -36870,9 +36925,8 @@ ctx.restore();
         } else {
           ctx.strokeStyle = "#22283a"; ctx.lineWidth = 3.0; ctx.beginPath(); ctx.moveTo(hipX, hipY); ctx.lineTo(kx, ky); ctx.stroke();   // pants to the knee
           ctx.fillStyle = "#22283a"; top(); ctx.fill();                                                                                    // jacket
-          ctx.fillStyle = "#e0262f"; ctx.beginPath(); ctx.moveTo(-0.9, ny + 0.7); ctx.lineTo(0.9, ny + 0.7); ctx.lineTo(hipX + 1.0, hipY + 0.6); ctx.lineTo(hipX - 1.0, hipY + 0.6); ctx.closePath(); ctx.fill();   // red panel
+          { const sx = hipX * 0.45, sy = (ny + hipY) / 2 - 0.6; ctx.fillStyle = "#ef3038"; ctx.beginPath(); for (let k = 0; k < 8; k++){ const r = k % 2 ? 0.4 : 1.1, a = k * Math.PI / 4; ctx.lineTo(sx + Math.cos(a) * r, sy + Math.sin(a) * r); } ctx.closePath(); ctx.fill(); }   // v8.12: red star on the black top
           ctx.fillStyle = "#11141d"; ctx.fillRect(hipX - 2.4, hipY - 1.3, 4.8, 0.7);                                                         // belt
-          ctx.fillStyle = "#171b26"; ctx.beginPath(); ctx.ellipse(fx2 + f * 0.6, fy2, 1.6, 0.7, 0, 0, Math.PI * 2); ctx.fill();            // slipper
         }
       }
       ctx.restore();
