@@ -3212,7 +3212,7 @@
         c.ty = Math.max(1, Math.min(GRID_H - 2, c.y + Math.sign(c.y - game.playerY || (Math.random() < 0.5 ? 1 : -1)) * 3));
         c.moveT = c.scared ? 22 : 60;
       }
-      else if (cupcakeMode > 0 && !spNearHole(game.playerX, game.playerY)){ c.tx = game.playerX; c.ty = game.playerY; c.moveT = 42; }      // grumpy about your happiness (v6.56: not while you're at the hole)
+      else if (cupcakeMode > 0 && !spNearHole(game.playerX, game.playerY)){ c.tx = game.playerX; c.ty = game.playerY; c.moveT = 60; }   // v8.14: one square a second (was 0.7 s) so a cupcake can grab a few sticks      // grumpy about your happiness (v6.56: not while you're at the hole)
       else {
         if (c.x === c.tx && c.y === c.ty){ c.tx = randInt(1, GRID_W - 2); c.ty = randInt(1, GRID_H - 2); }
         c.moveT = 80;
@@ -30904,6 +30904,10 @@ function drawMysteryPineArt(P, t){
   const TALK_MAX_PER_LEVEL = 2;            // in-play bubbles per easy level (start bubble not counted)
   const talk = { bubble: null, cut: null, last: {}, level: -1, count: 0, lastAt: -1e9, lastInput: performance.now(),
                  lastHurt: -1e9, lastCarry: 0, lastScore: null, idleSaid: false, pendingStart: 0, pendingLevel: 0 };
+  // v8.14: your stick's answer to the Moon Goddess can't be talked over. While it's up, other chatter (a stick pickup,
+  // a wolf line, an idle quip) waits its turn instead of replacing it, so you always see the reply.
+  (() => { let _b = null; Object.defineProperty(talk, "bubble", { configurable: true, enumerable: true, get(){ return _b; },
+    set(v){ try { if (_b && _b.goddessReply && !(v && v.goddessReply) && performance.now() - _b.t0 < _b.dur) return; } catch(_){} _b = v; } }); })();
   let talkZooming = false;   // hides the carry dots while the stick is drawn big
   function talkSkin(){ return TALK_LINES[game.playerSkin] ? game.playerSkin : "classic"; }
   function talkPick(kind){
@@ -31170,6 +31174,7 @@ function drawMysteryPineArt(P, t){
   function talkDraw(){
     talkWatch();
     const now = performance.now();
+    if (talk.cut && talk.bubble && talk.bubble.goddessReply) talk.bubble.t0 = now;   // v8.14: hold the reply until the zoom-in ends
     if (talk.bubble && !talk.cut){
       const b = talk.bubble, k = (now - b.t0) / b.dur;
       if (k >= 1) talk.bubble = null;
@@ -32855,7 +32860,7 @@ function drawMysteryPineArt(P, t){
     // nobody else talks over her: hold back your stick's chatter until she has left
     try { if (!V.replied){ talk.lastAt = now; if (talk.bubble && !talk.bubble.goddessReply) talk.bubble = null; } } catch(_){}
     if (!V.replied && el > giveEnd - 150){ V.replied = true;
-      try { const rl = V.rose ? V.roseLine : goddessReplyLine(V.first); talk.bubble = { text: rl, t0: now, dur: V.rose ? 5200 : /\|/.test(rl) ? 5200 : Math.max(2600, rl.length * 60), goddessReply: true }; talk.lastAt = now; talkSound(); } catch(_){} }
+      try { const rl = V.rose ? V.roseLine : goddessReplyLine(V.first); talk.bubble = { text: rl, t0: now, dur: V.rose ? 5200 : /\|/.test(rl) ? 5200 : Math.max(3400, rl.length * 65), goddessReply: true }; talk.lastAt = now; talkSound(); } catch(_){} }
     const t = el / 1000, fx = (V.x + 0.5) * TILE, groundY = (V.y + 0.5) * TILE + 11;
     let fy = groundY, a = 1, beamBottom = groundY;
     if (el < GV_DOWN){
