@@ -29207,7 +29207,10 @@ function drawMysteryPineArt(P, t){
   }
   function drawStick(s){
     if (stickOnRainbow(s)){
-      ctx.save(); try { ctx.filter = "drop-shadow(0 0 1px rgba(25,5,45,0.95)) drop-shadow(0 0 1.5px rgba(25,5,45,0.8))"; } catch(_){}
+      // v8.14: a dark glow from shadowBlur instead of ctx.filter drop-shadow. The filter made the whole board redraw slowly
+      // (Sparkle dropped to about 7 frames a second in testing); the shadow gives the same dark edge at almost no cost.
+      ctx.save();
+      try { const tf = ctx.getTransform(), k = Math.hypot(tf.a, tf.b) || 1; ctx.shadowColor = "rgba(25,5,45,0.95)"; ctx.shadowBlur = 3.2 * Math.max(1, k * 0.6); ctx.shadowOffsetX = 0; ctx.shadowOffsetY = 0; } catch(_){}
       try { drawStickInner(s); } finally { ctx.restore(); }
       return;
     }
