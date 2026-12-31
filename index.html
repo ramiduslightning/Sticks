@@ -22203,13 +22203,20 @@ function drawNeonCupcake(P, x, y, s, t, skin, life, opt){
     const Q = cupHead.Q, S = TILE * 3;
     if (!cupHead.cv){ cupHead.cv = document.createElement("canvas"); }
     const oc = cupHead.cv; if (oc.width !== S * Q){ oc.width = oc.height = S * Q; }
-    const o = oc.getContext("2d"); o.setTransform(1, 0, 0, 1, 0, 0); o.clearRect(0, 0, oc.width, oc.height);
-    o.setTransform(Q, 0, 0, Q, Q * (S / 2 - TILE / 2), Q * (S / 2 - TILE / 2));
-    const main = ctx, sv = { x: game.playerX, y: game.playerY, c: game.carry, cm: cupcakeMode, f: fxNoSmooth };
-    try { ctx = o; fxNoSmooth = true; cupHeadDrawing = true; cupcakeMode = 0; game.playerX = 0; game.playerY = 0; game.carry = []; drawPlayer(); }
-    catch(_){}
-    finally { cupHeadDrawing = false; ctx = main; game.playerX = sv.x; game.playerY = sv.y; game.carry = sv.c; cupcakeMode = sv.cm; fxNoSmooth = sv.f; }
-    const sk = game.playerSkin || "classic", ey = (DARK_TWIN_EYES[sk] || DARK_TWIN_EYES.classic)[0][1];
+    const sk = game.playerSkin || "classic";
+    // v8.14: the head picture is reused and only redrawn about 10 times a second (it was redrawn every frame, which
+    // with the detailed sticks made cupcake mode lag and the music stutter)
+    const nowH = performance.now();
+    if (!(cupHead.sk === sk && cupHead.t && nowH - cupHead.t < 100 && nowH >= cupHead.t)){
+      const o = oc.getContext("2d"); o.setTransform(1, 0, 0, 1, 0, 0); o.clearRect(0, 0, oc.width, oc.height);
+      o.setTransform(Q, 0, 0, Q, Q * (S / 2 - TILE / 2), Q * (S / 2 - TILE / 2));
+      const main = ctx, sv = { x: game.playerX, y: game.playerY, c: game.carry, cm: cupcakeMode, f: fxNoSmooth };
+      try { ctx = o; fxNoSmooth = true; cupHeadDrawing = true; cupcakeMode = 0; game.playerX = 0; game.playerY = 0; game.carry = []; drawPlayer(); }
+      catch(_){}
+      finally { cupHeadDrawing = false; ctx = main; game.playerX = sv.x; game.playerY = sv.y; game.carry = sv.c; cupcakeMode = sv.cm; fxNoSmooth = sv.f; }
+      cupHead.sk = sk; cupHead.t = nowH;
+    }
+    const ey = (DARK_TWIN_EYES[sk] || DARK_TWIN_EYES.classic)[0][1];
     const neck = CUPCAKE_NECK[sk] !== undefined ? CUPCAKE_NECK[sk] : ey + 5.3;
     const k = 1 / (1.45 * Q), ncx = (S / 2) * Q, ncy = (S / 2 + 1.45 * neck) * Q;
     const hw = CUPCAKE_HEAD_W[sk] || 7.5;   // v7.77: and only as wide as the head (no arms, hands, flags or props sticking out the sides)
