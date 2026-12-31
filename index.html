@@ -35228,23 +35228,23 @@ function boomHead(P,t,fuse,sc){
   if(pts.length>1){ const e=pts[pts.length-1], fr=Math.floor(t*24), r=boomRnd(fr*7919+13), hot=0.75+0.25*Math.sin(t*37)*Math.sin(t*23);
     const tf=P.getTransform ? P.getTransform() : null, pxu=tf ? Math.hypot(tf.a, tf.b) : 8, small=pxu < 7, mpx=(px)=>px/pxu;   // on the board he is tiny, so the sparks get a minimum size in pixels
     const jx=(r()-0.5)*0.5, jy=(r()-0.5)*0.5;   // the hot spot wanders a little
-    const GR=(small ? mpx(5.5) : 3.4)*(0.8+r()*0.4), gl=P.createRadialGradient(e[0]+jx,e[1]+jy,0,e[0]+jx,e[1]+jy,GR);
-    gl.addColorStop(0,`rgba(255,${226+r()*20|0},${150+r()*40|0},${0.75+r()*0.2})`); gl.addColorStop(0.35,`rgba(255,${150+r()*40|0},50,${0.3+r()*0.2})`); gl.addColorStop(1,"rgba(255,120,30,0)");
+    const GR=(small ? mpx(9) : 3.4)*(0.8+r()*0.4), gl=P.createRadialGradient(e[0]+jx,e[1]+jy,0,e[0]+jx,e[1]+jy,GR);
+    gl.addColorStop(0,`rgba(255,${226+r()*20|0},${150+r()*40|0},${0.75+r()*0.2})`); gl.addColorStop(0.35,`rgba(255,${150+r()*40|0},50,${(small ? 0.45 : 0.3)+r()*0.2})`);   /* v8.14: a bigger, warmer glow on the board */ gl.addColorStop(1,"rgba(255,120,30,0)");
     P.fillStyle=gl; P.beginPath(); P.arc(e[0]+jx,e[1]+jy,GR,0,Math.PI * 2); P.fill();
     P.lineCap="round"; P.lineJoin="round";
-    const n=(small?7:11)+Math.floor(r()*(small?5:8));
+    const n=(small?9:11)+Math.floor(r()*(small?6:8));
     for(let i=0;i<n;i++){
       const up=r()<0.55, a=up ? -Math.PI/2 + (r()-0.5)*2.6 : r()*BOOM_TAU;   // more of them spray up and out than down
-      let l=(0.6+Math.pow(r(),2.2)*4.2)*hot*(small?1.35:1); if(small) l=Math.max(l, mpx(2.5+Math.pow(r(),2)*7));
+      let l=(0.6+Math.pow(r(),2.2)*4.2)*hot*(small?1.35:1); if(small) l=Math.max(l, mpx(4+Math.pow(r(),2)*8));
       const kink=(r()-0.5)*0.9, m=0.45+r()*0.25, x1=e[0]+jx+Math.cos(a)*l*m, y1=e[1]+jy+Math.sin(a)*l*m, x2=x1+Math.cos(a+kink)*l*(1-m), y2=y1+Math.sin(a+kink)*l*(1-m)+l*0.08;
-      const al=0.45+r()*0.55; P.strokeStyle=`rgba(255,${190+r()*65|0},${100+r()*120|0},${al})`; P.lineWidth=Math.max(0.08+r()*0.16, mpx(0.7+r()*0.6));
+      const al=0.45+r()*0.55; P.strokeStyle=`rgba(255,${190+r()*65|0},${100+r()*120|0},${al})`; P.lineWidth=Math.max(0.08+r()*0.16, mpx(1.0+r()*0.6));
       P.beginPath(); P.moveTo(e[0]+jx,e[1]+jy); P.lineTo(x1,y1); P.lineTo(x2,y2); P.stroke();
       if(r()<0.3){ const fa=a+(r()<0.5?-1:1)*(0.5+r()*0.6), fl=l*(0.25+r()*0.3); P.lineWidth*=0.7; P.beginPath(); P.moveTo(x1,y1); P.lineTo(x1+Math.cos(fa)*fl, y1+Math.sin(fa)*fl); P.stroke(); }   // a little fork
       if(r()<0.35){ P.fillStyle=`rgba(255,${235+r()*20|0},${190+r()*50|0},${al})`; P.beginPath(); P.arc(x2,y2,Math.max(0.1+r()*0.1, mpx(0.6+r()*0.6)),0,Math.PI * 2); P.fill(); } }
     for(let i=0;i<5;i++){ const s0=(t*1.7+i*0.37)%1, sr=boomRnd(Math.floor(t*1.7+i*0.37)*31+i), a=-Math.PI/2+(sr()-0.5)*3, v=3+sr()*4;   // a few sparks flung off, arcing down as they cool
       const x=e[0]+Math.cos(a)*v*s0, y=e[1]+Math.sin(a)*v*s0+s0*s0*5, al=(1-s0)*(0.5+sr()*0.5); if(al<0.05) continue;
-      P.fillStyle=`rgba(255,${200-s0*90|0},${90-s0*60|0},${al})`; P.beginPath(); P.arc(x,y,Math.max(0.12, mpx(0.8))*(1-s0*0.5),0,Math.PI * 2); P.fill(); }
-    P.fillStyle=`rgba(255,252,${225+r()*30|0},${0.85+r()*0.15})`; P.beginPath(); P.ellipse(e[0]+jx,e[1]+jy,Math.max(0.42, mpx(1.4))*(0.8+r()*0.4),Math.max(0.36, mpx(1.2))*(0.8+r()*0.4),r()*3,0,Math.PI * 2); P.fill();   // white-hot core, never quite round
+      P.fillStyle=`rgba(255,${200-s0*90|0},${90-s0*60|0},${al})`; P.beginPath(); P.arc(x,y,Math.max(0.12, mpx(1.2))*(1-s0*0.5),0,Math.PI * 2); P.fill(); }
+    P.fillStyle=`rgba(255,252,${225+r()*30|0},${0.85+r()*0.15})`; P.beginPath(); P.ellipse(e[0]+jx,e[1]+jy,Math.max(0.42, mpx(2.2))*(0.8+r()*0.4),Math.max(0.36, mpx(1.9))*(0.8+r()*0.4),r()*3,0,Math.PI * 2); P.fill();   // white-hot core, never quite round
     // a thin wisp of smoke
     for(let i=0;i<4;i++){ const k=((t*0.6+i/4)%1); P.fillStyle=`rgba(180,180,180,${0.2*(1-k)})`; P.beginPath(); P.arc(e[0]+Math.sin(t*2+i*1.7)*0.9*k, e[1]-1-k*4, 0.6+k*1.4,0,Math.PI * 2); P.fill(); } }
   P.restore();
