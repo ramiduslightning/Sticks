@@ -11515,6 +11515,43 @@ function initWildHorse(){
   let forest = null;
   function isForest(){ return !!forest && currentLevelTheme().name === FOREST_LEVEL; }
   function forestTreeAt(x, y){ return !!(forest && forest.treeSet.has(x + "," + y)); }
+  // v8.15: Forest Stick trees and rocks are solid: nobody walks through them, and nothing lands on them
+  function forestRockAt(x, y){ return !!(forest && forest.rockSet && forest.rockSet.has(x + "," + y)); }
+  function forestSolidAt(x, y){ return forestTreeAt(x, y) || forestRockAt(x, y); }
+  // v8.15: solid trees and rocks must never wall off part of the board: every open square stays reachable from
+  // where you stand. If a pocket is closed off, the tree or rock nearest to it that touches open ground is removed.
+  function forestOpenPaths(){
+    const F = forest; if (!F) return;
+    const solid = (x, y) => F.treeSet.has(x + "," + y) || F.rockSet.has(x + "," + y);
+    const D4 = [[1,0],[-1,0],[0,1],[0,-1]], inB = (x, y) => x >= 0 && y >= 0 && x < GRID_W && y < GRID_H;
+    for (let guard = 0; guard < 120; guard++){
+      const seen = new Uint8Array(GRID_W * GRID_H), q = [[game.playerX, game.playerY]];
+      seen[game.playerY * GRID_W + game.playerX] = 1;
+      while (q.length){ const [x, y] = q.pop();
+        for (const [dx, dy] of D4){ const a = x + dx, b = y + dy; if (!inB(a, b)) continue; const k = b * GRID_W + a; if (seen[k] || solid(a, b)) continue; seen[k] = 1; q.push([a, b]); } }
+      let u = null;
+      for (let y = 0; y < GRID_H && !u; y++) for (let x = 0; x < GRID_W; x++) if (!seen[y * GRID_W + x] && !solid(x, y)){ u = [x, y]; break; }
+      if (!u) return;
+      let best = null, bd = 1e9;
+      for (let y = 0; y < GRID_H; y++) for (let x = 0; x < GRID_W; x++){
+        if (!solid(x, y) || !D4.some(([dx, dy]) => inB(x + dx, y + dy) && seen[(y + dy) * GRID_W + x + dx])) continue;
+        const d = Math.abs(x - u[0]) + Math.abs(y - u[1]); if (d < bd){ bd = d; best = [x, y]; }
+      }
+      if (!best) return;
+      const key = best[0] + "," + best[1];
+      if (F.treeSet.has(key)){ F.trees = F.trees.filter(t => !(t.x === best[0] && t.y === best[1])); F.treeSet.delete(key); }
+      else { F.rocks = F.rocks.filter(r => !(r.x === best[0] && r.y === best[1])); F.rockSet.delete(key); }
+    }
+  }
+  // v8.15: each tree and rock is painted once into its own small picture; the forest picture is put together from
+  // those, so when a tree is chopped or flattened only the board is re-assembled (fast), nothing is repainted
+  function forestSprite(obj, SC, box, draw){
+    if (obj.spr && obj.spr.SC === SC) return obj.spr;
+    const cv = document.createElement("canvas");
+    cv.width = Math.ceil((box[2] - box[0]) * SC); cv.height = Math.ceil((box[3] - box[1]) * SC);
+    const g = cv.getContext("2d"); g.scale(SC, SC); g.translate(-box[0], -box[1]); draw(g);
+    return (obj.spr = { cv, SC, box });
+  }
   function forestDozerAt(x, y){ const d = forest && forest.dozer; return !!(d && d.x === x && d.y === y); }
   function forestSay(l1, l2, secs, countdown){ if (forest) forest.banner = { l1, l2, t0: performance.now(), dur: (secs || 4.5) * 1000, countdown: !!countdown }; }
   function forestTalk(text){ try { talk.bubble = { text, t0: performance.now(), dur: 3600 }; talkSound(); } catch(_){} }
@@ -11577,12 +11614,26 @@ function initWildHorse(){
       if (busy(x, y) || F.treeSet.has(x + "," + y)) continue;
       let n = 0; for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1]]) if (F.treeSet.has((x + dx) + "," + (y + dy))) n++;
       if (n >= 3) continue;
-      const r = Math.random(), h = r < 0.3 ? 10 + Math.random() * 6 : r < 0.78 ? 17 + Math.random() * 9 : 29 + Math.random() * 13;
+      const r = Math.random(), h = r < 0.13 ? 6 + Math.random() * 3 : r < 0.38 ? 10 + Math.random() * 6 : r < 0.8 ? 17 + Math.random() * 9 : 29 + Math.random() * 13;   // v8.15: young saplings too
       if ((y + 0.9) * T < h + 4) continue;   // tall ones not cut off at the top
       F.trees.push({ x, y, ox: (Math.random() - .5) * 0.3, oy: (Math.random() - .5) * 0.15,
         t: { h, lean: (Math.random() - .5) * .06, type: Math.random() < .68 ? Math.random() * .6 : .63 + Math.random() * .15, hue: Math.random() * 0.45, snow: false } });
       F.treeSet.add(x + "," + y);
     }
+    // v8.15: 2 or 3 big old trees, kept away from the hole
+    { const cand = F.trees.filter(tr => tr.y >= 4 && tr.y <= GRID_H - 2 && Math.max(Math.abs(tr.x - game.holeX), Math.abs(tr.y - game.holeY)) > 3).sort(() => Math.random() - 0.5);
+      cand.slice(0, randInt(2, 3)).forEach(tr => { tr.t.h = 56 + Math.random() * 8; tr.t.giant = true; if (tr.t.type >= 0.62) tr.t.type = Math.random() * 0.6; }); }
+    F.grassSeed = randInt(1, 1e6);
+    // v8.15: 4 or 5 rocks: mossy boulders and small clusters, on open squares, spread out and away from the hole
+    F.rocks = []; F.rockSet = new Set();
+    for (let k = 0, want = randInt(4, 5); k < 400 && F.rocks.length < want; k++){
+      const x = randInt(0, GRID_W - 1), y = randInt(1, GRID_H - 1);
+      if (busy(x, y) || F.treeSet.has(x + "," + y) || F.rocks.some(r => Math.abs(r.x - x) + Math.abs(r.y - y) < 5) || Math.max(Math.abs(x - game.holeX), Math.abs(y - game.holeY)) <= 2) continue;
+      const kinds = ["boulder", "slab", "shard", "split"];   // v8.15: a mix of rock styles, each one a different kind when it can be
+        const style = kinds.filter(k => !F.rocks.some(r => r.style === k)).sort(() => Math.random() - 0.5)[0] || kinds[randInt(0, 3)];
+        F.rocks.push({ x, y, seed: randInt(1, 1e6), cluster: F.rocks.length === 1 || Math.random() < 0.3, style }); F.rockSet.add(x + "," + y);
+    }
+    forestOpenPaths();
     for (let i = 0; i < 14; i++) F.patches.push({ x: Math.random() * GRID_W * T, y: Math.random() * GRID_H * T, r: (2 + Math.random() * 4) * T, moss: Math.random() < 0.65 });
     // v3.25: drifting fog of all kinds: thick banks, a long low band, and thin wisps
     const kinds = ["big", "mid", "band", "wisp", "wisp", Math.random() < 0.5 ? "wisp" : "mid"];
@@ -11595,7 +11646,7 @@ function initWildHorse(){
       const e = randInt(0, 3);
       x = e === 0 ? 0 : e === 1 ? GRID_W - 1 : randInt(0, GRID_W - 1);
       y = e === 2 ? 1 : e === 3 ? GRID_H - 1 : randInt(1, GRID_H - 1);   // not the top row (his head would be cut off)
-      if (Math.abs(x - game.playerX) + Math.abs(y - game.playerY) >= 9 && !forestTreeAt(x, y)) break;
+      if (Math.abs(x - game.playerX) + Math.abs(y - game.playerY) >= 9 && !forestSolidAt(x, y)) break;
     }
     return { x, y, px: x, py: y, moveT: 90 + delay, state: "walk", chopT: 0, tree: null, flee: 0, face: 1, cool: 420 + randInt(0, 600), swing: 0 };
   }
@@ -11675,7 +11726,7 @@ function initWildHorse(){
       for (const [mx, my] of opts){
         if (!mx && !my) continue;
         const nx = j.x + mx, ny = j.y + my;
-        if (nx < 0 || ny < 1 || nx >= GRID_W || ny >= GRID_H || forestTreeAt(nx, ny) || forestDozerAt(nx, ny) || (nx === game.holeX && ny === game.holeY)) continue;   // v5.21: and never into the sacred hole
+        if (nx < 0 || ny < 1 || nx >= GRID_W || ny >= GRID_H || forestSolidAt(nx, ny) || forestDozerAt(nx, ny) || (nx === game.holeX && ny === game.holeY)) continue;   // v5.21: and never into the sacred hole
         j.x = nx; j.y = ny; if (mx) j.face = mx; j.dy = my; break;   // v7.98: remember which way he walked
       }
       if (j.flee > 0) j.flee = Math.max(0, j.flee - 45);
@@ -11720,7 +11771,7 @@ function initWildHorse(){
     const n = lg.len >= 2 ? 3 : 2, cands = [];
     for (const [x, y] of lg.tiles) for (const [dx, dy] of [[0,0],[lg.dir[1],lg.dir[0]],[-lg.dir[1],-lg.dir[0]]]) cands.push([x + dx, y + dy]);
     const free = cands.filter(([x, y]) => x >= 0 && y >= 0 && x < GRID_W && y < GRID_H && !isHole(x, y) && !isOccupiedByStick(x, y) &&
-                                          !forestTreeAt(x, y) && !forestDozerAt(x, y) && !(x === game.playerX && y === game.playerY))
+                                          !forestSolidAt(x, y) && !forestDozerAt(x, y) && !(x === game.playerX && y === game.playerY))
                       .sort(() => Math.random() - .5);
     const spots = []; for (const c of free) if (!spots.some(p => p[0] === c[0] && p[1] === c[1])) spots.push(c);
     let made = 0;
@@ -11769,7 +11820,7 @@ function initWildHorse(){
       // roll in from an edge, heading inward
       const e = randInt(0, 3), dir = [[1,0],[-1,0],[0,1],[0,-1]][e];
       const x = e === 0 ? 0 : e === 1 ? GRID_W - 1 : randInt(3, GRID_W - 4), y = e === 2 ? 0 : e === 3 ? GRID_H - 1 : randInt(3, GRID_H - 4);
-      if (Math.abs(x - game.playerX) + Math.abs(y - game.playerY) < 5){ F.dozerWait = 60; return; }
+      if (Math.abs(x - game.playerX) + Math.abs(y - game.playerY) < 5 || forestRockAt(x, y)){ F.dozerWait = 60; return; }
       F.dozer = { x, y, px: x, py: y, dir, face: dir[0] || 1, moveT: 90, pause: 0, warn: false };
       if (forestTreeAt(x, y)){ F.trees = F.trees.filter(t => !(t.x === x && t.y === y)); F.treeSet.delete(x + "," + y); F.artDirty = true; }
       logEvent("bad", "🚜 A bulldozer rumbled into the forest! It's slow, but stay out of its way.");
@@ -11785,7 +11836,7 @@ function initWildHorse(){
     if (--d.moveT > 0) return;
     d.moveT = 80;
     // pick where to go: mostly straight, sometimes a turn; never off the board or into the hole
-    const ok = ([dx, dy]) => { const x = d.x + dx, y = d.y + dy; return x >= 0 && y >= 0 && x < GRID_W && y < GRID_H && !(x === game.holeX && y === game.holeY) && !F.jacks.some(j => j.x === x && j.y === y); };   // v5.19: and never through a lumberjack
+    const ok = ([dx, dy]) => { const x = d.x + dx, y = d.y + dy; return x >= 0 && y >= 0 && x < GRID_W && y < GRID_H && !(x === game.holeX && y === game.holeY) && !F.jacks.some(j => j.x === x && j.y === y) && !forestRockAt(x, y); };   // v5.19: and never through a lumberjack
     let dir = d.dir;
     if (Math.random() < 0.18 || !ok(dir)){
       const turns = [[dir[1], dir[0]], [-dir[1], -dir[0]]].sort(() => Math.random() - .5);
@@ -11820,7 +11871,7 @@ function initWildHorse(){
         for (const sd of [-1, 1]){
           const x = t.x + sd, y = t.y, dist = Math.abs(x - game.playerX) + Math.abs(y - game.playerY);
           if (x < 1 || x > GRID_W - 2 || y < 2 || y > GRID_H - 2 || dist < 7 || dist > 15) continue;
-          if (forestTreeAt(x, y) || (x === game.holeX && y === game.holeY) || forestDozerAt(x, y)) continue;
+          if (forestSolidAt(x, y) || (x === game.holeX && y === game.holeY) || forestDozerAt(x, y)) continue;
           cands.push({ x, y, t, sd });
         }
       }
@@ -11888,6 +11939,236 @@ function initWildHorse(){
   }
 
   // ---------- drawing ----------
+  // v8.15: one grass tuft: 3 to 8 blades, each with its own length, lean, curve, width and color (some dry and yellowed)
+  const FOREST_GRASS = ["#3c5e2f", "#46693a", "#557a3c", "#4b6a35", "#6b7a40", "#35552c", "#7d8148", "#5c7336"];
+  function forestGrass(g, x, y, sc, rng){
+    const RR = (a, b) => a + (b - a) * rng(), n = 3 + Math.floor(rng() * 6);
+    g.lineCap = "round";
+    for (let b = 0; b < n; b++){
+      const len = RR(0.9, 2.7) * sc, lean = RR(-1, 1), bx = x + RR(-0.8, 0.8) * sc;
+      g.strokeStyle = FOREST_GRASS[Math.floor(rng() * FOREST_GRASS.length)]; g.lineWidth = RR(0.15, 0.34) * Math.min(1.2, sc);
+      g.beginPath(); g.moveTo(bx, y); g.quadraticCurveTo(bx + lean * len * 0.3, y - len * 0.6, bx + lean * len * RR(0.5, 0.95), y - len); g.stroke();
+    }
+  }
+  // v8.15: hand-drawn style Forest Stick conifers, built branch by branch so no two trees (or branches, or grass tufts)
+  // are alike: a tapered, slightly crooked bark trunk with root flares, whorls of drooping branches at uneven spacing,
+  // each branch covered in short needle strokes in 9 shades (lit from the upper left, darker at the back and underneath),
+  // gaps where the trunk shows through, the odd dead branch and pinecone, and messy ground litter and grass.
+  // Drawn once into the cached forest picture, so the detail costs nothing per frame.
+  function forestTree(g, x, y, t, rng){
+    const h = Math.max(7, t.h), R = () => rng(), RR = (a, b) => a + (b - a) * rng();
+    const spruce = t.type >= 0.62, cool = t.hue >= 0.5;
+    const PAL = spruce ? ["#07170f", "#0b2417", "#10301f", "#163d29", "#1d4c33", "#275d3f", "#35714c", "#4a875c", "#6aa374"]
+                       : cool ? ["#08180d", "#0e2614", "#14331b", "#1b4123", "#24502b", "#2f6134", "#3e7440", "#568a4f", "#79a865"]
+                              : ["#0b1a0b", "#122812", "#1a3517", "#22441c", "#2c5322", "#386429", "#497733", "#628c40", "#86a757"];
+    const B = PAL.map(() => []), W = PAL.map(() => []);
+    const shade = (lx, depth) => Math.max(0, Math.min(8, Math.round(lx * 3.2 + depth * 3.2 - 0.6 + RR(-1, 1))));
+    g.save(); g.translate(x, y);
+
+    // ---- ground: uneven shadow, needle litter, a few pebbles, messy grass ----
+    const sr = h * RR(0.42, 0.55);
+    const sh = g.createRadialGradient(h * 0.12, h * 0.03, 0, h * 0.12, h * 0.03, sr);
+    sh.addColorStop(0, "rgba(0,0,0,0.5)"); sh.addColorStop(0.55, "rgba(0,0,0,0.22)"); sh.addColorStop(1, "rgba(0,0,0,0)");
+    g.fillStyle = sh; g.beginPath(); g.ellipse(h * 0.12, h * 0.03, sr, sr * RR(0.26, 0.34), RR(-0.08, 0.08), 0, Math.PI * 2); g.fill();
+    g.lineCap = "round";
+    const litter = ["rgba(122,88,46,0.55)", "rgba(96,70,38,0.5)", "rgba(150,112,60,0.45)", "rgba(70,60,35,0.5)"];
+    for (let i = 0, n = 10 + Math.floor(h * 0.6); i < n; i++){
+      const a = R() * Math.PI * 2, r = Math.sqrt(R()) * h * 0.42, px = Math.cos(a) * r + h * 0.05, py = Math.sin(a) * r * 0.3 + h * 0.02, ang = R() * Math.PI;
+      g.strokeStyle = litter[i % 4]; g.lineWidth = RR(0.18, 0.32); g.beginPath(); g.moveTo(px, py); g.lineTo(px + Math.cos(ang) * RR(0.5, 1.2), py + Math.sin(ang) * RR(0.2, 0.5)); g.stroke();
+    }
+    for (let i = 0, n = Math.floor(RR(0, 3)); i < n; i++){
+      const px = RR(-h * 0.35, h * 0.4), py = RR(0, h * 0.08), r = RR(0.35, 0.75);
+      g.fillStyle = "#3e3c36"; g.beginPath(); g.ellipse(px, py, r, r * 0.65, R(), 0, Math.PI * 2); g.fill();
+      g.fillStyle = "rgba(170,165,150,0.5)"; g.beginPath(); g.ellipse(px - r * 0.25, py - r * 0.25, r * 0.45, r * 0.28, R(), 0, Math.PI * 2); g.fill();
+    }
+    if (R() < 0.55) for (let k = 0, tufts = 1 + Math.floor(R() * 3); k < tufts; k++)   // some trees have a little grass at the base
+      forestGrass(g, (R() < 0.5 ? -1 : 1) * h * RR(0.14, 0.42), RR(-h * 0.01, h * 0.09), h > 20 ? 1.1 : 0.85, rng);
+    g.rotate(t.lean);
+
+    // ---- trunk: tapered, a little crooked, with root flares and bark ----
+    const tw = h * (spruce ? 0.045 : 0.06) * (t.giant ? 1.35 : 1), top = -h * 0.95, bend = RR(-0.6, 0.6);
+    const tg = g.createLinearGradient(-tw * 1.6, 0, tw * 1.6, 0);
+    tg.addColorStop(0, "#8a6240"); tg.addColorStop(0.35, "#62401f"); tg.addColorStop(0.75, "#3a2410"); tg.addColorStop(1, "#1f1307");
+    g.fillStyle = tg; g.beginPath();
+    g.moveTo(-tw * 2.3, 0.5); g.quadraticCurveTo(-tw * 1.1, 0.1, -tw, -h * 0.08);
+    g.quadraticCurveTo(-tw * 0.6 + bend, -h * 0.5, bend * 0.6 - 0.15, top);
+    g.lineTo(bend * 0.6 + 0.15, top); g.quadraticCurveTo(tw * 0.6 + bend, -h * 0.5, tw, -h * 0.08);
+    g.quadraticCurveTo(tw * 1.1, 0.1, tw * 2.5, 0.6);
+    g.quadraticCurveTo(tw * 1.2, 0.35, tw * 0.5, 0.75); g.quadraticCurveTo(-tw * 0.4, 0.4, -tw * 1.0, 0.8); g.quadraticCurveTo(-tw * 1.4, 0.45, -tw * 2.3, 0.5);
+    g.closePath(); g.fill();
+    g.lineWidth = 0.2;
+    for (let i = 0, n = 4 + Math.floor(R() * 4); i < n; i++){
+      const bx = RR(-tw * 0.8, tw * 0.8), y0 = -RR(0, h * 0.2), y1 = y0 - RR(1, 3.5);
+      g.strokeStyle = R() < 0.7 ? "rgba(20,10,4,0.6)" : "rgba(190,150,110,0.35)";
+      g.beginPath(); g.moveTo(bx, y0); g.quadraticCurveTo(bx + RR(-0.4, 0.4), (y0 + y1) / 2, bx + RR(-0.3, 0.3), y1); g.stroke();
+    }
+
+    // ---- branches: uneven whorls from the bottom up; back ones first, then sides, then the front ----
+    const bottom = -h * RR(0.13, 0.2), span = top - bottom;
+    const env = (f) => spruce ? h * 0.23 * Math.pow(1 - f, 0.95) + 0.5 : h * 0.5 * Math.pow(1 - f, 0.82) * (0.85 + 0.15 * Math.sin(f * 3.1)) + 0.6;
+    const whorls = [];
+    for (let f = 0; f < 0.97; ){ whorls.push(f); f += (spruce ? 0.045 : 0.075) * RR(0.6, 1.45) * (1 - f * 0.35); }
+    const deadLow = !spruce && R() < 0.5, branches = [];
+    whorls.forEach((f, wi) => {
+      const by = bottom + span * f, n = spruce ? 3 + Math.floor(R() * 2) : 3 + Math.floor(R() * 3), L0 = env(f);
+      for (let k = 0; k < n; k++){
+        if (f > 0.15 && f < 0.85 && R() < 0.12) continue;
+        const dir = k === 0 ? -1 : k === 1 ? 1 : (R() < 0.5 ? -1 : 1);
+        const depth = k < 2 ? 0.5 : (R() < 0.5 ? 0.15 : 0.9);
+        const L = L0 * (k < 2 ? RR(0.8, 1.15) : RR(0.35, 0.75));
+        branches.push({ by: by + RR(-0.4, 0.4), dir, L, depth, f, dead: deadLow && wi < 2 && R() < 0.5,
+                        droop: L * (spruce ? RR(0.18, 0.32) : RR(0.1, 0.28)), up: L * RR(-0.05, 0.08) });
+      }
+    });
+    branches.sort((a, b) => a.depth - b.depth);
+    const cx = (yy) => bend * 0.6 * ((-yy) / h);
+    for (const br of branches){
+      const x0 = cx(br.by), y0 = br.by, x2 = x0 + br.dir * br.L * (br.dead ? 0.55 : 1), y2 = y0 + br.droop, x1 = x0 + br.dir * br.L * 0.55, y1 = y0 - br.up;
+      const P = (s) => [(1 - s) * (1 - s) * x0 + 2 * (1 - s) * s * x1 + s * s * x2, (1 - s) * (1 - s) * y0 + 2 * (1 - s) * s * y1 + s * s * y2];
+      if (br.dead){
+        g.strokeStyle = "rgba(110,95,80,0.9)"; g.lineWidth = 0.35; g.beginPath(); g.moveTo(x0, y0); g.quadraticCurveTo(x1, y1, x2, y2); g.stroke();
+        for (let s = 0.4; s < 0.95; s += 0.25){ const [px, py] = P(s); g.lineWidth = 0.2; g.beginPath(); g.moveTo(px, py); g.lineTo(px + br.dir * 0.9, py + RR(-0.8, 0.4)); g.stroke(); }
+        continue;
+      }
+      g.strokeStyle = "#3a2616"; g.lineWidth = Math.max(0.2, 0.5 - br.f * 0.3); g.beginPath(); g.moveTo(x0, y0); g.quadraticCurveTo(x1, y1, x2, y2); g.stroke();
+      const steps = 4 + Math.floor(br.L * 1.3);
+      for (let i = 1; i <= steps; i++){
+        const s = i / steps, [px, py] = P(s), thick = (1 - s * 0.6) * (spruce ? 0.9 : 1.25) * (0.7 + br.L * 0.06);
+        const lx = 0.5 - br.dir * 0.35 * s + br.f * 0.2;
+        W[Math.max(0, shade(lx, br.depth) - 2)].push(px + br.dir * 0.2, py + thick * 0.45, thick * 1.5, thick * 0.95, br.dir * 0.25);
+        for (let j = 0, nN = 4 + Math.floor(R() * 5); j < nN; j++){
+          const a = Math.PI / 2 + br.dir * RR(-0.35, 1.25) - (j % 3 === 0 ? br.dir * 1.9 : 0), len = thick * RR(0.9, 1.9);
+          const ox = px + RR(-0.35, 0.35), oy = py + RR(-0.35, 0.25), topSide = Math.sin(a) < 0.3;
+          B[Math.max(0, Math.min(8, shade(lx, br.depth) + (topSide ? 1 : -1)))].push(ox, oy, ox + Math.cos(a) * len, oy + Math.sin(a) * len);
+        }
+      }
+      if (!spruce && br.depth > 0.4 && br.f > 0.35 && R() < 0.12){
+        const [px, py] = P(RR(0.35, 0.7));
+        g.fillStyle = "#6b4626"; g.beginPath(); g.ellipse(px, py + 0.9, 0.42, 0.75, RR(-0.3, 0.3), 0, Math.PI * 2); g.fill();
+        g.strokeStyle = "rgba(30,18,8,0.7)"; g.lineWidth = 0.12; for (let q = 0; q < 3; q++){ g.beginPath(); g.moveTo(px - 0.35, py + 0.5 + q * 0.35); g.lineTo(px + 0.35, py + 0.6 + q * 0.35); g.stroke(); }
+      }
+    }
+    W.forEach((arr, i) => { if (!arr.length) return; g.fillStyle = PAL[i]; g.beginPath();
+      for (let k = 0; k < arr.length; k += 5){ g.moveTo(arr[k] + arr[k + 2], arr[k + 1]); g.ellipse(arr[k], arr[k + 1], arr[k + 2], arr[k + 3], arr[k + 4], 0, Math.PI * 2); } g.fill(); });
+    B.forEach((arr, i) => { if (!arr.length) return; g.strokeStyle = PAL[i]; g.lineWidth = spruce ? 0.26 : 0.3; g.beginPath();
+      for (let k = 0; k < arr.length; k += 4){ g.moveTo(arr[k], arr[k + 1]); g.lineTo(arr[k + 2], arr[k + 3]); } g.stroke(); });
+    const tx = bend * 0.6, lean2 = RR(-0.5, 0.5);
+    g.strokeStyle = PAL[5]; g.lineWidth = 0.35; g.beginPath(); g.moveTo(tx, top + 1); g.quadraticCurveTo(tx + lean2 * 0.5, top - h * 0.04, tx + lean2, top - h * RR(0.06, 0.1)); g.stroke();
+    g.strokeStyle = PAL[7]; g.lineWidth = 0.22;
+    for (let i = 0; i < 6; i++){ const yy = top - h * 0.01 * i, d = i % 2 ? 1 : -1; g.beginPath(); g.moveTo(tx + lean2 * i / 8, yy); g.lineTo(tx + lean2 * i / 8 + d * RR(0.5, 0.9), yy + RR(0.3, 0.7)); g.stroke(); }
+    g.restore();
+  }
+  // v8.15: forest boulders, painted pixel by pixel like a small 3D render: a rounded, lumpy stone with a bumpy
+  // surface, broken edges and cracks, lit from the upper left, with speckled grain, soft moss that settles on the
+  // upward faces and fades into the stone, a few lichen crusts, and darkness where it sinks into the ground.
+  // Each rock is rendered once into its own small picture (then into the cached forest), so it costs nothing per frame.
+  function forestNoise(seed){
+    const hsh = (x, y) => { let h = (x * 374761393 + y * 668265263 + seed * 2147483647) | 0; h = (h ^ (h >>> 13)) * 1274126177 | 0; return ((h ^ (h >>> 16)) >>> 0) / 4294967295; };
+    const sm = (t) => t * t * (3 - 2 * t);
+    const vn = (x, y) => { const xi = Math.floor(x), yi = Math.floor(y), xf = sm(x - xi), yf = sm(y - yi);
+      const a = hsh(xi, yi), b = hsh(xi + 1, yi), c = hsh(xi, yi + 1), d = hsh(xi + 1, yi + 1);
+      return a + (b - a) * xf + (c - a) * yf + (a - b - c + d) * xf * yf; };
+    return (x, y, oct) => { let s = 0, amp = 0.5, f = 1, n = 0; for (let i = 0; i < oct; i++){ s += vn(x * f, y * f) * amp; n += amp; amp *= 0.5; f *= 2.03; } return s / n; };
+  }
+  function forestRockSprite(size, seed, style){
+    const rng = mtnRng(seed), RR = (a, b) => a + (b - a) * rng();
+    const RES = 9, w = size, hgt = size * RR(0.95, 1.15);
+    // v8.15: four kinds of stone. boulder: chunky, broken faces. slab: low and wide, with layered bands like
+    // sedimentary rock. shard: tall, narrow and jagged, leaning. split: a boulder cracked in two with a gap.
+    const ST = style || "boulder", wx = ST === "slab" ? 1.3 : ST === "shard" ? 0.72 : 1;
+    const W = Math.ceil(w * wx * 2.3 * RES), H = Math.ceil((hgt * (ST === "shard" ? 2.6 : 1.75) + w * 0.35) * 1.2 * RES);
+    const ox = W / 2, oy = H - w * 0.3 * RES;
+    const nz = forestNoise(seed % 100000), nz2 = forestNoise((seed * 7 + 13) % 100000), nz3 = forestNoise((seed * 3 + 71) % 100000);
+    const lobes = [RR(0, 6.3), RR(0, 6.3), RR(0, 6.3)], lw = [RR(0.05, 0.12), RR(0.04, 0.1), RR(0.03, 0.08)];
+    const tone = [[168, 164, 154], [158, 162, 160], [172, 162, 146], [152, 157, 150]][Math.floor(rng() * 4)];   // lighter stone, easy to see on the dark floor
+    const mossAmt = RR(0.12, 0.42);
+    // v8.15: broken faces: the rock is cut by 6 to 9 tilted planes around it plus a tilted top, so it has flat sides,
+    // sharp ridges and a polygon outline (real boulders are chunky, not egg shaped). Some are tall blocks, some slabs.
+    const tall = ST === "slab" ? RR(0.5, 0.62) : ST === "shard" ? RR(2.0, 2.4) : RR(0.9, 1.15);
+    const planes = [];
+    for (let i = 0, K = 6 + Math.floor(rng() * 4); i < K; i++){
+      const th = (i / K) * Math.PI * 2 + RR(-0.35, 0.35), s = ST === "shard" ? RR(1.5, 2.6) : ST === "slab" ? RR(0.7, 1.3) : RR(0.9, 1.9);
+      planes.push([Math.cos(th), Math.sin(th), s, s * w * RR(0.8, 1.0)]);
+    }
+    const topH = w * RR(0.78, 1.0) * tall, tx = ST === "shard" ? RR(-0.9, 0.9) : RR(-0.25, 0.1), ty = ST === "slab" ? RR(0.0, 0.12) : RR(0.05, 0.3);
+    const splitA = RR(-0.45, 0.45), splitO = RR(-0.2, 0.2) * w;
+    const Hf = new Float32Array(W * H);
+    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++){
+      const ux = (i - ox) / RES, uy = (j - oy) / RES, ang = Math.atan2(uy, ux);
+      let rr = 1 + lw[0] * Math.sin(ang * 2 + lobes[0]) + lw[1] * Math.sin(ang * 3 + lobes[1]) + lw[2] * Math.sin(ang * 5 + lobes[2]);
+      rr += (nz(Math.cos(ang) * 1.6 + 3, Math.sin(ang) * 1.6 + 3, 3) - 0.5) * 0.12;
+      if (ST === "split"){ const dd = ux * Math.cos(splitA) + uy * Math.sin(splitA) - splitO + (nz(uy / w * 2.5 + 50, ux / w * 0.5, 3) - 0.5) * w * 0.32; /* the crack wanders */ if (Math.abs(dd) < w * 0.07 * (1 + Math.max(0, -uy) / hgt)){ Hf[j * W + i] = -1; continue; } }
+      const ex = ux / (w * wx * rr), ey = uy < 0 ? uy / (hgt * tall * rr) : uy / (w * 0.32 * rr), d = ex * ex + ey * ey;
+      if (d >= 1){ Hf[j * W + i] = -1; continue; }
+      let h = Math.pow(1 - d, 0.35) * w * 1.3 * tall;
+      const nxp = ux / (w * wx), nyp = uy < 0 ? uy / (hgt * tall) : uy / (w * 0.32);
+      // v8.15: weathered edges: the faces meet with a rounded blend (a smooth minimum) instead of a sharp crease, and
+      // each face is gently warped by noise, so ridges are blunt and wander like real worn stone
+      const kS = w * (ST === "shard" ? 0.1 : 0.12), smin = (a2, b2) => -kS * Math.log(Math.exp(-a2 / kS) + Math.exp(-b2 / kS));
+      const warp = (nz2(ux / w * 1.3 + 21, uy / w * 1.3 + 5, 3) - 0.5) * w * 0.22;
+      for (const [cx, cy, s2, c2] of planes){ const ph = c2 + warp - s2 * w * (cx * nxp + cy * nyp); h = smin(h, ph); }
+      h = smin(h, topH + warp * 0.6 + tx * ux + ty * uy);
+      if (h <= 0){ Hf[j * W + i] = -1; continue; }
+      const px = ux / w * 2.2, py = uy / w * 2.2;
+      h += (nz(px * 2.2, py * 2.2, 5) - 0.5) * w * 0.1;
+      h += Math.min(0.08, Math.abs(nz2(px * 1.6 + 9, py * 1.6 + 2, 4) - 0.5)) * w * 1.6;
+      h += (nz(px * 9, py * 9, 3) - 0.5) * w * 0.05;
+      Hf[j * W + i] = h;
+    }
+    const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+    const c = cv.getContext("2d"), img = c.createImageData(W, H), D = img.data;
+    const L = [-0.55, -0.6, 0.58], Ll = Math.hypot(...L); L[0] /= Ll; L[1] /= Ll; L[2] /= Ll;
+    for (let j = 1; j < H - 1; j++) for (let i = 1; i < W - 1; i++){
+      const k = j * W + i, h = Hf[k]; if (h < 0) continue;
+      const hl = Hf[k - 1] < 0 ? h : Hf[k - 1], hr = Hf[k + 1] < 0 ? h : Hf[k + 1], hu = Hf[k - W] < 0 ? h - 0.6 : Hf[k - W], hd = Hf[k + W] < 0 ? h : Hf[k + W];
+      let nx = (hl - hr) * RES * 0.5, ny = (hu - hd) * RES * 0.5, nzv = 1;
+      const nl = Math.hypot(nx, ny, nzv); nx /= nl; ny /= nl; nzv /= nl;
+      const ux = (i - ox) / RES, uy = (j - oy) / RES, px = ux / w * 2.2, py = uy / w * 2.2;
+      const lam = Math.max(0, nx * L[0] + ny * L[1] + nzv * L[2]), spec = Math.pow(lam, 18) * 0.18;
+      const crease = Math.abs(nz2(px * 1.6 + 9, py * 1.6 + 2, 4) - 0.5) < 0.025 ? 0.55 : 1;
+      const ground = Math.max(0, Math.min(1, (uy + w * 0.25) / (w * 0.45)));
+      let light = (0.36 + lam * 0.82) * crease * (1 - ground * 0.42);
+      if (ST === "slab"){ const band = Math.sin(uy * 2.6 + nz3(px * 1.5, py * 0.4, 3) * 5); if (band > 0.82) light *= 0.72; else if (band < -0.9) light *= 1.1; }   // layered bands
+      const mot = nz3(px * 3, py * 3, 4) - 0.5, sp = nz(px * 40, py * 40, 1);
+      let r = tone[0] * (1 + mot * 0.35), g2 = tone[1] * (1 + mot * 0.3), b = tone[2] * (1 + mot * 0.25);
+      if (sp > 0.86){ r *= 1.35; g2 *= 1.33; b *= 1.3; } else if (sp < 0.12){ r *= 0.6; g2 *= 0.6; b *= 0.6; }
+      const upness = Math.max(0, -ny * 1.2 + nzv * 0.35 - 0.25) * (1 - ground);
+      const mn = nz3(px * 2.4 + 40, py * 2.4 + 11, 5) + (nz(px * 14 + 5, py * 14, 2) - 0.5) * 0.25;
+      let moss = Math.max(0, Math.min(1, (mn + upness * 0.55 - (1.05 - mossAmt)) * 5));
+      if (crease < 1 && uy < -w * 0.1) moss = Math.max(moss, 0.8 * mossAmt);
+      if (moss > 0){
+        const fz = nz2(px * 30, py * 30, 2), mr = 48 + fz * 46, mg = 72 + fz * 50, mb = 32 + fz * 20;
+        r = r * (1 - moss) + mr * moss; g2 = g2 * (1 - moss) + mg * moss; b = b * (1 - moss) + mb * moss;
+        light = light * (1 - moss * 0.25) + moss * 0.18;
+      }
+      const li = nz(px * 6 + 70, py * 6 + 30, 3);
+      if (moss < 0.2 && li > 0.74 && lam > 0.45){ const t2 = Math.min(1, (li - 0.74) * 8) * 0.6, rust = nz2(px * 4, py * 4, 2) > 0.6;
+        r = r * (1 - t2) + (rust ? 200 : 190) * t2; g2 = g2 * (1 - t2) + (rust ? 140 : 204) * t2; b = b * (1 - t2) + (rust ? 80 : 150) * t2; }
+      let a = 255; const edge = (Hf[k - 1] < 0) + (Hf[k + 1] < 0) + (Hf[k - W] < 0) + (Hf[k + W] < 0); if (edge) a = 255 - edge * 45;
+      D[k * 4] = Math.min(255, r * light + spec * 255); D[k * 4 + 1] = Math.min(255, g2 * light + spec * 255); D[k * 4 + 2] = Math.min(255, b * light + spec * 240); D[k * 4 + 3] = a;
+    }
+    c.putImageData(img, 0, 0);
+    return { cv, W: W / RES, H: H / RES, ox: ox / RES, oy: oy / RES };
+  }
+  function forestRock(g, x, y, size, rng, noGrass, style){
+    const R = () => rng(), RR = (a, b) => a + (b - a) * rng(), w = size;
+    const sp = forestRockSprite(size, Math.floor(R() * 1e6) + 1, style);
+    const ww = w * (style === "slab" ? 1.3 : style === "shard" ? 0.75 : 1);
+    g.save(); g.translate(x, y);
+    const sh = g.createRadialGradient(ww * 0.25, 0.3, 0, ww * 0.25, 0.3, ww * 1.35);
+    sh.addColorStop(0, "rgba(0,0,0,0.6)"); sh.addColorStop(0.5, "rgba(0,0,0,0.28)"); sh.addColorStop(1, "rgba(0,0,0,0)");
+    g.fillStyle = sh; g.beginPath(); g.ellipse(ww * 0.25, 0.3, ww * 1.35, w * 0.42, 0, 0, Math.PI * 2); g.fill();
+    for (let i = 0; i < 16; i++){ g.fillStyle = ["rgba(74,58,38,0.5)", "rgba(52,42,28,0.55)", "rgba(96,78,52,0.35)"][i % 3];
+      g.beginPath(); g.ellipse(RR(-ww * 1.15, ww * 1.2), RR(-0.2, 1.1), RR(0.3, 0.9), RR(0.15, 0.35), R() * 3, 0, Math.PI * 2); g.fill(); }
+    g.drawImage(sp.cv, -sp.ox, -sp.oy, sp.W, sp.H);
+    for (let i = 0, n = 2 + Math.floor(R() * 4); i < n; i++){
+      const sd = R() < 0.5 ? -1 : 1, px = sd * ww * RR(0.75, 1.35), py = RR(0.35, 1.15), r = RR(0.25, 0.65);
+      const pg = g.createLinearGradient(px - r, py - r, px + r, py + r); pg.addColorStop(0, "#8d897e"); pg.addColorStop(1, "#3c3a35");
+      g.fillStyle = pg; g.beginPath(); g.ellipse(px, py, r, r * 0.62, R(), 0, Math.PI * 2); g.fill();
+    }
+    if (!noGrass) for (let i = 0, n = 1 + Math.floor(R() * 3); i < n; i++) forestGrass(g, (R() < 0.5 ? -1 : 1) * ww * RR(1.08, 1.35), RR(0.2, 0.8), RR(0.75, 1.1), rng);   // beside it, never on the stone
+    g.restore();
+  }
   function forestBuildArt(){
     const F = forest, SC = mtnArtScale(), T = TILE, cv = document.createElement("canvas");
     cv.width = Math.ceil(GRID_W * T * SC); cv.height = Math.ceil(GRID_H * T * SC);
@@ -11916,11 +12197,28 @@ function initWildHorse(){
         g.beginPath(); g.moveTo(bx, by); g.lineTo(bx + (l.dir[1] || 0.6) * 4 * (k % 2 ? 1 : -1), by + (l.dir[0] || 0.6) * 4 * (k % 2 ? 1 : -1)); g.stroke(); }
       g.fillStyle = "#d4b07a"; g.beginPath(); g.arc(x0, y0, th * 0.5, 0, Math.PI * 2); g.fill();
     }
-    const trees = F.trees.slice().sort((a, b) => a.y - b.y);
-    for (const tr of trees){
-      const x = (tr.x + .5 + tr.ox) * T, y = (tr.y + .85 + tr.oy) * T, rng = mtnRng(tr.x * 97 + tr.y * 31 + 7);
-      g.fillStyle = "rgba(0,0,0,0.3)"; g.beginPath(); g.ellipse(x + 1.5, y + 0.5, tr.t.h * 0.4, tr.t.h * 0.13, 0, 0, Math.PI * 2); g.fill();
-      mtnTree(g, x, y, tr.t, rng);
+    // v8.15: grass over the whole forest floor: loose clumps plus lone tufts; never at the hole or on a rock
+    { const gr = mtnRng(F.grassSeed || 7), GR = (a, b) => a + (b - a) * gr();
+      const ok = (px, py) => Math.max(Math.abs(px / T - (game.holeX + .5)), Math.abs(py / T - (game.holeY + .5))) > 1.3 &&
+        !(F.rocks || []).some(r => Math.abs(px / T - (r.x + .5)) < 1.25 && py / T > r.y - 0.5 && py / T < r.y + 1.3);
+      for (let c = 0; c < 20; c++){ const cx = GR(0, GRID_W) * T, cy = GR(1, GRID_H) * T, n = 3 + Math.floor(gr() * 6);
+        for (let k = 0; k < n; k++){ const px = cx + GR(-1.6, 1.6) * T, py = cy + GR(-1.1, 1.1) * T; if (ok(px, py)) forestGrass(g, px, py, GR(1.1, 1.7), gr); } }
+      for (let k = 0; k < 60; k++){ const px = GR(0, GRID_W) * T, py = GR(1, GRID_H) * T; if (ok(px, py)) forestGrass(g, px, py, GR(0.9, 1.4), gr); } }
+    // v8.15: trees and rocks, back to front
+    const items = F.trees.map(tr => ({ tr, y: tr.y + .85 + tr.oy })).concat((F.rocks || []).map(rk => ({ rk, y: rk.y + .78 }))).sort((a, b) => a.y - b.y);
+    for (const it of items){
+      if (it.tr){
+        const tr = it.tr, h = Math.max(7, tr.t.h), x = (tr.x + .5 + tr.ox) * T, y = (tr.y + .85 + tr.oy) * T;
+        const sp = forestSprite(tr, SC, [-0.85 * h, -1.2 * h, 0.9 * h, 0.32 * h], (gg) => forestTree(gg, 0, 0, tr.t, mtnRng(tr.x * 97 + tr.y * 31 + 7)));
+        g.drawImage(sp.cv, x + sp.box[0], y + sp.box[1], sp.box[2] - sp.box[0], sp.box[3] - sp.box[1]);
+      } else {
+        const rk = it.rk, x = (rk.x + .5) * T, y = (rk.y + .78) * T;
+        const sp = forestSprite(rk, SC, [-30, -38, 30, 9], (gg) => { const rr = mtnRng(rk.seed), st = rk.style || "boulder";
+          if (rk.cluster){ forestRock(gg, -6.2, -1.5, 6.3 + rr() * 1.4, rr, true, st === "shard" ? "shard" : "boulder"); forestRock(gg, 6.2, 0.5, 4.5 + rr() * 1.0, rr, true, rr() < 0.5 ? "slab" : "boulder"); forestRock(gg, 0.6, 3.6, 3.2 + rr() * 0.7, rr, true, "boulder");
+            forestGrass(gg, -14, 1.2, 1.0, rr); forestGrass(gg, 12, 2.8, 0.9, rr); }
+          else forestRock(gg, 0, 0, st === "slab" ? 10.5 + rr() * 1.8 : st === "shard" ? 8.2 + rr() * 1.4 : 11.8 + rr() * 2.8, rr, false, st); });
+        g.drawImage(sp.cv, x + sp.box[0], y + sp.box[1], sp.box[2] - sp.box[0], sp.box[3] - sp.box[1]);
+      }
     }
     F.art = { cv, SC }; F.artDirty = false;
   }
@@ -21924,9 +22222,11 @@ async function playBgTrack(fromStart=false){
         const ng = A.createGain(); ng.gain.value = vol * 0.6;
         n.buffer = b; n.connect(hp); hp.connect(ng); ng.connect(out); n.start(t0);
       };
-      const trill = (t0, n) => { for (let i = 0; i < n; i++) hit(t0 + i * 0.045, 0.07 * (1 - i * 0.08), i === n - 1 ? 0.9 : 0.25); };
+      const trill = (t0, n) => { for (let i = 0; i < n; i++) hit(t0 + i * 0.035, 0.07 * (1 - i * 0.07), i === n - 1 ? 0.9 : 0.25); };
       const t0 = A.currentTime + 0.01;
-      trill(t0, 4); trill(t0 + 0.22, 4);   // v8.10: brring-brring, close together like a thumb bell (not a phone ring)
+      // v8.15: same rhythm as Circus Stick's honk-honk: the second ring starts 0.16 s after the first (was 0.22 s),
+      // each trill a touch quicker, and the second one a hit longer, like the longer second honk
+      trill(t0, 4); trill(t0 + 0.16, 5);
     } catch(e){}
   }
 
@@ -23634,7 +23934,7 @@ function sfxMonsterVictoryStreak(){
       try { if (currentLevelTheme().name === "Night Stick" && ns && ns.cows.some(c => !c.held && (nsCowCovers(c, x, y) || (c.mode === "walk" && c.oy === y && (c.ox === x || c.ox + (c.flip ? -1 : 1) === x))))) continue; } catch(_){}   // v6.11: not under a cow's body or head
       if (creekAt(x, y)) continue;    // v3.07: or in the creek
       try { if (atlIn(x, y) || (atlOn() && atlNearPortal(x, y))) continue; } catch(_){}   // v5.55: not in Atlantis or on its portal
-      if (forest && forestTreeAt(x, y)) continue;   // v3.20: or under a forest tree
+      if (forest && forestSolidAt(x, y)) continue;   // v3.20: or under a forest tree (v8.15: or on a rock)
       if (mountains.length && mountains.some(m => x >= m.x0 && x < m.x0 + m.w && y >= m.top && y <= m.base && !mtnAt(x, y))) continue;   // v3.07: keep the mountain's sides clear (trail stones are fine)
       if (mountains.length && mountains.some(m => m.summit.x === x && m.summit.y === y)) continue;   // v3.02: summits are for peak sticks
       
@@ -23681,7 +23981,7 @@ function sfxMonsterVictoryStreak(){
     for (let k = 0; k < 500; k++){
       const x = randInt(3, GRID_W - 4), y = randInt(5, GRID_H - 4);
       if (mtnHoleBad(x, y) || (x === game.playerX && y === game.playerY) || isOccupiedByStick(x, y)) continue;
-      if (forest && forestTreeAt(x, y)) continue;
+      if (forest && forestSolidAt(x, y)) continue;
       game.holeX = x; game.holeY = y; return;
     }
   }
@@ -27226,6 +27526,10 @@ Clear all sticks to advance — watch out for obstacles.`;
     if (snowmanBlocks(newX, newY)){ setHud("⛄ The snowman's in the way!"); return; }   // v8.09: no sharing his square
     if (currentLevelTheme().name === "Night Stick" && nsCowBlocks(newX, newY)){ setHud("🐄 A cow's in the way! Moo."); return; }   // v4.71: no walking through cows
     if (fireDemon.active && currentLevelTheme().name === "Fire Stick" && fireDemon.x === newX && fireDemon.y === newY){ setHud("😈 The demon's in the way!"); return; }   // v4.33: no walking through it
+    // v8.15: forest trees and rocks are solid for everyone (the step isn't used up)
+    if (isForest() && (newX !== game.playerX || newY !== game.playerY) && forestSolidAt(newX, newY)){
+      setHud(forestRockAt(newX, newY) ? "🪨 A rock's in the way!" : "🌲 A tree's in the way!"); beep(120, 0.06, "square", 0.05); return;
+    }
     // v3.20: the bulldozer is solid
     if (forest && currentLevelTheme().name === FOREST_LEVEL && forestDozerAt(newX, newY)){
       setHud("🚜 The bulldozer's in the way!"); return;
@@ -32458,7 +32762,7 @@ function drawMysteryPineArt(P, t){
       return sargeTankTiles(game.playerX, game.playerY, fx, fy).some(q => q[0] === x && q[1] === y); } catch(_){ return false; } }
   function sargeHardAt(x, y){   // things that can't get out of the way
     const th = currentLevelTheme().name;
-    if (th === FOREST_LEVEL && (forestTreeAt(x, y) || forestDozerAt(x, y))) return true;
+    if (th === FOREST_LEVEL && (forestSolidAt(x, y) || forestDozerAt(x, y))) return true;
     if (th === "Fire Stick" && fireDemon.active && fireDemon.x === x && fireDemon.y === y) return true;
     return false;
   }
