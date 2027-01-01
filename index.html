@@ -11517,12 +11517,17 @@ function initWildHorse(){
   function forestTreeAt(x, y){ return !!(forest && forest.treeSet.has(x + "," + y)); }
   // v8.15: Forest Stick trees and rocks are solid: nobody walks through them, and nothing lands on them
   function forestRockAt(x, y){ return !!(forest && forest.rockSet && forest.rockSet.has(x + "," + y)); }
-  function forestSolidAt(x, y){ return forestTreeAt(x, y) || forestRockAt(x, y); }
+  function forestOccupiedAt(x, y){ return forestTreeAt(x, y) || forestRockAt(x, y); }   // nothing gets placed here (any tree or rock)
+  // v8.15: what blocks walking: rocks, and trees that fill most of a square or more. Saplings and small trees (under
+  // about 2/3 of a square tall) can be walked through, since your stick can stand in front of them and hide them.
+  const FOREST_BLOCK_H = 17;
+  function forestBigTreeAt(x, y){ return forestTreeAt(x, y) && forest.trees.some(t => t.x === x && t.y === y && t.t.h >= FOREST_BLOCK_H); }
+  function forestSolidAt(x, y){ return forestBigTreeAt(x, y) || forestRockAt(x, y); }
   // v8.15: solid trees and rocks must never wall off part of the board: every open square stays reachable from
   // where you stand. If a pocket is closed off, the tree or rock nearest to it that touches open ground is removed.
   function forestOpenPaths(){
     const F = forest; if (!F) return;
-    const solid = (x, y) => F.treeSet.has(x + "," + y) || F.rockSet.has(x + "," + y);
+    const solid = (x, y) => F.rockSet.has(x + "," + y) || (F.treeSet.has(x + "," + y) && F.trees.some(t => t.x === x && t.y === y && t.t.h >= FOREST_BLOCK_H));
     const D4 = [[1,0],[-1,0],[0,1],[0,-1]], inB = (x, y) => x >= 0 && y >= 0 && x < GRID_W && y < GRID_H;
     for (let guard = 0; guard < 120; guard++){
       const seen = new Uint8Array(GRID_W * GRID_H), q = [[game.playerX, game.playerY]];
@@ -11646,7 +11651,7 @@ function initWildHorse(){
       const e = randInt(0, 3);
       x = e === 0 ? 0 : e === 1 ? GRID_W - 1 : randInt(0, GRID_W - 1);
       y = e === 2 ? 1 : e === 3 ? GRID_H - 1 : randInt(1, GRID_H - 1);   // not the top row (his head would be cut off)
-      if (Math.abs(x - game.playerX) + Math.abs(y - game.playerY) >= 9 && !forestSolidAt(x, y)) break;
+      if (Math.abs(x - game.playerX) + Math.abs(y - game.playerY) >= 9 && !forestOccupiedAt(x, y)) break;
     }
     return { x, y, px: x, py: y, moveT: 90 + delay, state: "walk", chopT: 0, tree: null, flee: 0, face: 1, cool: 420 + randInt(0, 600), swing: 0 };
   }
@@ -11726,7 +11731,7 @@ function initWildHorse(){
       for (const [mx, my] of opts){
         if (!mx && !my) continue;
         const nx = j.x + mx, ny = j.y + my;
-        if (nx < 0 || ny < 1 || nx >= GRID_W || ny >= GRID_H || forestSolidAt(nx, ny) || forestDozerAt(nx, ny) || (nx === game.holeX && ny === game.holeY)) continue;   // v5.21: and never into the sacred hole
+        if (nx < 0 || ny < 1 || nx >= GRID_W || ny >= GRID_H || forestOccupiedAt(nx, ny) || forestDozerAt(nx, ny) || (nx === game.holeX && ny === game.holeY)) continue;   // v5.21: and never into the sacred hole
         j.x = nx; j.y = ny; if (mx) j.face = mx; j.dy = my; break;   // v7.98: remember which way he walked
       }
       if (j.flee > 0) j.flee = Math.max(0, j.flee - 45);
@@ -11771,7 +11776,7 @@ function initWildHorse(){
     const n = lg.len >= 2 ? 3 : 2, cands = [];
     for (const [x, y] of lg.tiles) for (const [dx, dy] of [[0,0],[lg.dir[1],lg.dir[0]],[-lg.dir[1],-lg.dir[0]]]) cands.push([x + dx, y + dy]);
     const free = cands.filter(([x, y]) => x >= 0 && y >= 0 && x < GRID_W && y < GRID_H && !isHole(x, y) && !isOccupiedByStick(x, y) &&
-                                          !forestSolidAt(x, y) && !forestDozerAt(x, y) && !(x === game.playerX && y === game.playerY))
+                                          !forestOccupiedAt(x, y) && !forestDozerAt(x, y) && !(x === game.playerX && y === game.playerY))
                       .sort(() => Math.random() - .5);
     const spots = []; for (const c of free) if (!spots.some(p => p[0] === c[0] && p[1] === c[1])) spots.push(c);
     let made = 0;
@@ -11871,7 +11876,7 @@ function initWildHorse(){
         for (const sd of [-1, 1]){
           const x = t.x + sd, y = t.y, dist = Math.abs(x - game.playerX) + Math.abs(y - game.playerY);
           if (x < 1 || x > GRID_W - 2 || y < 2 || y > GRID_H - 2 || dist < 7 || dist > 15) continue;
-          if (forestSolidAt(x, y) || (x === game.holeX && y === game.holeY) || forestDozerAt(x, y)) continue;
+          if (forestOccupiedAt(x, y) || (x === game.holeX && y === game.holeY) || forestDozerAt(x, y)) continue;
           cands.push({ x, y, t, sd });
         }
       }
@@ -23934,7 +23939,7 @@ function sfxMonsterVictoryStreak(){
       try { if (currentLevelTheme().name === "Night Stick" && ns && ns.cows.some(c => !c.held && (nsCowCovers(c, x, y) || (c.mode === "walk" && c.oy === y && (c.ox === x || c.ox + (c.flip ? -1 : 1) === x))))) continue; } catch(_){}   // v6.11: not under a cow's body or head
       if (creekAt(x, y)) continue;    // v3.07: or in the creek
       try { if (atlIn(x, y) || (atlOn() && atlNearPortal(x, y))) continue; } catch(_){}   // v5.55: not in Atlantis or on its portal
-      if (forest && forestSolidAt(x, y)) continue;   // v3.20: or under a forest tree (v8.15: or on a rock)
+      if (forest && forestOccupiedAt(x, y)) continue;   // v3.20: or under a forest tree (v8.15: or on a rock)
       if (mountains.length && mountains.some(m => x >= m.x0 && x < m.x0 + m.w && y >= m.top && y <= m.base && !mtnAt(x, y))) continue;   // v3.07: keep the mountain's sides clear (trail stones are fine)
       if (mountains.length && mountains.some(m => m.summit.x === x && m.summit.y === y)) continue;   // v3.02: summits are for peak sticks
       
@@ -23981,7 +23986,7 @@ function sfxMonsterVictoryStreak(){
     for (let k = 0; k < 500; k++){
       const x = randInt(3, GRID_W - 4), y = randInt(5, GRID_H - 4);
       if (mtnHoleBad(x, y) || (x === game.playerX && y === game.playerY) || isOccupiedByStick(x, y)) continue;
-      if (forest && forestSolidAt(x, y)) continue;
+      if (forest && forestOccupiedAt(x, y)) continue;
       game.holeX = x; game.holeY = y; return;
     }
   }
@@ -32762,7 +32767,7 @@ function drawMysteryPineArt(P, t){
       return sargeTankTiles(game.playerX, game.playerY, fx, fy).some(q => q[0] === x && q[1] === y); } catch(_){ return false; } }
   function sargeHardAt(x, y){   // things that can't get out of the way
     const th = currentLevelTheme().name;
-    if (th === FOREST_LEVEL && (forestSolidAt(x, y) || forestDozerAt(x, y))) return true;
+    if (th === FOREST_LEVEL && (forestOccupiedAt(x, y) || forestDozerAt(x, y))) return true;
     if (th === "Fire Stick" && fireDemon.active && fireDemon.x === x && fireDemon.y === y) return true;
     return false;
   }
