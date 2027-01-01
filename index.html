@@ -9900,7 +9900,7 @@ function initWildHorse(){
   let mtnHint = null, mtnHintLogged = false, mtnSlide = null;
   function mtnBlockedHint(x, y, onTrailNow){
     setHud(onTrailNow ? "⛰️ STAY ON THE TRAIL (FOLLOW THE STONES)" : "⛰️ SOLID ROCK! CLIMB ONLY ON THE TRAIL");
-    beep(140, 0.06, "square", 0.08);
+    stickBump(onTrailNow ? "trail" : "steep");
     const tm = mtnAt(game.playerX, game.playerY);
     if (tm){
       // already on a trail: point at the next stone up (or back down if you're at the top)
@@ -11759,6 +11759,58 @@ function initWildHorse(){
       }
     }
   }
+  // v8.15: BUMPS. Whenever a move is blocked by something solid, on any level: a bump sound that fits what you hit
+  // (wood, stone, metal, or a soft thump), a low "uh-uh", and your stick thinks a short line about it in a thought bubble.
+  // Pushing into the same thing again keeps the same thought up instead of popping a new one each time.
+  const BUMP_LINES = {
+    tree:    ["It's a tree!", "Oof, a tree.", "Tree! Nope.", "Trees don't move."],
+    rock:    ["It's a rock!", "Ouch, a rock.", "Rock. Nope.", "Can't climb that."],
+    fence:   ["That's the fence.", "Use the saloon doors!", "Fence! Nope."],
+    tank:    ["The tank won't fit!", "Too tight for the tank.", "Tank's too big!"],
+    sky:     ["That's the sky!", "Can't walk on sky.", "Nothing up there."],
+    deer:    ["A reindeer!", "Excuse me, reindeer.", "Reindeer won't budge."],
+    snowman: ["Snowman's in the way.", "Hi, Mr. Snowman.", "Can't pass the snowman."],
+    cow:     ["Moo? A cow.", "Cow won't budge.", "Move, cow!"],
+    demon:   ["Yikes! The demon!", "Not that way!", "Demon! Nope!"],
+    dozer:   ["Whoa, bulldozer!", "Bulldozer! Nope.", "Too big to pass."],
+    steep:   ["Too steep!", "Solid rock.", "Stay on the trail."],
+    trail:   ["Stay on the trail.", "Follow the stones.", "Too steep!"]
+  };
+  const BUMP_SOUND = { tree: "wood", fence: "wood", rock: "stone", steep: "stone", trail: "stone", tank: "metal", dozer: "metal" };
+  function bumpSound(mat){
+    try {
+      ensureAudio(); const A = audioCtx, t0 = A.currentTime + 0.005, out = A.createGain(); out.gain.value = 0.5; out.connect(A.destination);
+      const P = { wood: [105, 52, "lowpass", 700, 0.5], stone: [190, 120, "bandpass", 2400, 0.35], metal: [150, 95, "bandpass", 1700, 0.45], soft: [82, 48, "lowpass", 420, 0.4] }[mat] || [82, 48, "lowpass", 420, 0.4];
+      const o = A.createOscillator(), g = A.createGain(); o.type = mat === "metal" ? "triangle" : "sine";
+      o.frequency.setValueAtTime(P[0], t0); o.frequency.exponentialRampToValueAtTime(P[1], t0 + 0.12);
+      g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.5, t0 + 0.006); g.gain.exponentialRampToValueAtTime(0.0005, t0 + 0.18);
+      o.connect(g); g.connect(out); o.start(t0); o.stop(t0 + 0.2);
+      if (mat === "metal"){   // a short metallic ring on top
+        const r = A.createOscillator(), rg = A.createGain(); r.type = "sine"; r.frequency.value = 1180;
+        rg.gain.setValueAtTime(0.0001, t0); rg.gain.exponentialRampToValueAtTime(0.06, t0 + 0.004); rg.gain.exponentialRampToValueAtTime(0.0005, t0 + 0.25);
+        r.connect(rg); rg.connect(out); r.start(t0); r.stop(t0 + 0.27);
+      }
+      const n = A.createBufferSource(), b = A.createBuffer(1, Math.floor(A.sampleRate * 0.05), A.sampleRate), d = b.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 2);
+      const f = A.createBiquadFilter(); f.type = P[2]; f.frequency.value = P[3];
+      const ng = A.createGain(); ng.gain.value = P[4]; n.buffer = b; n.connect(f); f.connect(ng); ng.connect(out); n.start(t0);
+      [[233, 0.16], [175, 0.3]].forEach(([fr, dt]) => { const q = A.createOscillator(), qg = A.createGain(), lp = A.createBiquadFilter();
+        q.type = "square"; q.frequency.value = fr; lp.type = "lowpass"; lp.frequency.value = 900;
+        qg.gain.setValueAtTime(0.0001, t0 + dt); qg.gain.exponentialRampToValueAtTime(0.06, t0 + dt + 0.01); qg.gain.exponentialRampToValueAtTime(0.0005, t0 + dt + 0.12);
+        q.connect(lp); lp.connect(qg); qg.connect(out); q.start(t0 + dt); q.stop(t0 + dt + 0.14); });
+    } catch(_){}
+  }
+  function stickBump(kind){
+    bumpSound(BUMP_SOUND[kind] || "soft");
+    if (talk.cut) return;   // never over the Moon Goddess, a zoom-in and so on
+    const now = performance.now(), b = talk.bubble;
+    if (b && b.thought && b.kind === kind && now - b.t0 < b.dur){ b.t0 = now - b.dur * 0.12; return; }   // same thing again: keep the thought up
+    const L = BUMP_LINES[kind] || ["Can't go there."];
+    let t2 = L[Math.floor(Math.random() * L.length)];
+    if (b && b.thought && b.text === t2) t2 = L[(L.indexOf(t2) + 1) % L.length];
+    talk.bubble = { text: t2, t0: now, dur: 1800, thought: true, kind };
+  }
+  function forestBump(x, y){ stickBump(forestRockAt(x, y) ? "rock" : "tree"); }
   function forestPlanFall(j){
     const F = forest, t = j.tree; if (!t || !F.trees.includes(t)) return;
     const len = Math.max(1, Math.round(t.t.h / TILE));   // v3.21: a small pine makes a short log, a tall one a long log
@@ -11770,6 +11822,7 @@ function initWildHorse(){
     const tiles = [];
     for (let i = 1; i <= len; i++){ const x = t.x + dir[0] * i, y = t.y + dir[1] * i; if (x >= 0 && y >= 0 && x < GRID_W && y < GRID_H) tiles.push([x, y]); }
     F.falls.push({ tree: t, dir, len, tiles, t: 0, jack: j });
+    t.falling = true; F.artDirty = true;   // v8.15: the tree leaves the background picture and is drawn moving instead
   }
   function forestSplitLog(lg){
     const F = forest; if (!lg || !F.logs.includes(lg)) return;
@@ -12210,7 +12263,7 @@ function initWildHorse(){
         for (let k = 0; k < n; k++){ const px = cx + GR(-1.6, 1.6) * T, py = cy + GR(-1.1, 1.1) * T; if (ok(px, py)) forestGrass(g, px, py, GR(1.1, 1.7), gr); } }
       for (let k = 0; k < 60; k++){ const px = GR(0, GRID_W) * T, py = GR(1, GRID_H) * T; if (ok(px, py)) forestGrass(g, px, py, GR(0.9, 1.4), gr); } }
     // v8.15: trees and rocks, back to front
-    const items = F.trees.map(tr => ({ tr, y: tr.y + .85 + tr.oy })).concat((F.rocks || []).map(rk => ({ rk, y: rk.y + .78 }))).sort((a, b) => a.y - b.y);
+    const items = F.trees.filter(tr => !tr.falling).map(tr => ({ tr, y: tr.y + .85 + tr.oy })).concat((F.rocks || []).map(rk => ({ rk, y: rk.y + .78 }))).sort((a, b) => a.y - b.y);
     for (const it of items){
       if (it.tr){
         const tr = it.tr, h = Math.max(7, tr.t.h), x = (tr.x + .5 + tr.ox) * T, y = (tr.y + .85 + tr.oy) * T;
@@ -12610,7 +12663,9 @@ function initWildHorse(){
         const tip = f.t > 55 ? (f.t - 55) / 25 : 0;
         const ang = f.dir[0] ? f.dir[0] * tip * Math.PI / 2 : (Math.sin(f.t * 0.6) * 0.04 + f.dir[1] * tip * 0.35);
         ctx.save(); ctx.translate(x, y); ctx.rotate(ang); if (f.dir[1] && tip) ctx.scale(1, 1 - tip * 0.5 * (f.dir[1] < 0 ? -0.3 : 1));
-        mtnTree(ctx, 0, 0, t.t, mtnRng(t.x * 97 + t.y * 31 + 7)); ctx.restore();
+        if (t.spr){ const b = t.spr.box; ctx.drawImage(t.spr.cv, b[0], b[1], b[2] - b[0], b[3] - b[1]); }   // v8.15: the same detailed tree, not the old simple one
+        else mtnTree(ctx, 0, 0, t.t, mtnRng(t.x * 97 + t.y * 31 + 7));
+        ctx.restore();
       }
     }
     // lumberjacks
@@ -27513,8 +27568,7 @@ Clear all sticks to advance — watch out for obstacles.`;
       const sideways = (x, y) => (y === tr && (x === 0 || x === GRID_W - 1) && dy !== 0) || (x === tc && (y === 0 || y === GRID_H - 1) && dx !== 0);
       if ((newX !== game.playerX || newY !== game.playerY) && (sideways(newX, newY) || sideways(game.playerX, game.playerY))){
         setHud("🚪 That's the fence! Go through the saloon doors.");
-        try { fxPop("Fence!", "#e2c27a", 11); } catch(_){}
-        beep(140, 0.06, "square", 0.06);
+        stickBump("fence");
         return;
       }
     }
@@ -27522,22 +27576,22 @@ Clear all sticks to advance — watch out for obstacles.`;
     // demon block it if they'd end up under the hull (mountain trails and the saloon tunnels stay open: it squeezes through)
     if (sargeDriving() && dx !== 0 && (newX !== game.playerX || newY !== game.playerY)){
       const hit = [newX - 1, newX + 1].some(x => sargeHardAt(x, newY));
-      if (hit){ setHud("🪖 The tank won't fit there!"); beep(110, 0.08, "square", 0.06); return; }
+      if (hit){ setHud("🪖 The tank won't fit there!"); stickBump("tank"); return; }
     }
     // v3.27: Mountain Stick's sky strip
-    if (mtnSky(newX, newY)){ setHud("☁️ That's the sky up there!"); return; }
+    if (mtnSky(newX, newY)){ setHud("☁️ That's the sky up there!"); stickBump("sky"); return; }
     // v4.27: you can't walk through a reindeer
-    if (deerAt(newX, newY)){ setHud("🦌 A reindeer's in the way!"); return; }
-    if (snowmanBlocks(newX, newY)){ setHud("⛄ The snowman's in the way!"); return; }   // v8.09: no sharing his square
-    if (currentLevelTheme().name === "Night Stick" && nsCowBlocks(newX, newY)){ setHud("🐄 A cow's in the way! Moo."); return; }   // v4.71: no walking through cows
-    if (fireDemon.active && currentLevelTheme().name === "Fire Stick" && fireDemon.x === newX && fireDemon.y === newY){ setHud("😈 The demon's in the way!"); return; }   // v4.33: no walking through it
+    if (deerAt(newX, newY)){ setHud("🦌 A reindeer's in the way!"); stickBump("deer"); return; }
+    if (snowmanBlocks(newX, newY)){ setHud("⛄ The snowman's in the way!"); stickBump("snowman"); return; }   // v8.09: no sharing his square
+    if (currentLevelTheme().name === "Night Stick" && nsCowBlocks(newX, newY)){ setHud("🐄 A cow's in the way! Moo."); stickBump("cow"); return; }   // v4.71: no walking through cows
+    if (fireDemon.active && currentLevelTheme().name === "Fire Stick" && fireDemon.x === newX && fireDemon.y === newY){ setHud("😈 The demon's in the way!"); stickBump("demon"); return; }   // v4.33: no walking through it
     // v8.15: forest trees and rocks are solid for everyone (the step isn't used up)
     if (isForest() && (newX !== game.playerX || newY !== game.playerY) && forestSolidAt(newX, newY)){
-      setHud(forestRockAt(newX, newY) ? "🪨 A rock's in the way!" : "🌲 A tree's in the way!"); beep(120, 0.06, "square", 0.05); return;
+      setHud(forestRockAt(newX, newY) ? "🪨 A rock's in the way!" : "🌲 A tree's in the way!"); forestBump(newX, newY); return;
     }
     // v3.20: the bulldozer is solid
     if (forest && currentLevelTheme().name === FOREST_LEVEL && forestDozerAt(newX, newY)){
-      setHud("🚜 The bulldozer's in the way!"); return;
+      setHud("🚜 The bulldozer's in the way!"); stickBump("dozer"); return;
     }
     // v2.96 trail mountains: the rock is solid; only the trail goes up. From the summit (once the peak
     // stick is yours) any step back onto the trail slides you all the way down to the trailhead.
@@ -31480,6 +31534,28 @@ function drawMysteryPineArt(P, t){
     ctx.restore();
   }
   // draws the in-play bubble, and the zoom-in moment on top of everything
+  // v8.15: a thought bubble: a soft cloud with puffy edges and two little puffs trailing down toward the head
+  function thoughtBubble(x, y, text, a, k){
+    const pop = k < 0.06 ? 0.7 + k / 0.06 * 0.38 : k < 0.1 ? 1.08 - (k - 0.06) / 0.04 * 0.08 : 1;
+    ctx.save(); ctx.globalAlpha = Math.max(0, Math.min(1, a));
+    ctx.font = "italic 900 13px ui-monospace, Menlo, Consolas, monospace"; const tw = ctx.measureText(text).width;   // the same letters as your stick's speech bubbles, slanted for a thought
+    const w = tw + 26, h = 30, cx = Math.max(w / 2 + 6, Math.min(CANVAS_W - w / 2 - 6, x + 10)), cy = Math.max(h / 2 + 6, y - 22);
+    ctx.translate(cx, cy); ctx.scale(pop, pop);
+    const puffs = [];
+    const n = Math.max(5, Math.round(w / 16));
+    for (let i = 0; i <= n; i++){ const px = -w / 2 + w * i / n; puffs.push([px, -h / 2 + 2, 9 + (i % 2) * 2]); puffs.push([px, h / 2 - 2, 8 + ((i + 1) % 2) * 2]); }
+    puffs.push([-w / 2 - 2, 0, 11], [w / 2 + 2, 0, 11]);
+    const cloud = (grow) => { ctx.beginPath(); ctx.roundRect(-w / 2 - grow, -h / 2 - grow, w + grow * 2, h + grow * 2, 12); puffs.forEach(([px, py, r]) => { ctx.moveTo(px + r + grow, py); ctx.arc(px, py, r + grow, 0, Math.PI * 2); }); };
+    ctx.fillStyle = "rgba(40,40,48,0.85)"; cloud(1.6); ctx.fill();       // soft dark rim
+    ctx.fillStyle = "#ffffff"; cloud(0); ctx.fill();
+    // trailing puffs toward the stick's head (down and to the left)
+    const hx = (x - cx) / pop, hy = (y + 10 - cy) / pop;
+    [[0.45, 4.2], [0.75, 2.6]].forEach(([t, r]) => { const px = hx * t, py = h / 2 + (hy - h / 2) * t;
+      ctx.fillStyle = "rgba(40,40,48,0.85)"; ctx.beginPath(); ctx.arc(px, py, r + 1.4, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#ffffff"; ctx.beginPath(); ctx.arc(px, py, r, 0, Math.PI * 2); ctx.fill(); });
+    ctx.fillStyle = "#374151"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(text, 0, 1);
+    ctx.restore();
+  }
   function talkDraw(){
     talkWatch();
     const now = performance.now();
@@ -31489,7 +31565,8 @@ function drawMysteryPineArt(P, t){
       if (k >= 1) talk.bubble = null;
       else {
         const a = k < 0.08 ? k / 0.08 : k > 0.85 ? (1 - k) / 0.15 : 1, pw = fxPlayerPx(), p = camW2S(pw.x, pw.y), off = TILE * 0.95 * cam.z;
-        ctx.save(); camScreen(); twinSpread = 5.8 * cam.z; talkBubble(p.x, p.y - off, b.text, 13, a, 190, p.y + off); twinSpread = 0; ctx.restore();
+        if (b.thought){ ctx.save(); camScreen(); thoughtBubble(p.x, p.y - off, b.text, a, k); ctx.restore(); }
+        else { ctx.save(); camScreen(); twinSpread = 5.8 * cam.z; talkBubble(p.x, p.y - off, b.text, 13, a, 190, p.y + off); twinSpread = 0; ctx.restore(); }
       }
     }
     if (!talk.cut) return;
