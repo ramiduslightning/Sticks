@@ -1067,7 +1067,7 @@
       
       <div style="color:#cdd9e5; margin-bottom:15px; line-height:1.5; font-size:14px; flex-shrink:0;">
         Jump to any level! Your progress will be reset.
-        <div style="margin-top:8px; color:#ffd166; font-size:13px;">🔒 Skipping ahead turns off stick unlocks for the rest of this game. Start a new game from level 1 to earn them.</div>
+        <div id="lvlUnlockNote" style="display:none; margin-top:8px; color:#ffd166; font-size:13px;">🔒 Skipping ahead turns off stick unlocks for the rest of this game. Start a new game from level 1 to earn them.</div>
       </div>
       
       <div style="overflow-y:auto; overflow-x:hidden; flex:1; -webkit-overflow-scrolling:touch;">
@@ -32122,6 +32122,55 @@ function drawMysteryPineArt(P, t){
     try { drawPlayer(); } catch(_){}
     entranceDrawing = false; ctx.restore();
   }
+  // v8.16 PARACHUTE: a modern ram-air (square) canopy seen from the front: 9 puffy cells in red and cream, each lit from
+  // the upper right with shaded sides, dark open cell mouths along the leading edge, a navy band on the front edge,
+  // stabilizer panels hanging at the tips, suspension lines running down from every rib to a slider, then two risers to
+  // the shoulders. It sways with you, and after landing it sags, folds up and drifts off.
+  function skyRamAir(cx, cy, cK, t, hx, hy){
+    const a = 1 - cK; if (a <= 0.01) return;
+    const big = typeof sargeDriving === "function" && sargeDriving() ? 1.3 : 1;   // Sergeant drops in with his whole tank: a bigger canopy
+    const N = 9, W = 39 * big * (1 - cK * 0.35), TH = 9.5 * big * (1 - cK * 0.7), sag = (9 + cK * 10) * big, flut = Math.sin(t * 7) * 0.5;
+    const edge = (u) => cy + Math.pow(u, 2) * sag + Math.sin(u * 9 + t * 5) * 0.3 * (1 - cK);   // bottom edge (u: -1..1)
+    const top = (u) => edge(u) - TH * (1 - 0.35 * u * u);
+    const X = (u) => cx + u * W;
+    ctx.save(); ctx.globalAlpha = a; ctx.lineCap = "round"; ctx.lineJoin = "round";
+    // suspension lines: every rib down to the slider, then two risers to the shoulders
+    const sy = cy + (hy - cy) * 0.62, sl = 4.5;
+    ctx.strokeStyle = "rgba(235,238,245,0.75)"; ctx.lineWidth = 0.55;
+    for (let i = 0; i <= N; i++){ const u = -1 + 2 * i / N, side = u < 0 ? -1 : 1;
+      ctx.beginPath(); ctx.moveTo(X(u), edge(u) + 0.5); ctx.lineTo(hx + side * sl, sy); ctx.stroke(); }
+    ctx.strokeStyle = "rgba(210,214,222,0.9)"; ctx.lineWidth = 1.1;
+    for (const side of [-1, 1]){ ctx.beginPath(); ctx.moveTo(hx + side * sl, sy); ctx.lineTo(hx + side * 3.2, hy); ctx.stroke(); }
+    ctx.fillStyle = "#e8eaf0"; ctx.fillRect(hx - sl - 1.2, sy - 1.2, (sl + 1.2) * 2, 2.4);   // the slider
+    ctx.strokeStyle = "rgba(60,64,74,0.6)"; ctx.lineWidth = 0.5; ctx.strokeRect(hx - sl - 1.2, sy - 1.2, (sl + 1.2) * 2, 2.4);
+    // stabilizers hanging from the tips
+    for (const side of [-1, 1]){ const u = side; ctx.fillStyle = "#b8292a";
+      ctx.beginPath(); ctx.moveTo(X(u * 0.97), edge(u * 0.97)); ctx.lineTo(X(u * 1.02), edge(u) + 5); ctx.lineTo(X(u * 0.88), edge(u * 0.9) + 1.5); ctx.closePath(); ctx.fill(); }
+    // the cells
+    const RED = ["#e0382f", "#b8292a", "#ff6a5c"], CREAM = ["#f4efe3", "#cfc6b4", "#ffffff"];
+    for (let i = 0; i < N; i++){
+      const u0 = -1 + 2 * i / N, u1 = -1 + 2 * (i + 1) / N, um = (u0 + u1) / 2, C = i % 2 ? CREAM : RED;
+      const x0 = X(u0), x1 = X(u1), xm = X(um);
+      const g = ctx.createLinearGradient(x0, 0, x1, 0);   // rounded: lit in the middle-right, darker at the seams
+      g.addColorStop(0, C[1]); g.addColorStop(0.55, C[0]); g.addColorStop(0.8, C[2]); g.addColorStop(1, C[1]);
+      ctx.fillStyle = g; ctx.beginPath();
+      ctx.moveTo(x0, edge(u0)); ctx.lineTo(x0, top(u0));
+      ctx.quadraticCurveTo(xm, top(um) - 2.2 - flut * (i % 2), x1, top(u1));   // each cell puffs up between its ribs
+      ctx.lineTo(x1, edge(u1)); ctx.quadraticCurveTo(xm, edge(um) + 0.9, x0, edge(u0)); ctx.closePath(); ctx.fill();
+      // the open cell mouth along the leading edge
+      ctx.fillStyle = "rgba(30,20,28,0.55)"; ctx.beginPath(); ctx.ellipse(xm, edge(um) - 1.3, (x1 - x0) * 0.36, 1.05 * (1 - cK * 0.6), (edge(u1) - edge(u0)) / (x1 - x0) * 0.8, 0, Math.PI * 2); ctx.fill();
+      // sun catching the top of each cell
+      ctx.strokeStyle = "rgba(255,255,255,0.45)"; ctx.lineWidth = 0.7; ctx.beginPath(); ctx.moveTo(x0 + (x1 - x0) * 0.35, top(um) - 1.2); ctx.quadraticCurveTo(xm + (x1 - x0) * 0.1, top(um) - 2.6, x1 - (x1 - x0) * 0.12, top(u1) - 0.4); ctx.stroke();
+    }
+    // ribs (the seams between cells) and a navy band on the front edge
+    ctx.strokeStyle = "rgba(70,24,24,0.45)"; ctx.lineWidth = 0.5;
+    for (let i = 1; i < N; i++){ const u = -1 + 2 * i / N; ctx.beginPath(); ctx.moveTo(X(u), edge(u)); ctx.lineTo(X(u), top(u)); ctx.stroke(); }
+    ctx.strokeStyle = "#22365e"; ctx.lineWidth = 1.2; ctx.beginPath();
+    for (let i = 0; i <= 24; i++){ const u = -1 + 2 * i / 24; ctx[i ? "lineTo" : "moveTo"](X(u), edge(u) + 0.2); } ctx.stroke();
+    ctx.strokeStyle = "rgba(60,20,20,0.5)"; ctx.lineWidth = 0.6; ctx.beginPath();
+    for (let i = 0; i <= 24; i++){ const u = -1 + 2 * i / 24; ctx[i ? "lineTo" : "moveTo"](X(u), top(u) - (1 - Math.abs(Math.cos((u + 1) / 2 * N * Math.PI))) * 2); } ctx.stroke();
+    ctx.restore();
+  }
   function drawEntrance(){
     if (!entrance.active) return;
     const t = (performance.now() - entrance.t0) / 1000, D = entranceDur();
@@ -32182,19 +32231,7 @@ function drawMysteryPineArt(P, t){
         }
         ctx.restore();
       }
-      ctx.save(); ctx.globalAlpha = flyer ? 0 : 1 - cK; ctx.lineCap = "round";
-      ctx.strokeStyle = "rgba(230,235,245,0.8)"; ctx.lineWidth = 0.8;
-      ctx.beginPath(); ctx.moveTo(cx - cw, cy); ctx.lineTo(p.x + sway - 3, p.y + dy - 6); ctx.moveTo(cx + cw, cy); ctx.lineTo(p.x + sway + 3, p.y + dy - 6);
-      ctx.moveTo(cx - cw * 0.35, cy + 1); ctx.lineTo(p.x + sway - 1, p.y + dy - 6); ctx.moveTo(cx + cw * 0.35, cy + 1); ctx.lineTo(p.x + sway + 1, p.y + dy - 6); ctx.stroke();
-      const cols = ["#ff4d5e", "#ffffff", "#ff4d5e", "#ffffff", "#ff4d5e", "#ffffff"];
-      for (let i = 0; i < 6; i++){                                             // striped canopy
-        const a0 = Math.PI + (i / 6) * Math.PI, a1 = Math.PI + ((i + 1) / 6) * Math.PI;
-        ctx.fillStyle = cols[i]; ctx.beginPath(); ctx.moveTo(cx, cy);
-        ctx.ellipse(cx, cy, cw, ch, 0, a0, a1); ctx.closePath(); ctx.fill();
-      }
-      ctx.strokeStyle = "#9b1d2a"; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(cx, cy, cw, ch, 0, Math.PI, Math.PI * 2); ctx.stroke();
-      ctx.beginPath(); for (let i = 0; i <= 6; i++){ const x = cx - cw + (i / 6) * cw * 2; ctx.lineTo(x, cy + (i % 2 ? 2.5 : 0)); } ctx.stroke();
-      ctx.restore();
+      if (!flyer) skyRamAir(cx, cy - 10 - (typeof sargeDriving === "function" && sargeDriving() ? 10 : 0), cK, t, p.x + sway, p.y + dy - 6);   // v8.16: a detailed ram-air canopy
       if (t > FALL && t < FALL + 0.45){                                        // dust puff on landing
         const d = (t - FALL) / 0.45; ctx.save(); ctx.globalAlpha = 0.45 * (1 - d); ctx.fillStyle = "#d8dee9";
         [[-8, 0], [8, 0], [-3, 2], [4, 2]].forEach(q => { ctx.beginPath(); ctx.arc(p.x + q[0] * (1 + d), p.y + 17 + q[1], 2.5 + d * 4, 0, Math.PI * 2); ctx.fill(); }); ctx.restore();
