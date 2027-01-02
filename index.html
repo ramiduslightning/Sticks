@@ -1345,7 +1345,7 @@
     { name:"Night Stick",   bg:"#070a0e", grid:"#0f1720", border:"#1f2a37", accent:"#ffd700", accentGlow:"rgba(255,215,0,.35)", accentShadow:"rgba(255,215,0,.28)" },
     { name:"Sparkle Stick", bg:"#9b7bb8", grid:"#e8dff0", border:"#d8a0e8", accent:"#f0c0ff", accentGlow:"rgba(240,192,255,.50)", accentShadow:"rgba(200,160,230,.35)" },
     { name:"Forest Stick",  bg:"#111a13", grid:"#22342a", border:"#7fb069", accent:"#9ccc65", accentGlow:"rgba(156,204,101,.46)", accentShadow:"rgba(156,204,101,.28)" },   // v3.20: took Sun Stick's slot
-    { name:"Sky Stick",     bg:"#1f4479", grid:"#2d5a95", border:"#1172ff", accent:"#3aa7ff", accentGlow:"rgba(58,167,255,.46)", accentShadow:"rgba(58,167,255,.30)" },
+    { name:"Sky Stick",     bg:"#1f4479", grid:"#5d90cc", border:"#1172ff", accent:"#3aa7ff", accentGlow:"rgba(58,167,255,.46)", accentShadow:"rgba(58,167,255,.30)" },
     { name:"Fire Stick",    bg:"#1a0509", grid:"#361017", border:"#ff1f3a", accent:"#ff5a6a", accentGlow:"rgba(255,31,58,.46)", accentShadow:"rgba(255,90,106,.30)" },
     { name:"Mountain Stick", bg:"#2b1f1a", grid:"#5c4a3a", border:"#8b7355", accent:"#a0826d", accentGlow:"rgba(160,130,109,.46)", accentShadow:"rgba(160,130,109,.28)" },
     { name:"Cursed Stick",  bg:"#0a0012", grid:"#1a0a2a", border:"#4a0a6a", accent:"#8b00ff", accentGlow:"rgba(139,0,255,.46)", accentShadow:"rgba(139,0,255,.30)" },
@@ -5487,11 +5487,25 @@
     X.fillStyle = wg; X.beginPath(); X.moveTo(-10, 23); X.lineTo(10, 23); X.lineTo(9, 27); X.lineTo(-9, 27); X.closePath(); X.fill();
     X.fillStyle = RED; X.fillRect(-1.2, 19, 2.4, 9);
     const fg = X.createLinearGradient(-5, 0, 5, 0); fg.addColorStop(0, "#d7dbe2"); fg.addColorStop(0.5, "#ffffff"); fg.addColorStop(1, "#c6cbd3");
-    X.fillStyle = fg; X.beginPath(); X.moveTo(0, -26); X.bezierCurveTo(4.4, -24, 4.8, -12, 4.2, 4); X.lineTo(1.6, 26); X.lineTo(-1.6, 26); X.lineTo(-4.2, 4); X.bezierCurveTo(-4.8, -12, -4.4, -24, 0, -26); X.closePath(); X.fill();
-    X.fillStyle = RED; X.beginPath(); X.moveTo(0, -26); X.bezierCurveTo(3.6, -24.6, 4.2, -21, 4.3, -19); X.lineTo(-4.3, -19); X.bezierCurveTo(-4.2, -21, -3.6, -24.6, 0, -26); X.fill();
+    X.fillStyle = fg; X.beginPath(); X.moveTo(-2.4, -25.2); X.quadraticCurveTo(0, -25.9, 2.4, -25.2); X.bezierCurveTo(4.5, -23, 4.8, -12, 4.2, 4); X.lineTo(1.6, 26); X.lineTo(-1.6, 26); X.lineTo(-4.2, 4); X.bezierCurveTo(-4.8, -12, -4.5, -23, -2.4, -25.2); X.closePath(); X.fill();   // v8.16: a rounded cowling, not a point
+    X.fillStyle = RED; X.beginPath(); X.moveTo(-2.4, -25.2); X.quadraticCurveTo(0, -25.9, 2.4, -25.2); X.bezierCurveTo(3.9, -23.6, 4.2, -21, 4.3, -19); X.lineTo(-4.3, -19); X.bezierCurveTo(-4.2, -21, -3.9, -23.6, -2.4, -25.2); X.fill();
+    X.strokeStyle = "rgba(90,20,18,0.55)"; X.lineWidth = 0.35; X.beginPath(); X.moveTo(-2.4, -25.2); X.quadraticCurveTo(0, -25.9, 2.4, -25.2); X.stroke();   // the cowling's front rim
     const gg = X.createLinearGradient(0, -16, 0, -8); gg.addColorStop(0, "#bfe7ff"); gg.addColorStop(1, "#3b6f9e"); X.fillStyle = gg; X.beginPath(); X.ellipse(0, -12, 2.8, 4.6, 0, 0, SKY_TAU); X.fill();
-    X.fillStyle = "rgba(225,230,240,0.35)"; X.beginPath(); X.ellipse(0, -27, 10, 1.6, 0, 0, SKY_TAU); X.fill();
-    X.strokeStyle = "rgba(60,60,70,0.6)"; X.lineWidth = 1; X.beginPath(); const pa = t * 50; X.moveTo(Math.cos(pa) * 9.5, -27); X.lineTo(-Math.cos(pa) * 9.5, -27); X.stroke();
+    // v8.16: the spinning propeller seen from above: a faint blur band that fades out toward its tips, tapered blades
+    // smeared into a few fading ghosts as they spin (yellow-tipped), and a red spinner cone in the middle
+    { const py = -26.3, pa = t * 50;
+      const bd = X.createLinearGradient(-10.5, 0, 10.5, 0);
+      bd.addColorStop(0, "rgba(230,235,245,0)"); bd.addColorStop(0.2, "rgba(230,235,245,0.16)"); bd.addColorStop(0.5, "rgba(230,235,245,0.26)"); bd.addColorStop(0.8, "rgba(230,235,245,0.16)"); bd.addColorStop(1, "rgba(230,235,245,0)");
+      X.fillStyle = bd; X.beginPath(); X.moveTo(-10.5, py); X.quadraticCurveTo(0, py - 1.3, 10.5, py); X.quadraticCurveTo(0, py + 1.3, -10.5, py); X.fill();
+      for (let k = 3; k >= 0; k--){
+        const c = Math.cos(pa - k * 0.32), L = 9.6 * c, al = 0.55 * (1 - k * 0.24);
+        X.fillStyle = `rgba(55,58,66,${al.toFixed(2)})`;
+        X.beginPath(); X.moveTo(-L, py - 0.15); X.quadraticCurveTo(0, py - 0.75, L, py - 0.15); X.lineTo(L, py + 0.15); X.quadraticCurveTo(0, py + 0.75, -L, py + 0.15); X.fill();
+        if (k === 0 && Math.abs(L) > 2){ X.fillStyle = "rgba(246,196,60,0.85)"; X.fillRect(L - Math.sign(L) * 1.3, py - 0.3, Math.sign(L) * 1.3, 0.6); X.fillRect(-L, py - 0.3, Math.sign(L) * 1.3, 0.6); }
+      }
+      const sp = X.createRadialGradient(-0.6, py - 0.4, 0.1, 0, py, 1.9); sp.addColorStop(0, "#ff8a80"); sp.addColorStop(1, "#a8231f");
+      X.fillStyle = sp; X.beginPath(); X.moveTo(-2.1, py + 0.75); X.quadraticCurveTo(-1.8, py - 1.3, 0, py - 2.3); X.quadraticCurveTo(1.8, py - 1.3, 2.1, py + 0.75); X.closePath(); X.fill();
+      X.fillStyle = "#5a1412"; X.fillRect(-2.1, py + 0.55, 4.2, 0.45); }   // the spinner's base meets the cowling
     X.restore();
   }
   // Seagull, side view facing right. Two-part wings: the inner wing leads, the wingtip follows a beat later,
@@ -5629,19 +5643,92 @@
     if (currentLevelTheme().name !== "Sky Stick") return 0;
     return airplane.dy ? 19 : 31;
   }
+  // v8.16: the plane's shadow only appears where it falls on a cloud: a soft, blurred copy of the plane's own outline
+  // (seen from above: body, wings, tail), cast down and to the left (the sun is up to the right), and shown only
+  // on the cloud under it. Over open sky there is no shadow, like real life.
+  let skyShadowSpr = null, skyShadowTmp = null;
+  function skyPlaneShadowSprite(){
+    if (skyShadowSpr) return skyShadowSpr;
+    const S = 3, W = 120, H = 96, cv = document.createElement("canvas"); cv.width = W * S; cv.height = H * S;
+    const g = cv.getContext("2d"); try { g.filter = "blur(" + (3.2 * S) + "px)"; } catch(_){}
+    g.scale(S, S); g.translate(W / 2, H / 2); g.fillStyle = "#000";
+    g.beginPath(); g.ellipse(0, 0, 40, 4.2, 0, 0, Math.PI * 2); g.fill();                                   // body
+    g.beginPath(); g.moveTo(12, -3); g.lineTo(2, -36); g.lineTo(-6, -36); g.lineTo(-4, -3); g.lineTo(-4, 3); g.lineTo(-6, 36); g.lineTo(2, 36); g.lineTo(12, 3); g.closePath(); g.fill();   // wings
+    g.beginPath(); g.moveTo(-31, -2); g.lineTo(-37, -13); g.lineTo(-41, -13); g.lineTo(-39, 0); g.lineTo(-41, 13); g.lineTo(-37, 13); g.lineTo(-31, 2); g.closePath(); g.fill();   // tail
+    skyShadowSpr = { cv, W, H }; return skyShadowSpr;
+  }
+  let skyPlaneShadowAt = null;   // where the plane is this frame (set by the plane layer, used when the clouds are drawn)
+  function skyPlaneCloudShadow(cloud){
+    const P0 = skyPlaneShadowAt; if (!P0) return;
+    const ax = P0.ax, ay = P0.ay, ang = P0.ang, sc = 1;
+    const sp = skyPlaneShadowSprite(), sx = ax - 20, sy = ay + 30, R = sp.W * 0.5 * sc;
+    {
+      const spr = cloud._spr; if (!spr) return;
+      const cx = cloud.x * TILE + TILE / 2, cy = cloud.y * TILE + TILE / 2, rx = cx + spr.x0 * TILE, ry = cy + spr.y0 * TILE, rw = spr.w * TILE, rh = spr.h * TILE;
+      if (sx + R < rx || sx - R > rx + rw || sy + R < ry || sy - R > ry + rh) return;
+      const K = 2, tc = skyShadowTmp || (skyShadowTmp = document.createElement("canvas"));
+      tc.width = Math.ceil(rw * K); tc.height = Math.ceil(rh * K);
+      const t = tc.getContext("2d"); t.setTransform(K, 0, 0, K, 0, 0); t.clearRect(0, 0, rw, rh);
+      t.drawImage(spr.cv, 0, 0, rw, rh);
+      t.globalCompositeOperation = "source-in"; t.globalAlpha = 0.34;
+      t.translate(sx - rx, sy - ry); t.rotate(ang); t.scale(sc, sc); t.drawImage(sp.cv, -sp.W / 2, -sp.H / 2, sp.W, sp.H);
+      ctx.save(); ctx.globalAlpha = 0.93; ctx.drawImage(tc, rx, ry, rw, rh); ctx.restore();
+    }
+  }
+  // v8.16 PLANE RIDES: your stick rides as a passenger in an open cockpit: its own head (hat, hair, helmet and all,
+  // the same head picture cupcake mode uses, so every stick works) pokes up out of the cockpit behind a little
+  // windscreen. Tanks, bikes and the rest stay behind; you're back to
+  // normal when you land.
+  function skyRiding(){ return typeof airplane !== "undefined" && airplane && airplane.active && airplane.carrying && !airplane.gone && currentLevelTheme().name === "Sky Stick"; }
+  function skyPlanePassenger(ax, ay, t){
+    const s = SKY_PLANE_S;
+    if (airplane.dy) skyPlaneTop(ax, ay, s * 0.95, t, airplane.dy > 0 ? Math.PI : 0);
+    else { ctx.save(); ctx.translate(ax, ay); if (airplane.dx < 0) ctx.scale(-1, 1); skyPlaneSide(0, 0, s, t, Math.sin(t * 1.3) * 0.04); ctx.restore(); }
+    skyRideBadge(ax, ay - (airplane.dy ? 62 : 31), t);
+  }
+  // v8.16: a round portrait badge of your stick (its own head, hat and all; Mystic's little stick when it's the one
+  // flying) floating above the plane while you ride, like a player marker: pops in when you board, bobs gently
+  function skyRideBadge(x, y, t){
+    if (!airplane.badgeT0) airplane.badgeT0 = performance.now();
+    const k = Math.min(1, (performance.now() - airplane.badgeT0) / 260), pop = k < 1 ? 0.4 + 0.6 * (1 - Math.pow(1 - k, 3)) + Math.sin(k * Math.PI) * 0.12 : 1;
+    const R = 15, by = y + Math.sin(t * 2.4) * 1.5;
+    ctx.save(); ctx.translate(x, by); ctx.scale(pop, pop);
+    // pointer down toward the plane
+    ctx.fillStyle = "#ffffff"; ctx.beginPath(); ctx.moveTo(-5, R - 2); ctx.lineTo(0, R + 6); ctx.lineTo(5, R - 2); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = "#1c6fd1"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(-5, R - 1); ctx.lineTo(0, R + 6); ctx.lineTo(5, R - 1); ctx.stroke();
+    // soft shadow, white rim, blue ring
+    ctx.fillStyle = "rgba(0,20,50,0.28)"; ctx.beginPath(); ctx.arc(1.2, 1.8, R + 2.5, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#ffffff"; ctx.beginPath(); ctx.arc(0, 0, R + 2.5, 0, Math.PI * 2); ctx.fill();
+    const bg = ctx.createRadialGradient(-4, -6, 2, 0, 0, R); bg.addColorStop(0, "#a9d8ff"); bg.addColorStop(1, "#3d86d6");
+    ctx.fillStyle = bg; ctx.beginPath(); ctx.arc(0, 0, R, 0, Math.PI * 2); ctx.fill();
+    // the head inside
+    ctx.save(); ctx.beginPath(); ctx.arc(0, 0, R, 0, Math.PI * 2); ctx.clip();
+    const mine = game.playerSkin === "mystic" && typeof mysticParked === "function" && mysticParked(), HK = 1.3;
+    ctx.translate(0, R * 0.92);
+    if (mine){ ctx.translate(0, 4.2 * HK); ctx.scale(HK, HK); try { drawMysticTrapped(ctx, t, 1, true); } catch(_){} }
+    else { ctx.translate(0, 4.2 * HK); ctx.scale(HK, HK); try { cupcakeDrawHead(ctx); } catch(_){} }
+    ctx.restore();
+    ctx.strokeStyle = "#1c6fd1"; ctx.lineWidth = 2.2; ctx.beginPath(); ctx.arc(0, 0, R + 0.6, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = "rgba(255,255,255,0.7)"; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(0, 0, R - 2.5, -2.6, -1.4); ctx.stroke();   // a little shine
+    ctx.restore();
+  }
   function drawSkyPlaneLayer(){   // drawn before you, so you stand ON the plane
     skyDrawWisps(); skyDrawGust();
+    skyPlaneShadowAt = null;
     if (!airplane || !airplane.active || airplane.gone) return;
     const fr = Math.min(1, airplane.moveTimer / SKY_PLANE_STEP);
     airplane.drawX = airplane.carrying ? airplane.x : (airplane.x - airplane.dx) + airplane.dx * fr;
     airplane.drawY = airplane.carrying ? airplane.y : (airplane.y - airplane.dy) + airplane.dy * fr;
     let ax = airplane.drawX * TILE + TILE / 2, ay = airplane.drawY * TILE + TILE / 2;
     if (airplane.carrying){ const pp = fxPlayerPx(); ax = pp.x; ay = pp.y; }
+    // v8.16: ease toward that spot so it never jumps (boarding, or being dropped off a square or two back)
+    if (airplane.visX == null || Math.hypot(ax - airplane.visX, ay - airplane.visY) > TILE * 3){ airplane.visX = ax; airplane.visY = ay; }
+    else { airplane.visX += (ax - airplane.visX) * 0.2; airplane.visY += (ay - airplane.visY) * 0.2; }
+    ax = airplane.visX; ay = airplane.visY;
     const t = performance.now() / 1000, bob = Math.sin(t * 2.2) * 2;
     ctx.save();
-    ctx.fillStyle = "rgba(10,25,55,0.25)"; ctx.beginPath();
-    if (airplane.dy) ctx.ellipse(ax + 6, ay + 30, 16, 26, 0, 0, SKY_TAU); else ctx.ellipse(ax + 4, ay + 26, 40, 6, 0, 0, SKY_TAU);
-    ctx.fill();
+    skyPlaneShadowAt = { ax, ay, ang: airplane.dy ? (airplane.dy > 0 ? Math.PI / 2 : -Math.PI / 2) : (airplane.dx < 0 ? Math.PI : 0) };   // v8.16: its shadow is drawn on the clouds (in drawSkyClouds)
+    if (airplane.carrying){ skyPlanePassenger(ax, ay + bob, t); ctx.restore(); return; }   // v8.16: you ride in the cockpit
     if (airplane.dy) skyPlaneTop(ax, ay + bob, SKY_PLANE_S * 0.95, t, airplane.dy > 0 ? Math.PI : 0);
     else { ctx.translate(ax, ay + bob); if (airplane.dx < 0) ctx.scale(-1, 1); skyPlaneSide(0, 0, SKY_PLANE_S, t, Math.sin(t * 1.3) * 0.04); }
     ctx.restore();
@@ -5676,6 +5763,7 @@
     }
   }
   
+  var skyAmbient = false;   // v8.16: true while only the scenery moves (during the parachute drop)
   function updateSkyClouds(){
     // Drift clouds slowly
     skyClouds.forEach(cloud => {
@@ -5688,7 +5776,7 @@
     const onCloud = skyClouds.some(c =>   // v3.83: big clouds cover more than their centre tile
       Math.abs(c.x - game.playerX) <= Math.max(0.5, (c.size || 1) * 0.45) && c.y === game.playerY
     );
-    if(onCloud){
+    if(onCloud && !skyAmbient){
       cloudTrails.push({
         x: game.playerX,
         y: game.playerY,
@@ -5716,10 +5804,16 @@
     }
     
     // Check if player hit airplane (with cooldown after drop-off)
-    if(!airplane.gone && airplane.x === game.playerX && airplane.y === game.playerY && !airplane.carrying && !airplane.dropCooldown){
+    if(!skyAmbient && !airplane.gone && airplane.x === game.playerX && airplane.y === game.playerY && !airplane.carrying && !airplane.dropCooldown){
       airplane.carrying = true;
-      airplane.tripProgress = 0;
+      airplane.tripProgress = 8;   // v8.16: the first step comes sooner, so the plane doesn't stall after you board
+      airplane.badgeT0 = 0;
       airplane.tripSteps = 0;
+      if (game.playerSkin === "mystic" && typeof mysticParked === "function" && !mysticParked()){   // v8.16: like the horse, her little stick slips out and takes the ride
+        mysticPark = { x: game.playerX, y: game.playerY, level: game.level, t0: performance.now() }; mysticSwap = null;
+        try { if (!talk.cut){ talk.bubble = { text: ["Free! I'm FREE!", "Bye, robe! Up, up and away!", "Finally! Some fresh air!", "Don't wait up, Mystic!"][randInt(0, 3)], t0: performance.now(), dur: 2400 }; talk.lastAt = performance.now(); } } catch(_){}
+        try { beep(520, 0.1, "triangle", 0.05); setTimeout(() => beep(780, 0.12, "triangle", 0.05), 90); } catch(_){}
+      }
       logEvent("airplane", "✈️ Airplane ride! Taking you on a trip!");
       setHud("AIRPLANE RIDE!");
       beep(600, 0.1, "sine", 0.2);
@@ -5734,7 +5828,7 @@
     // Animate airplane trip if carrying player
     if(airplane.carrying){
       airplane.tripProgress++;
-      if(airplane.tripProgress % 6 === 0){ // Move every ~0.1 seconds during trip
+      if(airplane.tripProgress % 15 === 0){ // v8.16: one square every quarter second (was every 0.1 s, so the whole ride flashed by in a second)
         const oldX = game.playerX;
         const oldY = game.playerY;
         game.playerX = clamp(game.playerX + airplane.dx, 0, GRID_W - 1);
@@ -5761,6 +5855,12 @@
           airplane.tripProgress = 0;
           airplane.tripSteps = 0;
           airplane.stuckCount = 0;
+          if (game.playerSkin === "mystic" && typeof mysticParked === "function" && mysticParked()){   // v8.16: she vanishes in smoke and reappears around her little stick where it got off
+            mysticSwap = { t0: performance.now(), from: { x: mysticPark.x, y: mysticPark.y }, level: game.level }; mysticPark = null;
+            try { const A = audioCtx; if (A){ const o = A.createOscillator(), g = A.createGain(); o.type = "sine"; o.frequency.setValueAtTime(900, A.currentTime); o.frequency.exponentialRampToValueAtTime(160, A.currentTime + 0.9);
+              g.gain.setValueAtTime(0.0001, A.currentTime); g.gain.exponentialRampToValueAtTime(0.06, A.currentTime + 0.15); g.gain.exponentialRampToValueAtTime(0.0005, A.currentTime + 1.0); o.connect(g); g.connect(A.destination); o.start(); o.stop(A.currentTime + 1.05); } } catch(_){}
+            setTimeout(() => { try { if (!talk.cut && game.playerSkin === "mystic"){ talk.bubble = { text: ["Playtime's over.", "I control all."][randInt(0, 1)], t0: performance.now(), dur: 2400 }; talk.lastAt = performance.now(); } } catch(_){} }, MYSTIC_SWAP_MS * 0.6);
+          }
           airplane.dropCooldown = 60; // 1 second cooldown before can pick up again
           
           // v3.82: the plane keeps flying the same way (off the board if it's at the edge)
@@ -5788,7 +5888,7 @@
         const distP = Math.abs(bird.x - game.playerX) + Math.abs(bird.y - game.playerY);
         // WARNING FIRST (2026-10-19): the bird squawks, turns to you and flaps hard for ~1s.
         // If you're still next to it when that ends, it grabs. Move away (or onto the hole) to dodge.
-        if (!bird.swoop && distP <= 1 && !inSanctuary() && Math.random() < 0.015){
+        if (!skyAmbient && !bird.swoop && distP <= 1 && !inSanctuary() && Math.random() < 0.015){
           bird.swoop = 60;
           logEvent("sky", "🐦 SQUAWK! A bird is eyeing your sticks. Move away!");
           setHud("🐦 SQUAWK! Move away!");
@@ -5924,11 +6024,7 @@
   function drawSkyPlane(x, y, ang){
     const time = performance.now() * 0.001;
     ctx.save();
-    // its shadow on the ground, offset down-right
-    ctx.save(); ctx.translate(x + 9, y + 12); ctx.rotate(ang); ctx.fillStyle = "rgba(0,20,50,0.25)";
-    ctx.beginPath(); ctx.ellipse(0, 0, 19, 3.6, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.moveTo(4, 0); ctx.lineTo(-6, -19); ctx.lineTo(-10, -19); ctx.lineTo(-4, 0); ctx.lineTo(-10, 19); ctx.lineTo(-6, 19); ctx.closePath(); ctx.fill();
-    ctx.restore();
+    // v8.16: (no floating shadow over open sky)
     ctx.translate(x, y + Math.sin(time * 1.6) * 0.8); ctx.rotate(ang); ctx.lineJoin = "round";
     const RED = "#e63946", RED_D = "#b02a35";
     // main wings, swept back, with engines under them
@@ -5954,52 +6050,149 @@
   // v3.85: paint a cloud with soft, natural shading: lumpy outline, flat-ish base, gentle light from above,
   // blue-gray shade underneath, and soft (not circular) highlights on the tops of the puffs.
   let skyPreviewClouds = null;   // v3.94: clouds for the Sky Stick preview slide
+  // v8.16 SKY STICK LOOK: a deep, sunlit sky painted once per level (cheap to draw every frame):
+  //  - a sky that is richest blue up high and softens toward a hazy horizon, with a warm sun glow in the top
+  //    right corner and faint light rays fanning from it
+  //  - a sea of clouds along the bottom with gaps where you glimpse patchwork fields far below
+  //  - a slow-drifting layer of faint, far-off cloud banks behind the board (for depth)
+  //  - faint wind streaks and, now and then, a tiny distant flock
+  // Clouds are rendered pixel by pixel from soft noise, lit from the sun (bright tops, blue-grey undersides,
+  // light shining through thin edges), so they look fluffy and 3D instead of round puffs.
+  let skyArt = null;
+  function skySmooth(a, b, x){ const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); }
+  function skyBuildArt(){
+    const W = CANVAS_W, H = CANVAS_H, RS = 0.55, w = Math.ceil(W * RS), h = Math.ceil(H * RS);
+    const seed = Math.floor(Math.random() * 90000) + 1, nz = forestNoise(seed), nz2 = forestNoise(seed + 7), nz3 = forestNoise(seed + 19);
+    const sunX = w * 0.86, sunY = h * 0.06;
+    // ---- base sky ----
+    const cv = document.createElement("canvas"); cv.width = w; cv.height = h;
+    const c = cv.getContext("2d"), img = c.createImageData(w, h), D = img.data;
+    const TOP = [34, 88, 164], MID = [52, 116, 196], LOW = [112, 166, 220], HAZE = [176, 206, 232];
+    for (let j = 0; j < h; j++){
+      const v = j / h;
+      let col;
+      if (v < 0.55){ const t = v / 0.55; col = TOP.map((a, i) => a + (MID[i] - a) * t); }
+      else if (v < 0.86){ const t = (v - 0.55) / 0.31; col = MID.map((a, i) => a + (LOW[i] - a) * t * t); }
+      else { const t = (v - 0.86) / 0.14; col = LOW.map((a, i) => a + (HAZE[i] - a) * t); }
+      for (let i = 0; i < w; i++){
+        const k = (j * w + i) * 4, dx = (i - sunX) / w, dy = (j - sunY) / h, ds = Math.sqrt(dx * dx + dy * dy * 1.3);
+        const glow = Math.exp(-ds * 4.6) * 0.45 + Math.exp(-ds * 16) * 0.35;                  // warm sun glow
+        const ang = Math.atan2(dy, dx), ray = (Math.pow(Math.max(0, Math.sin(ang * 5 + 0.7 + nz2(ang * 2, 0.5, 2) * 2)), 3) * 0.6 + 0.4 * Math.pow(Math.max(0, Math.sin(ang * 11 + 2)), 4)) * Math.exp(-ds * 3.2) * 0.05;   // very soft, uneven rays   // soft rays
+        const mot = (nz(i / w * 3, j / h * 3, 4) - 0.5) * 10;                                 // a little mottling so it isn't a flat gradient
+        D[k] = Math.min(255, col[0] + mot + (255 - col[0]) * (glow * 0.95 + ray));
+        D[k + 1] = Math.min(255, col[1] + mot + (244 - col[1]) * (glow * 0.9 + ray));
+        D[k + 2] = Math.min(255, col[2] + mot + (214 - col[2]) * (glow * 0.6 + ray * 0.8));
+        D[k + 3] = 255;
+      }
+    }
+    // ---- the cloud sea along the bottom, with fields far below showing through the gaps ----
+    const seaTop = h * 0.875;
+    for (let j = Math.floor(seaTop - h * 0.05); j < h; j++) for (let i = 0; i < w; i++){
+      const k = (j * w + i) * 4, u = i / w, v = (j - seaTop) / (h - seaTop);
+      const n = nz2(u * 9, v * 2.2 + 3, 5), edge = nz(u * 5 + 9, 1.3, 3);
+      let dens = skySmooth(-0.15, 0.35, v + (edge - 0.5) * 0.7) * (0.55 + n * 0.9);
+      const gap = nz3(u * 4.5, v * 1.4, 3);
+      if (gap > 0.62 && v > 0.25) dens *= Math.max(0, 1 - (gap - 0.62) * 7);
+      // land far below (only seen where the cloud thins): hazy fields in soft greens and tans
+      if (v > 0.2){
+        const f = nz(Math.floor(u * 40) * 0.37, Math.floor(v * 14) * 0.53, 1), land = [[96, 138, 96], [128, 150, 102], [150, 140, 104], [86, 124, 110]][Math.floor(f * 3.99)];
+        const hz = 0.6; D[k] = D[k] * 0.2 + (land[0] * (1 - hz) + HAZE[0] * hz) * 0.8; D[k + 1] = D[k + 1] * 0.2 + (land[1] * (1 - hz) + HAZE[1] * hz) * 0.8; D[k + 2] = D[k + 2] * 0.2 + (land[2] * (1 - hz) + HAZE[2] * hz) * 0.8;
+      }
+      const a = Math.min(0.78, dens * 1.1);
+      if (a <= 0) continue;
+      const lit = nz2(u * 9 - 0.08, v * 2.2 + 3 - 0.12, 5) - n;                        // brighter where it rises toward the sun
+      const b = Math.max(0, Math.min(1, 0.6 + lit * 4 - v * 0.2 + (n - 0.5) * 0.5));
+      const cr = 150 + 105 * b, cg = 168 + 86 * b, cb = 200 + 52 * b;
+      D[k] = D[k] * (1 - a) + cr * a; D[k + 1] = D[k + 1] * (1 - a) + cg * a; D[k + 2] = D[k + 2] * (1 - a) + cb * a;
+    }
+    c.putImageData(img, 0, 0);
+    // ---- far cloud banks: a wide strip (twice the width, so it can drift and wrap) ----
+    const fw = w * 2, fh = Math.ceil(h * 0.8), fcv = document.createElement("canvas"); fcv.width = fw; fcv.height = fh;
+    const fc = fcv.getContext("2d"), fimg = fc.createImageData(fw, fh), F = fimg.data;
+    const bands = [0.2, 0.46, 0.7];
+    for (let j = 0; j < fh; j++) for (let i = 0; i < fw; i++){
+      const u = i / fw, v = j / fh;
+      let dens = 0;
+      for (let b = 0; b < bands.length; b++){
+        const by = bands[b] + (nz3(u * 3 + b * 4, b, 2) - 0.5) * 0.08, dy = (v - by) / (0.05 + b * 0.018);
+        const n = nz(Math.cos(u * Math.PI * 2) * 2.2 + b * 7, Math.sin(u * Math.PI * 2) * 2.2 + v * 6, 5);   // wraps seamlessly
+        dens = Math.max(dens, (n - 0.44 - Math.abs(dy) * 0.22 - (dy > 0 ? dy * 0.3 : 0)) * 2.2);
+      }
+      if (dens <= 0) continue;
+      const a = Math.min(0.42, dens), k = (j * fw + i) * 4, top = Math.max(0, Math.min(1, 0.5 + (nz(Math.cos(u * Math.PI * 2) * 2.2, Math.sin(u * Math.PI * 2) * 2.2 + v * 6 - 0.15, 5) - 0.44) * 3));
+      F[k] = 205 + 45 * top; F[k + 1] = 220 + 32 * top; F[k + 2] = 240 + 12 * top; F[k + 3] = a * 255;
+    }
+    fc.putImageData(fimg, 0, 0);
+    // a few wind streaks and a distant flock, placed once
+    const R = mtnRng(seed), streaks = [];
+    for (let i = 0; i < 9; i++) streaks.push({ x: R() * W, y: H * (0.08 + R() * 0.7), len: 60 + R() * 120, sp: 0.15 + R() * 0.25, ph: R() * 6.3, bow: (R() - 0.5) * 14 });
+    skyArt = { cv, fcv, W, H, streaks, flock: null, flockWait: 600 + Math.floor(R() * 900) };
+  }
+  function skyDrawBackdrop(){
+    if (!skyArt || skyArt.W !== CANVAS_W || skyArt.H !== CANVAS_H) skyBuildArt();
+    const A = skyArt, W = CANVAS_W, H = CANVAS_H, t = performance.now() / 1000;
+    ctx.save();
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(A.cv, 0, 0, W, H);
+    // far cloud banks drift slowly right to left (about a minute and a half to cross)
+    const off = ((t * W / 95) % (W * 2)), fh = H * 0.8;
+    ctx.globalAlpha = 0.9;
+    ctx.drawImage(A.fcv, -off, 0, W * 2, fh); ctx.drawImage(A.fcv, W * 2 - off, 0, W * 2, fh);
+    ctx.globalAlpha = 1;
+    // wind streaks: thin curved lines that slide along and fade in and out
+    ctx.lineCap = "round";
+    for (const s of A.streaks){
+      const x = ((s.x - t * 40 * s.sp * 3) % (W + s.len * 2) + W + s.len * 2) % (W + s.len * 2) - s.len, a = 0.1 + 0.08 * Math.sin(t * 0.7 + s.ph);
+      const g = ctx.createLinearGradient(x, 0, x + s.len, 0); g.addColorStop(0, "rgba(255,255,255,0)"); g.addColorStop(0.5, `rgba(255,255,255,${a})`); g.addColorStop(1, "rgba(255,255,255,0)");
+      ctx.strokeStyle = g; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(x, s.y); ctx.quadraticCurveTo(x + s.len / 2, s.y + s.bow, x + s.len, s.y); ctx.stroke();
+    }
+    // now and then a tiny far-off flock crosses high up
+    if (!A.flock && --A.flockWait <= 0){ const dir = Math.random() < 0.5 ? 1 : -1;
+      A.flock = { x: dir > 0 ? -60 : W + 60, y: H * (0.06 + Math.random() * 0.22), dir, n: 5 + Math.floor(Math.random() * 5), t0: t }; }
+    if (A.flock){ const f = A.flock; f.x += f.dir * 0.55;
+      ctx.strokeStyle = "rgba(30,50,80,0.45)"; ctx.lineWidth = 1;
+      for (let i = 0; i < f.n; i++){ const row = Math.ceil(i / 2), sd = i % 2 ? 1 : -1, bx = f.x - f.dir * row * 9, by = f.y + sd * row * 5 + Math.sin(t * 2 + i) * 1.2, fl = Math.sin(t * 9 + i * 1.3) * 1.6;
+        ctx.beginPath(); ctx.moveTo(bx - 3, by - fl); ctx.quadraticCurveTo(bx - 1.2, by - 1.5, bx, by); ctx.quadraticCurveTo(bx + 1.2, by - 1.5, bx + 3, by - fl); ctx.stroke(); }
+      if (f.x < -120 || f.x > W + 120){ A.flock = null; A.flockWait = 900 + Math.floor(Math.random() * 1500); } }
+    ctx.restore();
+  }
+  // v8.16: fluffy 3D cloud sprites, rendered pixel by pixel: the old puff layout sets the rough shape, soft noise
+  // makes it billowy with wispy edges, and light from the upper right gives bright tops, blue-grey bellies,
+  // a flat-ish darker base, and a glowing rim where it's thin
   function skyCloudSprite(cloud){
     if (cloud._spr && cloud._spr.p === cloud.puffs) return cloud._spr;
-    const P = cloud.puffs, SC = TILE * 3, pad = 0.12;
+    const P = cloud.puffs, SC = Math.max(60, TILE * 2.6), pad = 0.35;
     let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
     P.forEach(q => { x0 = Math.min(x0, q.ox - q.r); x1 = Math.max(x1, q.ox + q.r); y0 = Math.min(y0, q.oy - q.r); y1 = Math.max(y1, q.oy + q.r); });
-    const big = (cloud.size || 1) >= 0.8;
-    // flat bottom: cut the lowest part of the round puffs off, like a real cumulus base
-    let base = -1e9; P.forEach(q => { base = Math.max(base, q.oy + q.r * (big ? 0.55 : 0.8)); });
-    y1 = Math.min(y1, base); x0 -= pad; y0 -= pad; x1 += pad; y1 += pad;
-    const w = x1 - x0, h = y1 - y0, cv = document.createElement("canvas");
-    cv.width = Math.max(2, Math.ceil(w * SC)); cv.height = Math.max(2, Math.ceil(h * SC));
-    const X = cv.getContext("2d"), tx = (v) => (v - x0) * SC, ty = (v) => (v - y0) * SC;
-    const shape = () => {
-      X.beginPath();
-      P.forEach(q => { X.moveTo(tx(q.ox) + q.r * SC, ty(q.oy)); X.arc(tx(q.ox), ty(q.oy), q.r * SC, 0, Math.PI * 2); });
+    let base = -1e9; P.forEach(q => { base = Math.max(base, q.oy + q.r * 0.55); });
+    x0 -= pad; y0 -= pad; x1 += pad; y1 = base + pad * 0.5;
+    const w = x1 - x0, h = y1 - y0, cw = Math.max(2, Math.ceil(w * SC)), ch = Math.max(2, Math.ceil(h * SC));
+    const seed = Math.floor(Math.random() * 90000) + 1, nz = forestNoise(seed), nz2 = forestNoise(seed + 3);
+    const dens = (ux, uy) => {
+      let d = 0;
+      for (const q of P){ const dx = (ux - q.ox) / q.r, dy = (uy - q.oy) / q.r, r2 = dx * dx + dy * dy; if (r2 < 1.9) d = Math.max(d, 1 - r2 / 1.9); }
+      d += (nz(ux * 3.2, uy * 3.2, 5) - 0.5) * 0.75 + (nz2(ux * 9, uy * 9, 3) - 0.5) * 0.18;
+      d -= skySmooth(base - 0.32, base + 0.12, uy + (nz2(ux * 4, 7.7, 3) - 0.5) * 0.22) * 0.9;        // a flat-ish base with a soft, uneven edge
+      return d - 0.3;
     };
-    X.save();
-    // the base: nearly flat in the middle, curving gently up at the ends so there are no sharp corners
-    const bY = ty(base), lift = Math.min(cv.height * 0.22, SC * 0.22);
-    X.beginPath(); X.moveTo(0, 0); X.lineTo(cv.width, 0); X.lineTo(cv.width, bY - lift);
-    X.bezierCurveTo(cv.width * 0.8, bY + lift * 0.1, cv.width * 0.2, bY + lift * 0.1, 0, bY - lift); X.closePath(); X.clip();
-    // body: bright on top, fading to a cool blue-gray underneath
-    const g = X.createLinearGradient(0, ty(y0 + pad), 0, ty(base));
-    g.addColorStop(0, "#ffffff"); g.addColorStop(0.45, "#f4f7fc"); g.addColorStop(0.8, "#d9e2f0"); g.addColorStop(1, "#b7c6de");
-    X.fillStyle = g; shape(); X.fill();
-    X.save(); shape(); X.clip();
-    // gentle shade on the lower-right of each puff so they read as round shapes without hard lines
-    P.forEach(q => {
-      const px = tx(q.ox), py = ty(q.oy), r = q.r * SC;
-      const s = X.createRadialGradient(px + r * 0.35, py + r * 0.55, 0, px + r * 0.35, py + r * 0.55, r * 1.1);
-      s.addColorStop(0, "rgba(150,170,205,0.28)"); s.addColorStop(1, "rgba(150,170,205,0)");
-      X.fillStyle = s; X.fillRect(px - r * 1.5, py - r * 1.5, r * 3, r * 3);
-    });
-    // soft sunlit tops
-    P.forEach(q => {
-      const px = tx(q.ox) - q.r * SC * 0.2, py = ty(q.oy) - q.r * SC * 0.35, r = q.r * SC * 0.95;
-      const s = X.createRadialGradient(px, py, 0, px, py, r);
-      s.addColorStop(0, "rgba(255,255,255,0.75)"); s.addColorStop(0.6, "rgba(255,255,255,0.25)"); s.addColorStop(1, "rgba(255,255,255,0)");
-      X.fillStyle = s; X.fillRect(px - r, py - r, r * 2, r * 2);
-    });
-    X.restore(); X.restore();
-    // feather the bottom edge so the base melts into the sky instead of ending in a hard line
-    X.save(); X.globalCompositeOperation = "destination-out";
-    const f = X.createLinearGradient(0, bY - SC * 0.16, 0, bY + 1);
-    f.addColorStop(0, "rgba(0,0,0,0)"); f.addColorStop(1, "rgba(0,0,0,0.85)");
-    X.fillStyle = f; X.fillRect(0, bY - SC * 0.16, cv.width, SC * 0.2); X.restore();
+    const cv = document.createElement("canvas"); cv.width = cw; cv.height = ch;
+    const X = cv.getContext("2d"), img = X.createImageData(cw, ch), Dd = img.data;
+    const field = new Float32Array(cw * ch);
+    for (let j = 0; j < ch; j++) for (let i = 0; i < cw; i++) field[j * cw + i] = dens(x0 + i / SC, y0 + j / SC);
+    const sx = Math.round(SC * 0.05), sy = Math.round(-SC * 0.06);   // step toward the sun (up and right)
+    for (let j = 0; j < ch; j++) for (let i = 0; i < cw; i++){
+      const k = j * cw + i, d = field[k]; if (d <= 0) continue;
+      let occ = 0;   // how much cloud is between this point and the sun
+      for (let s = 1; s <= 5; s++){ const ii = i + sx * s, jj = j + sy * s; if (ii < 0 || jj < 0 || ii >= cw || jj >= ch) break; const v = field[jj * cw + ii]; if (v > 0) occ += v; }
+      const light = Math.exp(-occ * 1.15), uy = (j / ch);
+      const a = skySmooth(0, 0.16, d);
+      const rim = (1 - skySmooth(0, 0.22, d)) * light * 0.5;                                // thin edges glow
+      const belly = skySmooth(0.5, 1.0, uy) * 0.28;                                       // darker underneath
+      let br = Math.max(0, Math.min(1, 0.56 + light * 0.55 + rim - belly));
+      const r = 146 + 109 * br, g = 164 + 88 * br + rim * 10, b = 196 + 58 * br;
+      Dd[k * 4] = Math.min(255, r + light * 6); Dd[k * 4 + 1] = Math.min(255, g); Dd[k * 4 + 2] = Math.min(255, b - light * 4); Dd[k * 4 + 3] = a * 255;
+    }
+    X.putImageData(img, 0, 0);
     cloud._spr = { p: P, cv, x0, y0, w, h };
     return cloud._spr;
   }
@@ -6014,6 +6207,7 @@
       ctx.save(); ctx.globalAlpha = 0.93;
       ctx.drawImage(spr.cv, cx + spr.x0 * TILE, cy + spr.y0 * TILE, spr.w * TILE, spr.h * TILE);
       ctx.restore();
+      skyPlaneCloudShadow(cloud);   // v8.16: the plane's shadow, if it falls on this cloud
     });
     
     // v3.82: the old tile "cloud trail" circles are replaced by the drifting wisps (skyDrawWisps)
@@ -28751,18 +28945,7 @@ if (moveCost === 2 && activeSpeedBoost === 0 && game.actions < 2){
       }
       ctx.restore();
     } else if (theme.name === "Sky Stick"){
-      // Twilight sky (2026-10-19): lighter blue up high, deeper blue below, faint warm glow at the horizon
-      const g = ctx.createLinearGradient(0,0,0,CANVAS_H);
-      g.addColorStop(0, "#3a6aa8");
-      g.addColorStop(0.5, "#1f4479");
-      g.addColorStop(1, "#13305c");
-      ctx.fillStyle = g;
-      ctx.fillRect(0,0,CANVAS_W,CANVAS_H);
-      const h = ctx.createLinearGradient(0, CANVAS_H*0.7, 0, CANVAS_H);
-      h.addColorStop(0, "rgba(255,170,120,0)");
-      h.addColorStop(1, "rgba(255,170,120,0.12)");
-      ctx.fillStyle = h;
-      ctx.fillRect(0, CANVAS_H*0.7, CANVAS_W, CANVAS_H*0.3);
+      skyDrawBackdrop();   // v8.16: the new sunlit sky (see skyBuildArt)
     } else {
       ctx.fillStyle = theme.bg;
       ctx.fillRect(0,0,CANVAS_W,CANVAS_H);
@@ -31899,7 +32082,14 @@ function drawMysteryPineArt(P, t){
   let entranceDrawing = false;
   function entranceKindFor(themeName){ return themeName === "Sky Stick" ? "sky" : null; }   // v2.82: Sea starts on an island now
   function entranceArm(themeName){ entrance.kind = entranceKindFor(themeName); entrance.pending = !!entrance.kind; entrance.active = false; }
-  function entranceStart(){ if (!entrance.pending) return; entrance.pending = false; entrance.active = true; entrance.t0 = performance.now(); entranceSound(0); entrance.snd = 0; }
+  function entranceStart(){ if (!entrance.pending) return; entrance.pending = false; entrance.active = true; entrance.t0 = performance.now(); entranceSound(0); entrance.snd = 0;
+    // v8.16: you never land on a bird: any bird on or right next to the landing square flies a few squares away first
+    if (entrance.kind === "sky" && typeof skyBirds !== "undefined"){
+      for (const b of skyBirds){ if (Math.abs(b.x - game.playerX) <= 1.5 && Math.abs(b.y - game.playerY) <= 1.5){
+        const dir = b.dx ? Math.sign(b.dx) : (b.x >= game.playerX ? 1 : -1);
+        b.x = Math.max(0, Math.min(GRID_W - 1, game.playerX + dir * 4)); if (Math.abs(b.x - game.playerX) < 3) b.x = Math.max(0, Math.min(GRID_W - 1, game.playerX - dir * 4)); } }
+    }
+  }
   function entranceAngel(){ return entrance.kind === "sky" && game.playerSkin === "angel"; }
   function entranceMystic(){ return entrance.kind === "sky" && game.playerSkin === "mystic"; }   // v3.88
   function entranceEnd(){
@@ -31913,7 +32103,7 @@ function drawMysteryPineArt(P, t){
     }
   }
   function entranceHidesPlayer(){ return (entrance.pending || entrance.active) && !entranceDrawing; }
-  function entranceDur(){ return entrance.kind === "sea" ? 3.0 : entranceAngel() ? 6.0 : entranceMystic() ? 3.8 : 3.9; }   // v3.84: Angel glides in slower
+  function entranceDur(){ return entrance.kind === "sea" ? 3.0 : entranceAngel() ? 7.4 : entranceMystic() ? 3.8 : 6.9; }   // v8.16: the parachute drop is about twice as long   // v3.84: Angel glides in slower
   function entranceSound(step){
     try {
       if (entrance.kind === "sky"){
@@ -31967,9 +32157,9 @@ function drawMysteryPineArt(P, t){
       if (t > GATHER - 0.4 && entrance.snd < 1){ entrance.snd = 1; try { beep(1320, 0.18, "sine", 0.03); setTimeout(() => beep(1760, 0.22, "sine", 0.025), 120); setTimeout(() => beep(2093, 0.3, "sine", 0.02), 260); } catch(_){} }
       if (fe > 0){ ctx.save(); ctx.globalAlpha = fe; entrancePlayerAt(0, (1 - fe) * -3); ctx.restore(); }
     } else if (entrance.kind === "sky"){
-      const FALL = entranceAngel() ? 5.4 : 3.2;   // a slow, floaty descent (Angel takes her time)
-      const k = Math.min(1, t / FALL), e = entranceAngel() ? k * k * (3 - 2 * k) : ease(k);   // Angel: an even, gentle glide all the way down
-      const startY = -(p.y + 70), dy = startY * (1 - e), sway = Math.sin(t * 2.4) * 8 * (1 - e);
+      const FALL = entranceAngel() ? 6.8 : 6.2;   // v8.16: a slow, floaty descent (was 3.2 s; Angel 5.4 s)
+      const k = Math.min(1, t / FALL), e = entranceAngel() ? k * k * (3 - 2 * k) : 0.55 * k + 0.45 * (1 - (1 - k) * (1 - k));   // v8.16: a steady float down (like a real canopy) that eases into the landing   // Angel: an even, gentle glide all the way down
+      const startY = -(p.y + 70), dy = startY * (1 - e), sway = Math.sin(t * 1.7) * 10 * (1 - e);   // v8.16: a slower, wider sway
       const land = t > FALL ? Math.sin(Math.min(1, (t - FALL) / 0.25) * Math.PI) * -2 : 0;   // tiny bounce
       if (t > FALL && entrance.snd < 1){ entrance.snd = 1; entranceSound(1); }
       // parachute: canopy above, lines down to the shoulders; after landing it crumples and drifts off
@@ -36571,6 +36761,7 @@ function roboHead(P,t,dark){
 }
 // B: dome helm
   function drawPlayer(){
+    if (!cupHeadDrawing && !skinPicking && !talkZooming && typeof skyRiding === "function" && skyRiding()){ try { fxPlayerPos(); } catch(_){} return; }   // v8.16: riding in the plane's cockpit (drawn with the plane); keep the glide moving
     if (levelIntro.active && !fxNoSmooth && !talkZooming && !entranceDrawing){   // v2.84: your stick is on the level card; don't show a second one on the board
       fx.vx = game.playerX; fx.vy = game.playerY; return;
     }
@@ -39769,6 +39960,11 @@ ctx.restore();
     // Always update level intro animation
     updateLevelIntro();
     
+    // v8.16: while you parachute into Sky Stick, the sky keeps moving (clouds drift, birds fly, the plane keeps going);
+    // nothing can interact with you until you land
+    if (!isGameEnded && typeof entrance !== "undefined" && entrance.active && !(typeof talk !== "undefined" && talk.cut) && currentLevelTheme().name === "Sky Stick"){
+      skyAmbient = true; try { updateSkyClouds(); } catch(_){} skyAmbient = false;
+    }
     if (!isGameEnded && !introFreezesGame() && !tutorialFreezesGame() && !monsterFreezesGame()) {
       // update
       updateTreeTimers();
